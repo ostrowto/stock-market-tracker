@@ -566,17 +566,31 @@ def metadata_preview(raw_url):
 def collector_thread():
     from playwright.sync_api import sync_playwright
 
-    collector_status.update(state="starting", message="Oczekuję na Chrome")
     with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.connect_over_cdp("http://127.0.0.1:9222")
-            collector_status.update(state="ready", message="Połączono z Chrome; brak przeładowań")
+        while True:
+            browser = None
+            collector_status.update(state="starting", message="Oczekuję na Chrome/CDP")
+            try:
+                browser = playwright.chromium.connect_over_cdp("http://127.0.0.1:9222")
+                collector_status.update(state="ready", message="Połączono z Chrome; brak przeładowań")
+                add_log("Chrome", "Połączono z CDP 9222.", "OK")
+            except Exception as exc:
+                collector_status.update(state="error", message=f"Brak Chrome/CDP: {exc}")
+                add_log("Chrome", f"Brak CDP 9222: {exc}", "ERROR")
+                time.sleep(10)
+                continue
+
             while True:
                 try:
                     refresh_google_reference(force=False)
                 except Exception as exc:
                     add_log("Google", f"Nie pobrano referencyjnego czasu: {exc}", "ERROR")
-                pages = browser.contexts[0].pages
+                try:
+                    pages = browser.contexts[0].pages
+                except Exception as exc:
+                    collector_status.update(state="error", message=f"Utracono połączenie CDP: {exc}")
+                    add_log("Chrome", f"Utracono połączenie CDP: {exc}", "ERROR")
+                    break
                 collector_status.update(state="collecting", message="Pobieranie kursów")
                 db = TrackerSession()
                 try:
@@ -695,8 +709,11 @@ def collector_thread():
 
                 collector_status.update(state="ready", message="Ostatnie pobranie zakończone")
                 time.sleep(REFRESH_SECONDS)
-        except Exception as exc:
-            collector_status.update(state="error", message=str(exc))
+            try:
+                browser.close()
+            except Exception:
+                pass
+            time.sleep(10)
 
 
 @app.route("/")
