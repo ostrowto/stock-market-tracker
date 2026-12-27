@@ -149,12 +149,15 @@
         {% if quote.change_pct is not none %} · vs zamknięcie: {{ '%.2f'|format(quote.change_pct) }}%{% endif %}
       </div>
       <div class="quote-meta">
-        Bid {{ quote.bid if quote.bid is not none else '-' }}{% if quote.bid_pct is not none %} ({{ '%.2f'|format(quote.bid_pct) }}%){% endif %}
-        · Spread {{ quote.spread_amount if quote.spread_amount is not none else '-' }}{% if quote.spread_pct is not none %} ({{ '%.2f'|format(quote.spread_pct) }}%){% endif %}
-        · Ask {{ quote.ask if quote.ask is not none else '-' }}{% if quote.ask_pct is not none %} ({{ '%.2f'|format(quote.ask_pct) }}%){% endif %}
+        Bid {{ quote.bid if quote.bid is not none else 'niedostępne' }}{% if quote.bid_pct is not none %} ({{ '%.2f'|format(quote.bid_pct) }}%){% endif %}
+        · Spread {{ quote.spread_amount if quote.spread_amount is not none else 'niedostępne' }}{% if quote.spread_pct is not none %} ({{ '%.2f'|format(quote.spread_pct) }}%){% endif %}
+        · Ask {{ quote.ask if quote.ask is not none else 'niedostępne' }}{% if quote.ask_pct is not none %} ({{ '%.2f'|format(quote.ask_pct) }}%){% endif %}
       </div>
-      <div class="quote-meta">Bid {{ quote.bid if quote.bid is not none else '-' }} · Ask {{ quote.ask if quote.ask is not none else '-' }} · Pobrano {{ quote.fetched_at }}</div>
-    {% else %}<div class="latest">Brak kursu</div>{% endif %}
+      <div class="quote-meta">Pobrano {{ quote.fetched_at }}</div>
+    {% else %}
+      <div class="latest">Brak kursu</div>
+      <div class="quote-meta">Bid niedostępne · Spread niedostępne · Ask niedostępne</div>
+    {% endif %}
     <div class="history">
       <h3>{{ 'Historia dnia ' + selected_date if selected_date else 'Ostatnie 60 kursów' }}</h3>
       <div class="quote-meta">Suma 60: {{ '%.2f'|format(section.sum or 0) }} · Średnia: {{ '%.2f'|format(section.average or 0) }}</div>
