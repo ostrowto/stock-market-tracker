@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stock Market Tracker</title>
+  <style>
+    body { font-family: sans-serif; margin: 2rem; background: #f4f6f8; color: #172b4d; }
+    section { background: white; margin-bottom: 1.5rem; padding: 1rem; border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: .55rem; border-bottom: 1px solid #dfe3e8; }
+    .latest { font-size: 1.7rem; font-weight: 800; border: 5px solid #4b5563; border-radius: 8px;
+              padding: .7rem 1rem; margin: .5rem 0; background: #e5e7eb; }
+    .latest.up { background: #bbf7d0; border-color: #15803d; color: #14532d; }
+    .latest.down { background: #fecaca; border-color: #b91c1c; color: #7f1d1d; }
+    .latest.same { background: #e5e7eb; border-color: #4b5563; color: #172b4d; }
+    .error { color: #b42318; } .ok { color: #067647; }
+    button { padding: .45rem .7rem; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Stock Market Tracker</h1>
+  <p>Źródła: Yahoo Finance i Deutsche Börse (Xetra/Frankfurt). Status: <strong>{{ collector_status.message }}</strong></p>
+  <button onclick="refreshAll()">Odśwież teraz</button>
+
+  {% for section in sections %}
+  {% set quote = section.latest %}
+  {% set previous = section.history[1] if section.history|length > 1 else none %}
+  {% set direction = 'same' %}
+  {% if quote and previous and quote.last_price is not none and previous.last_price is not none %}
+    {% if quote.last_price > previous.last_price %}{% set direction = 'up' %}{% endif %}
+    {% if quote.last_price < previous.last_price %}{% set direction = 'down' %}{% endif %}
+  {% endif %}
+  <section>
+    <h2>{{ section.instrument.name }} ({{ section.instrument.symbol }}{% if section.instrument.mic %} / {{ section.instrument.mic }}{% endif %})</h2>
+    {% if quote %}
+      <div class="latest {{ direction }}">{{ quote.last_price if quote.last_price is not none else '-' }} {{ quote.currency or '' }}</div>
+      <div><strong>Bid:</strong> {{ quote.bid if quote.bid is not none else '-' }} | <strong>Ask:</strong> {{ quote.ask if quote.ask is not none else '-' }}</div>
+      <div>Pobrano: {{ quote.fetched_at }} | <span class="{{ 'ok' if quote.status == 'ok' else 'error' }}">{{ quote.status }}</span></div>
+    {% else %}
+      <div>Brak kursów.</div>
+    {% endif %}
+    <h3>Zapisana historia</h3>
+    <table>
+      <thead><tr><th>Kurs</th><th>Bid</th><th>Ask</th><th>Pobranie</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for item in section.history %}
+        <tr><td>{{ item.last_price if item.last_price is not none else '-' }}</td><td>{{ item.bid if item.bid is not none else '-' }}</td><td>{{ item.ask if item.ask is not none else '-' }}</td><td>{{ item.fetched_at }}</td><td class="{{ 'ok' if item.status == 'ok' else 'error' }}">{{ item.status }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endfor %}
+  <script>
+    async function refreshAll() {
+      await fetch('/api/refresh', {method: 'POST'});
+      setTimeout(() => location.reload(), 1500);
+    }
+  </script>
+</body>
+</html>

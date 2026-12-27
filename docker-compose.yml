@@ -1,0 +1,14 @@
+services:
+  mariadb:
+    image: mariadb:11.4
+    container_name: stock-market-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: change-this-root-password
+      MARIADB_DATABASE: stock_tracker
+      MARIADB_USER: stock_tracker
+      MARIADB_PASSWORD: change-me
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./mysql-data:/var/lib/mysql

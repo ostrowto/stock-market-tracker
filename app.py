@@ -1,0 +1,305 @@
+import os
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote_plus
+
+from flask import Flask, jsonify, render_template, request
+from sqlalchemy import Column, DateTime, Float, Integer, String, Text, create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
+
+
+def load_env_file():
+    env_path = Path(__file__).with_name(".env")
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip())
+
+
+load_env_file()
+HOST = os.getenv("MYSQL_HOST", "127.0.0.1")
+PORT = os.getenv("MYSQL_PORT", "3306")
+USER = os.getenv("MYSQL_USER", "stock_tracker")
+PASSWORD = os.getenv("MYSQL_PASSWORD", "")
+REFRESH_SECONDS = int(os.getenv("REFRESH_SECONDS", "300"))
+
+
+def database_url(database):
+    return (
+        f"mysql+pymysql://{quote_plus(USER)}:{quote_plus(PASSWORD)}"
+        f"@{HOST}:{PORT}/{quote_plus(database)}"
+    )
+
+
+TrackerBase = declarative_base()
+QuoteBase = declarative_base()
+
+
+class Instrument(TrackerBase):
+    __tablename__ = "instruments"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(200), nullable=False)
+    symbol = Column(String(50), nullable=False)
+    mic = Column(String(20))
+    source = Column(String(50), nullable=False)
+    currency = Column(String(10), default="EUR")
+    active = Column(Integer, default=1)
+
+
+class Quote(QuoteBase):
+    __tablename__ = "quotes"
+
+    id = Column(Integer, primary_key=True)
+    instrument_id = Column(Integer, nullable=False)
+    source = Column(String(50), nullable=False)
+    symbol = Column(String(50), nullable=False)
+    mic = Column(String(20))
+    last_price = Column(Float)
+    bid = Column(Float)
+    ask = Column(Float)
+    currency = Column(String(10))
+    source_timestamp = Column(DateTime)
+    fetched_at = Column(DateTime, nullable=False)
+    status = Column(String(30), nullable=False)
+    raw_text = Column(Text)
+
+
+app = Flask(__name__)
+
+tracker_engine = create_engine(database_url("stock_tracker"), pool_pre_ping=True)
+source_engines = {
+    "XETR": create_engine(database_url("stock_xetra"), pool_pre_ping=True),
+    "XFRA": create_engine(database_url("stock_frankfurt"), pool_pre_ping=True),
+    "YAHOO": create_engine(database_url("stock_yahoo"), pool_pre_ping=True),
+    "TRADINGVIEW": create_engine(database_url("stock_tradingview"), pool_pre_ping=True),
+}
+TrackerSession = sessionmaker(bind=tracker_engine)
+source_sessions = {name: sessionmaker(bind=engine) for name, engine in source_engines.items()}
+
+refresh_requested = threading.Event()
+collector_status = {"state": "starting", "message": "Uruchamianie"}
+
+
+def parse_number(value):
+    if not value:
+        return None
+    value = value.strip()
+    if "," in value and "." in value:
+        value = value.replace(".", "").replace(",", ".")
+    else:
+        value = value.replace(",", ".")
+    return float(value)
+
+
+def parse_deutsche_borse(body):
+    last = re.search(r"Last price\s+([0-9][0-9.,]*)", body)
+    bid_ask = re.search(
+        r"Bid\s+Ask\s+([0-9][0-9.,]*)\s+for\s+\d+\s+units\s+([0-9][0-9.,]*)\s+for",
+        body,
+    )
+    if not last:
+        raise RuntimeError("Nie znaleziono Last price w renderowanym DOM")
+    return {
+        "last_price": parse_number(last.group(1)),
+        "bid": parse_number(bid_ask.group(1)) if bid_ask else None,
+        "ask": parse_number(bid_ask.group(2)) if bid_ask else None,
+        "currency": "EUR",
+        "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
+        "raw_text": body[:10_000],
+    }
+
+
+def store_quote(database_key, instrument, data=None, error=None):
+    db = source_sessions[database_key]()
+    try:
+        quote = Quote(
+            instrument_id=instrument.id,
+            source=instrument.source,
+            symbol=instrument.symbol,
+            mic=instrument.mic,
+            last_price=data.get("last_price") if data else None,
+            bid=data.get("bid") if data else None,
+            ask=data.get("ask") if data else None,
+            currency=(data.get("currency") if data else None) or instrument.currency,
+            source_timestamp=data.get("source_timestamp") if data else None,
+            fetched_at=datetime.utcnow(),
+            status="ok" if data else "error",
+            raw_text=(data.get("raw_text") if data else None) or error,
+        )
+        db.add(quote)
+        db.commit()
+    finally:
+        db.close()
+
+
+def init_database():
+    TrackerBase.metadata.create_all(tracker_engine)
+    for engine in source_engines.values():
+        QuoteBase.metadata.create_all(engine)
+    db = TrackerSession()
+    try:
+        defaults = [
+            Instrument(name="Rheinmetall Xetra", symbol="RHM", mic="XETR", source="deutsche_boerse", currency="EUR"),
+            Instrument(name="Rheinmetall Frankfurt", symbol="RHM", mic="XFRA", source="deutsche_boerse", currency="EUR"),
+            Instrument(name="Rheinmetall Yahoo Xetra", symbol="RHM.DE", source="yahoo", currency="EUR"),
+            Instrument(name="Rheinmetall TradingView Xetra", symbol="XETR:RHM", mic="XETR", source="tradingview", currency="EUR"),
+        ]
+        for instrument in defaults:
+            exists = db.query(Instrument).filter(
+                Instrument.source == instrument.source,
+                Instrument.symbol == instrument.symbol,
+            ).first()
+            if not exists:
+                db.add(instrument)
+        db.commit()
+    finally:
+        db.close()
+
+
+def collector_thread():
+    from playwright.sync_api import sync_playwright
+
+    collector_status.update(state="starting", message="Oczekuję na Chrome")
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.connect_over_cdp("http://127.0.0.1:9222")
+            collector_status.update(state="ready", message="Połączono z Chrome; brak przeładowań")
+            while True:
+                pages = browser.contexts[0].pages
+                collector_status.update(state="collecting", message="Pobieranie kursów")
+                db = TrackerSession()
+                try:
+                    instruments = db.query(Instrument).filter(Instrument.active == 1).all()
+                finally:
+                    db.close()
+
+                for instrument in instruments:
+                    try:
+                        if instrument.source == "tradingview":
+                            page = next((p for p in pages if "tradingview.com/symbols/XETR-RHM" in p.url), None)
+                            if page is None:
+                                raise RuntimeError("Brak karty TradingView")
+                            price_node = page.locator('[data-qa-id="symbol-last-value"]').first
+                            if price_node.count() == 0:
+                                price_node = page.locator(".js-symbol-last").first
+                            if price_node.count() == 0:
+                                body = page.locator("body").inner_text(timeout=10_000)
+                                match = re.search(r"RHM\s*(?:\||[\r\n])\s*([0-9][0-9.,]*)", body)
+                                if not match:
+                                    raise RuntimeError("Nie znaleziono kursu TradingView w DOM")
+                                price_text = match.group(1)
+                            else:
+                                price_text = price_node.inner_text()
+                            data = {
+                                "last_price": parse_number(price_text),
+                                "bid": None,
+                                "ask": None,
+                                "currency": "EUR",
+                                "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
+                                "raw_text": None,
+                            }
+                            store_quote("TRADINGVIEW", instrument, data=data)
+                            continue
+                        if instrument.source == "yahoo":
+                            page = next((p for p in pages if "finance.yahoo.com" in p.url), None)
+                            if page is None:
+                                raise RuntimeError("Brak karty Yahoo Finance")
+                            price_node = page.locator('[data-field="regularMarketPrice"]').first
+                            if price_node.count() == 0:
+                                raise RuntimeError("Nie znaleziono kursu Yahoo w DOM")
+                            data = {
+                                "last_price": parse_number(price_node.inner_text()),
+                                "bid": None,
+                                "ask": None,
+                                "currency": "EUR",
+                                "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
+                                "raw_text": None,
+                            }
+                            store_quote("YAHOO", instrument, data=data)
+                            continue
+
+                        mic = instrument.mic
+                        page = next((p for p in pages if f"mic={mic}" in p.url), None)
+                        if page is None:
+                            raise RuntimeError(f"Brak karty {mic}")
+                        body = page.locator("body").inner_text()
+                        data = parse_deutsche_borse(body)
+                        store_quote(mic, instrument, data=data)
+                    except Exception as exc:
+                        error_key = {
+                            "tradingview": "TRADINGVIEW",
+                            "yahoo": "YAHOO",
+                        }.get(instrument.source, instrument.mic)
+                        store_quote(error_key, instrument, error=str(exc))
+
+                collector_status.update(state="ready", message="Ostatnie pobranie zakończone")
+                time.sleep(REFRESH_SECONDS)
+        except Exception as exc:
+            collector_status.update(state="error", message=str(exc))
+
+
+@app.route("/")
+def index():
+    db = TrackerSession()
+    try:
+        instruments = db.query(Instrument).filter(Instrument.active == 1).all()
+        sections = []
+        for instrument in instruments:
+            key = {"yahoo": "YAHOO", "tradingview": "TRADINGVIEW"}.get(instrument.source, instrument.mic)
+            source_db = source_sessions[key]()
+            try:
+                latest = source_db.query(Quote).filter(
+                    Quote.instrument_id == instrument.id
+                ).order_by(Quote.id.desc()).first()
+                history = source_db.query(Quote).filter(
+                    Quote.instrument_id == instrument.id
+                ).order_by(Quote.id.desc()).limit(30).all()
+            finally:
+                source_db.close()
+            sections.append({"instrument": instrument, "latest": latest, "history": history})
+        return render_template("index.html", sections=sections, collector_status=collector_status)
+    finally:
+        db.close()
+
+
+@app.route("/api/refresh", methods=["POST"])
+def refresh():
+    refresh_requested.set()
+    return jsonify(status="queued")
+
+
+@app.route("/api/status")
+def status():
+    return jsonify(collector_status)
+
+
+@app.route("/api/instruments", methods=["POST"])
+def add_instrument():
+    payload = request.get_json(silent=True) or {}
+    name = (payload.get("name") or "").strip()
+    symbol = (payload.get("symbol") or "").strip()
+    source = (payload.get("source") or "").strip()
+    mic = (payload.get("mic") or "").strip().upper() or None
+    currency = (payload.get("currency") or "EUR").strip().upper()
+    if not name or not symbol or source not in ("yahoo", "deutsche_boerse"):
+        return jsonify(error="name, symbol i prawidłowe source są wymagane"), 400
+    db = TrackerSession()
+    try:
+        db.add(Instrument(name=name, symbol=symbol, mic=mic, source=source, currency=currency))
+        db.commit()
+        return jsonify(status="added"), 201
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    init_database()
+    threading.Thread(target=collector_thread, daemon=True).start()
+    app.run(host="127.0.0.1", port=int(os.getenv("FLASK_PORT", "5050")), debug=False)
