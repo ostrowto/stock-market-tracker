@@ -2,6 +2,8 @@ import os
 import re
 import threading
 import time
+from collections import deque
+from email.utils import parsedate_to_datetime
 import urllib.request
 import urllib.parse
 from urllib.parse import urlparse, parse_qs
@@ -89,6 +91,33 @@ source_sessions = {name: sessionmaker(bind=engine) for name, engine in source_en
 
 refresh_requested = threading.Event()
 collector_status = {"state": "starting", "message": "Uruchamianie"}
+collector_logs = deque(maxlen=6)
+
+
+def add_log(source, message, status="OK"):
+    timestamp = datetime.now(timezone.utc).astimezone().strftime("%H:%M:%S")
+    collector_logs.appendleft({
+        "time": timestamp,
+        "source": source,
+        "message": message,
+        "status": status,
+    })
+
+
+def google_time():
+    request = urllib.request.Request("https://www.google.com/", method="HEAD")
+    with urllib.request.urlopen(request, timeout=5) as response:
+        date_header = response.headers.get("Date")
+    if not date_header:
+        raise RuntimeError("Google nie zwróciło nagłówka Date.")
+    google_datetime = parsedate_to_datetime(date_header)
+    local_datetime = datetime.now(timezone.utc)
+    offset_seconds = (local_datetime - google_datetime).total_seconds()
+    return {
+        "google": google_datetime.astimezone().isoformat(),
+        "local": local_datetime.astimezone().isoformat(),
+        "offset_seconds": round(offset_seconds, 3),
+    }
 
 
 def parse_number(value):
@@ -295,6 +324,7 @@ def collector_thread():
                                 "raw_text": None,
                             }
                             store_quote("TRADINGVIEW", instrument, data=data)
+                            add_log("TradingView", f"{instrument.name}: pobrano {data['last_price']} {data['currency']}", "OK")
                             continue
                         if instrument.source == "yahoo":
                             page = next((
@@ -322,6 +352,11 @@ def collector_thread():
                                 "raw_text": "Cena zamknięcia (Yahoo)" if fallback else None,
                             }
                             store_quote("YAHOO", instrument, data=data)
+                            add_log(
+                                "Yahoo",
+                                f"{instrument.name}: pobrano {data['last_price']} {data['currency'] or 'waluta nieznana'}",
+                                "OK",
+                            )
                             continue
 
                         mic = instrument.mic
@@ -331,12 +366,18 @@ def collector_thread():
                         body = page.locator("body").inner_text()
                         data = parse_deutsche_borse(body)
                         store_quote(mic, instrument, data=data)
+                        add_log(
+                            "Xetra" if mic == "XETR" else "Frankfurt",
+                            f"{instrument.name}: pobrano {data['last_price']} {data['currency']}",
+                            "OK",
+                        )
                     except Exception as exc:
                         error_key = {
                             "tradingview": "TRADINGVIEW",
                             "yahoo": "YAHOO",
                         }.get(instrument.source, instrument.mic)
                         store_quote(error_key, instrument, error=str(exc))
+                        add_log(instrument.source, f"{instrument.name}: {exc}", "ERROR")
 
                 collector_status.update(state="ready", message="Ostatnie pobranie zakończone")
                 time.sleep(REFRESH_SECONDS)
@@ -398,6 +439,9 @@ def index():
             sections=sections,
             all_instruments=all_instruments,
             collector_status=collector_status,
+            instrument_count=len(all_instruments),
+            source_count=4,
+            collector_logs=list(collector_logs),
             selected_date=selected_date,
             page_number=page_number,
         )
@@ -414,6 +458,16 @@ def refresh():
 @app.route("/api/status")
 def status():
     return jsonify(collector_status)
+
+
+@app.route("/api/time/google")
+def time_google():
+    try:
+        add_log("Google", "Pobrano referencyjny czas HTTP.", "OK")
+        return jsonify(google_time())
+    except Exception as exc:
+        add_log("Google", str(exc), "ERROR")
+        return jsonify(error=str(exc)), 502
 
 
 @app.route("/api/instruments", methods=["POST"])

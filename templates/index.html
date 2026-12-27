@@ -6,12 +6,15 @@
   <title>Stock Market Tracker</title>
   <style>
     :root { color-scheme: light; --paper:#f3ead7; --soft:#fbf6ea; --ink:#3f3528; --muted:#746753; --line:#d5c7aa; --accent:#9b6b43; --up:#dce8d1; --down:#ecd0c7; }
-    * { box-sizing:border-box; } body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia,"Times New Roman",serif; }
+    * { box-sizing:border-box; } body { margin:0; background:var(--paper); color:var(--ink); font-family:"Segoe UI",Arial,sans-serif; }
     .page { max-width:980px; margin:auto; padding:24px 18px 56px; }
     header { border-bottom:1px solid var(--line); padding-bottom:14px; }
     h1 { margin:0 0 5px; font-size:clamp(2rem,7vw,3.2rem); }
     .subtitle,.status,.tool-row,.search-results,.index,.tabs,.quote-meta,.history,button,input,select { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
     .subtitle,.status { color:var(--muted); }
+    .log-screen { height:108px; overflow-y:auto; margin-top:12px; padding:8px 10px; background:#28251f; color:#f8f1df; border:1px solid #504938; border-radius:10px; font:12px/1.42 "Cascadia Mono","SFMono-Regular",Consolas,monospace; }
+    .log-line { display:grid; grid-template-columns:68px 78px 1fr 48px; gap:6px; }
+    .log-line.error { color:#ffaaa0; } .log-line.ok { color:#bfe0ae; }
     .search-panel { margin-top:16px; }
     .search-line { display:flex; gap:8px; }
     .search-line input { flex:1; }
@@ -50,20 +53,31 @@
     <h1>Stock Market Tracker</h1>
     <div class="subtitle">Xetra · Frankfurt · Yahoo Finance · TradingView</div>
     <div class="status">Status: <strong>{{ collector_status.message }}</strong></div>
+    <div class="status">Czas: <strong id="clock">{{ google_time or '--' }}</strong> <button type="button" class="secondary" onclick="syncGoogleTime()">Sprawdź Google</button> <span id="time-offset"></span></div>
   </header>
+
+  <section class="log-screen" aria-label="Ekran komunikatów">
+    {% for log in collector_logs %}
+      <div class="log-line {{ 'error' if log.status == 'ERROR' else 'ok' }}">
+        <span>{{ log.time }}</span><span>{{ log.source }}</span><span>{{ log.message }}</span><span>{{ log.status }}</span>
+      </div>
+    {% else %}
+      <div class="log-line ok"><span>--:--:--</span><span>System</span><span>Brak komunikatów.</span><span>OK</span></div>
+    {% endfor %}
+  </section>
 
   <section class="search-panel">
     <div class="search-line"><input id="search" type="search" placeholder="Search — nazwa, ticker lub źródło"></div>
     <div class="index" id="index">
       {% for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" %}<button type="button" data-letter="{{ letter }}">{{ letter }}</button>{% endfor %}
-      <button type="button" data-letter="OTHER">Inne</button>
-      <button type="button" data-letter="ALL" class="active">Wszystkie</button>
+      <button type="button" data-letter="SYMBOL">!</button>
+      <button type="button" data-letter="ALL" class="active">All</button>
     </div>
     <div class="search-results" id="search-results"></div>
   </section>
 
   <section class="panel">
-    <h2>Dodaj źródło</h2>
+    <h2>Dodaj źródło · aktualnie {{ instrument_count }} spółek z 4 źródeł</h2>
     <form class="add-form" id="add-form">
       <input id="url" type="url" required placeholder="Wklej link Xetra, Frankfurt, Yahoo lub TradingView">
       <input id="name" placeholder="Nazwa (opcjonalnie)">
@@ -151,7 +165,7 @@ document.querySelectorAll('#index button').forEach(button => button.addEventList
   const letter=button.dataset.letter;
   document.querySelectorAll('.tab').forEach(tab=>{
     const key=tab.dataset.letterKey;
-    tab.style.display=letter==='ALL'||(letter==='OTHER' ? !/^[A-Z]$/.test(key) : key===letter)?'':'none';
+    tab.style.display=letter==='ALL'||(letter==='SYMBOL' ? !/^[A-Z]$/.test(key) : key===letter)?'':'none';
   });
 }));
 
@@ -169,6 +183,13 @@ async function refreshAll(){ await fetch('/api/refresh',{method:'POST'}); setTim
 async function deleteInstrument(id,purge){ if(!confirm(purge?'Usunąć instrument i całą historię?':'Usunąć instrument z listy?'))return; const r=await fetch(`/api/instruments/${id}?purge=${purge?'1':'0'}`,{method:'DELETE'}); if(r.ok)location.reload(); }
 function showDate(date){ const u=new URL(location.href); if(date)u.searchParams.set('date',date); else u.searchParams.delete('date'); u.searchParams.delete('page'); location.href=u; }
 function showPage(page){ const u=new URL(location.href); u.searchParams.set('page',page); location.href=u; }
+async function syncGoogleTime(){
+  const response=await fetch('/api/time/google');
+  const result=await response.json();
+  if(!response.ok){ document.getElementById('time-offset').textContent='błąd synchronizacji'; return; }
+  document.getElementById('time-offset').textContent=`różnica ${result.offset_seconds}s`;
+  document.getElementById('clock').textContent=new Date(result.local).toLocaleString();
+}
 </script>
 </body>
 </html>
