@@ -11,15 +11,27 @@
     input{width:100%;box-sizing:border-box;border:1px solid #bba987;border-radius:8px;padding:8px}
     button{border:0;border-radius:8px;padding:8px 10px;cursor:pointer;background:#9b6b43;color:white} .danger{background:#8a493e} .secondary{background:#ded2b8;color:#3f3528}
     .wrap{overflow-x:auto}.url{max-width:420px;overflow-wrap:anywhere}
+      .add-panel{background:#fbf6ea;border:1px solid #d5c7aa;border-radius:14px;padding:16px;margin-top:16px}
+      .add-form{display:grid;grid-template-columns:minmax(220px,1fr) minmax(180px,.5fr) auto;gap:8px}
+      .add-form input{width:100%}
+      @media(max-width:760px){.add-form{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
 <main>
   <div class="top"><h1>Źródła</h1><div><button type="button" onclick="updateAll()">Aktualizuj wszystkie</button> <a href="/">← Powrót do aplikacji</a></div></div>
+  <section class="add-panel">
+    <h2>Dodaj źródło</h2>
+    <form class="add-form" id="add-source">
+      <input id="source-url" type="url" required placeholder="Wklej link Xetra, Frankfurt, Yahoo lub TradingView">
+      <input id="source-name" placeholder="Nazwa (opcjonalnie)">
+      <button type="submit">Dodaj na stałe</button>
+    </form>
+  </section>
   <div class="panel">
     <div class="wrap">
       <table>
-        <thead><tr><th>Pozycja</th><th>Ticker</th><th>Nazwa</th><th>Link</th><th>Działania</th></tr></thead>
+        <thead><tr><th>Pozycja</th><th>Ticker</th><th>Nazwa</th><th>Link</th><th>Dodano</th><th>Modyfikacja</th><th>Usunięto</th><th>Działania</th></tr></thead>
         <tbody>
         {% for instrument in instruments %}
           <tr data-id="{{ instrument.id }}" data-source="{{ instrument.source }}" data-mic="{{ instrument.mic or '' }}" data-currency="{{ instrument.currency or '' }}">
@@ -27,6 +39,9 @@
             <td>{{ instrument.symbol }}</td>
             <td><input name="name" value="{{ instrument.name }}"></td>
             <td><input name="url" value="{{ instrument.url or '' }}"></td>
+            <td>{{ instrument.created_at or '-' }}</td>
+            <td>{{ instrument.updated_at or '-' }}</td>
+            <td>{{ instrument.deleted_at or '-' }}</td>
             <td><button type="button" onclick="updateRow(this.closest('tr'))">Aktualizuj</button> <button type="button" class="secondary" onclick="saveRow(this)">Zapisz</button> <button class="danger" type="button" onclick="deleteRow(this)">Usuń</button></td>
           </tr>
         {% endfor %}
@@ -36,6 +51,19 @@
   </div>
 </main>
 <script>
+document.getElementById('add-source').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const url=document.getElementById('source-url').value;
+  const previewResponse=await fetch('/api/instruments/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+  const preview=await previewResponse.json();
+  if(!previewResponse.ok){alert(preview.error||'Nie udało się rozpoznać źródła.');return;}
+  if(!confirm(`Nazwa: ${preview.name}\nTicker: ${preview.symbol}\nŹródło: ${preview.source}\n\nDodać?`)){
+    return;
+  }
+  const response=await fetch('/api/instruments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,name:document.getElementById('source-name').value})});
+  const result=await response.json();
+  if(response.ok) location.reload(); else alert(result.error||'Nie udało się dodać.');
+});
 async function previewRow(row){
   const url=row.querySelector('[name=url]').value;
   const response=await fetch('/api/instruments/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});

@@ -60,6 +60,9 @@ class Instrument(TrackerBase):
     currency = Column(String(10), default="EUR")
     active = Column(Integer, default=1)
     main_view = Column(Integer, default=1)
+    created_at = Column(DateTime)
+    updated_at = Column(DateTime)
+    deleted_at = Column(DateTime)
 
 
 class Quote(QuoteBase):
@@ -329,11 +332,31 @@ def init_database():
             connection.execute(text(
                 "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS url VARCHAR(500) NULL"
             ))
+            for column in (
+                "created_at DATETIME NULL",
+                "updated_at DATETIME NULL",
+                "deleted_at DATETIME NULL",
+            ):
+                connection.execute(text(
+                    f"ALTER TABLE instruments ADD COLUMN IF NOT EXISTS {column}"
+                ))
         except Exception:
             pass
     with tracker_engine.begin() as connection:
         connection.execute(text(
             "UPDATE instruments SET main_view = 1 WHERE main_view IS NULL"
+        ))
+        connection.execute(text(
+            "UPDATE instruments SET created_at = NOW(), updated_at = NOW() "
+            "WHERE created_at IS NULL"
+        ))
+        connection.execute(text(
+            "UPDATE instruments SET updated_at = created_at "
+            "WHERE updated_at IS NULL"
+        ))
+        connection.execute(text(
+            "UPDATE instruments SET deleted_at = NOW(), updated_at = NOW() "
+            "WHERE active = 0 AND deleted_at IS NULL"
         ))
     TrackerBase.metadata.create_all(tracker_engine)
     for engine in source_engines.values():
@@ -888,6 +911,8 @@ def add_instrument():
         if duplicate:
             return jsonify(error="Ten instrument jest już na liście."), 409
         instrument = Instrument(**data, url=url, main_view=1)
+        instrument.created_at = datetime.utcnow()
+        instrument.updated_at = datetime.utcnow()
         db.add(instrument)
         db.commit()
         open_source_tab(url)
@@ -923,6 +948,8 @@ def delete_instrument(instrument_id):
         if not instrument:
             return jsonify(error="Instrument nie istnieje."), 404
         instrument.active = 0
+        instrument.deleted_at = datetime.utcnow()
+        instrument.updated_at = datetime.utcnow()
         db.commit()
         data = {
             "source": instrument.source,
@@ -982,6 +1009,8 @@ def update_instrument(instrument_id):
             instrument.currency = parsed["currency"]
         if "name" in fields and name:
             instrument.name = name
+        if fields:
+            instrument.updated_at = datetime.utcnow()
         db.commit()
         open_source_tab(url)
         return jsonify(status="updated")

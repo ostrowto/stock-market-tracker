@@ -92,16 +92,6 @@
     <div class="search-results" id="search-results"></div>
   </section>
 
-  <section class="panel">
-    <h2>Dodaj źródło · aktualnie {{ instrument_count }} spółek z 4 źródeł</h2>
-    <form class="add-form" id="add-form">
-      <input id="url" type="url" required placeholder="Wklej link Xetra, Frankfurt, Yahoo lub TradingView">
-      <input id="name" placeholder="Nazwa (opcjonalnie)">
-      <button class="primary" type="submit">Dodaj na stałe</button>
-    </form>
-    <div id="message" class="message" role="status"></div>
-  </section>
-
   <div class="tabs" id="tabs">
     {% for section in sections %}
       <button type="button" class="tab"
@@ -248,17 +238,6 @@ async function toggleMain(id, enabled, reload=true) {
   await fetch(`/api/instruments/${id}/main-view`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled})});
   if(reload) location.reload();
 }
-const form=document.getElementById('add-form'), message=document.getElementById('message');
-form.addEventListener('submit',async event=>{
-  event.preventDefault();
-  const url=document.getElementById('url').value;
-  const previewResponse=await fetch('/api/instruments/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
-  const preview=await previewResponse.json();
-  if(!previewResponse.ok){ message.textContent=preview.error||'Nie udało się rozpoznać źródła.'; return; }
-  if(!confirm(`Dodaj:\nNazwa: ${preview.name}\nTicker: ${preview.symbol}\nŹródło: ${preview.source}\nLink: ${url}`)) return;
-  const response=await fetch('/api/instruments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.getElementById('url').value,name:document.getElementById('name').value})});
-  const result=await response.json(); if(response.ok)location.reload(); else message.textContent=result.error||'Nie udało się dodać źródła.';
-});
 async function refreshAll(){ await fetch('/api/refresh',{method:'POST'}); setTimeout(()=>location.reload(),1500); }
 async function deleteInstrument(id,purge){ if(!confirm(purge?'Usunąć instrument i całą historię?':'Usunąć instrument z listy?'))return; const r=await fetch(`/api/instruments/${id}?purge=${purge?'1':'0'}`,{method:'DELETE'}); if(r.ok)location.reload(); }
 function showDate(date){ const u=new URL(location.href); if(date)u.searchParams.set('date',date); else u.searchParams.delete('date'); u.searchParams.delete('page'); location.href=u; }
