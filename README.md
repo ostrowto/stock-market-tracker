@@ -69,6 +69,8 @@ Flask UI :5050 -> aktualny kurs, historia i kalendarz
 
 Google jest używane opcjonalnie tylko jako referencyjne źródło czasu przez nagłówek HTTP; aplikacja nie zmienia systemowo czasu bez osobnej, jawnej operacji administratora.
 
+Referencyjny czas Google jest pobierany raz przy starcie kolektora, następnie cache jest odświeżany co 15 minut oraz o pełnej godzinie. Wartość cache jest zapisywana jako `google_reference_at` do wszystkich rekordów kursów pobranych w tym okresie. Pole może być `NULL`, jeśli Google nie zwróciło referencji; aplikacja nie wypełnia go wartością lokalną jako fałszywym odpowiednikiem czasu Google.
+
 ## Źródła i ograniczenia
 
 Źródła są ograniczone do Xetra, Frankfurt, Yahoo Finance i TradingView. Automatyzacja nie obejmuje CAPTCHA ani logowania i nie powinna obchodzić ograniczeń serwisów. Dane opóźnione mogą być oznaczane przez źródło; Yahoo może mieć fallback ceny zamknięcia, jeśli bieżąca cena nie jest dostępna w DOM.

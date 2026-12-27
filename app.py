@@ -7,7 +7,7 @@ from email.utils import parsedate_to_datetime
 import urllib.request
 import urllib.parse
 from urllib.parse import urlparse, parse_qs
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -72,6 +72,7 @@ class Quote(QuoteBase):
     ask = Column(Float)
     currency = Column(String(10))
     source_timestamp = Column(DateTime)
+    google_reference_at = Column(DateTime)
     fetched_at = Column(DateTime, nullable=False)
     status = Column(String(30), nullable=False)
     raw_text = Column(Text)
@@ -92,6 +93,11 @@ source_sessions = {name: sessionmaker(bind=engine) for name, engine in source_en
 refresh_requested = threading.Event()
 collector_status = {"state": "starting", "message": "Uruchamianie"}
 collector_logs = deque(maxlen=6)
+google_reference_cache = {
+    "value": None,
+    "fetched_at": None,
+    "last_full_hour": None,
+}
 
 
 def add_log(source, message, status="OK"):
@@ -118,6 +124,34 @@ def google_time():
         "local": local_datetime.astimezone().isoformat(),
         "offset_seconds": round(offset_seconds, 3),
     }
+
+
+def refresh_google_reference(force=False):
+    now = datetime.now(timezone.utc)
+    cached_at = google_reference_cache["fetched_at"]
+    if not force and cached_at:
+        cache_age = now - cached_at
+        full_hour_due = (
+            now.minute == 0
+            and google_reference_cache["last_full_hour"] != (now.date().isoformat(), now.hour)
+        )
+        if cache_age < timedelta(minutes=15) and not full_hour_due:
+            return google_reference_cache["value"]
+
+    try:
+        result = google_time()
+    except Exception:
+        google_reference_cache["fetched_at"] = now
+        google_reference_cache["value"] = None
+        raise
+    google_reference_cache["value"] = datetime.fromisoformat(
+        result["google"]
+    ).astimezone(timezone.utc).replace(tzinfo=None)
+    google_reference_cache["fetched_at"] = now
+    if now.minute == 0:
+        google_reference_cache["last_full_hour"] = (now.date().isoformat(), now.hour)
+    add_log("Google", f"Odświeżono referencyjny czas (offset {result['offset_seconds']} s)", "OK")
+    return google_reference_cache["value"]
 
 
 def parse_number(value):
@@ -162,6 +196,7 @@ def store_quote(database_key, instrument, data=None, error=None):
             ask=data.get("ask") if data else None,
             currency=(data.get("currency") if data else None) or (None if instrument.source == "yahoo" else instrument.currency),
             source_timestamp=data.get("source_timestamp") if data else None,
+            google_reference_at=google_reference_cache["value"],
             fetched_at=datetime.utcnow(),
             status="ok" if data else "error",
             raw_text=(data.get("raw_text") if data else None) or error,
@@ -188,6 +223,13 @@ def init_database():
     TrackerBase.metadata.create_all(tracker_engine)
     for engine in source_engines.values():
         QuoteBase.metadata.create_all(engine)
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "ALTER TABLE quotes ADD COLUMN IF NOT EXISTS google_reference_at DATETIME NULL"
+                ))
+        except Exception:
+            pass
     db = TrackerSession()
     try:
         defaults = [
@@ -285,6 +327,10 @@ def collector_thread():
             browser = playwright.chromium.connect_over_cdp("http://127.0.0.1:9222")
             collector_status.update(state="ready", message="Połączono z Chrome; brak przeładowań")
             while True:
+                try:
+                    refresh_google_reference(force=False)
+                except Exception as exc:
+                    add_log("Google", f"Nie pobrano referencyjnego czasu: {exc}", "ERROR")
                 pages = browser.contexts[0].pages
                 collector_status.update(state="collecting", message="Pobieranie kursów")
                 db = TrackerSession()
@@ -463,8 +509,17 @@ def status():
 @app.route("/api/time/google")
 def time_google():
     try:
-        add_log("Google", "Pobrano referencyjny czas HTTP.", "OK")
-        return jsonify(google_time())
+        refresh_google_reference(force=True)
+        add_log("Google", "Ręcznie pobrano referencyjny czas HTTP.", "OK")
+        reference = google_reference_cache["value"]
+        local = datetime.now(timezone.utc).replace(tzinfo=None)
+        reference_aware = reference.replace(tzinfo=timezone.utc)
+        local_aware = datetime.now(timezone.utc)
+        return jsonify({
+            "google": reference_aware.astimezone().isoformat(),
+            "local": local_aware.astimezone().isoformat(),
+            "offset_seconds": round((local_aware - reference_aware).total_seconds(), 3),
+        })
     except Exception as exc:
         add_log("Google", str(exc), "ERROR")
         return jsonify(error=str(exc)), 502
