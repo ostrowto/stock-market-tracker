@@ -155,7 +155,11 @@
         {% if selected_date %}<button class="secondary" type="button" onclick="showDate('')">Ostatnie kursy</button>{% endif %}
       </div>
       <div class="table-wrap"><table><thead><tr><th></th><th>Kurs</th><th>% vs poprz.</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Pobranie</th><th>↓/0/↑</th><th>Status</th></tr></thead><tbody>
-      {% for item in section.history %}<tr><td>{{ loop.index }}</td><td>{{ item.last_price if item.last_price is not none else '-' }}</td><td>{{ '%.2f'|format(item.change_pct) if item.change_pct is not none else '-' }}</td><td>{{ item.bid if item.bid is not none else '-' }}</td><td>{{ item.ask if item.ask is not none else '-' }}</td><td>{{ item.spread_amount if item.spread_amount is not none else '-' }}</td><td>{{ item.fetched_at }}</td><td>{{ item.direction_code if item.direction_code is not none else '-' }}</td><td>{{ item.status }}</td></tr>{% else %}<tr><td colspan="9">Brak rekordów.</td></tr>{% endfor %}
+      {% for item in section.history %}
+      {% set minute = item.fetched_at.minute %}
+      {% if minute == 0 %}{% set marker = '★1H' %}{% elif minute % 30 == 0 %}{% set marker = '★30M' %}{% elif minute % 15 == 0 %}{% set marker = '★15M' %}{% elif minute % 5 == 0 %}{% set marker = '★5M' %}{% else %}{% set marker = loop.index|string %}{% endif %}
+      <tr><td>{{ marker }}</td><td>{{ item.last_price if item.last_price is not none else '-' }}</td><td>{{ '%.2f'|format(item.change_pct) if item.change_pct is not none else '-' }}</td><td>{{ item.bid if item.bid is not none else '-' }}</td><td>{{ item.ask if item.ask is not none else '-' }}</td><td>{{ item.spread_amount if item.spread_amount is not none else '-' }}</td><td>{{ item.fetched_at }}</td><td>{{ item.direction_code if item.direction_code is not none else '-' }}</td><td>{{ item.status }}</td></tr>
+      {% else %}<tr><td colspan="9">Brak rekordów.</td></tr>{% endfor %}
       </tbody></table></div>
       {% if selected_date and section.pages > 1 %}
       <div class="pagination">
