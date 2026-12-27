@@ -1,5 +1,7 @@
 # Stock Market Tracker
 
+Historia dzisiejszych zmian i plan kolejnych etapów: [HISTORY_AND_NEXT_STAGES.md](HISTORY_AND_NEXT_STAGES.md).
+
 ## Cel aplikacji
 
 Aplikacja ma gromadzić w czasie sesji dane rynkowe pochodzące z legalnie otwartych i dostępnych właścicielowi źródeł w lokalnej bazie danych właściciela. Obsługiwane źródła to Deutsche Börse Xetra, Deutsche Börse Frankfurt, Yahoo Finance i TradingView. Aplikacja jest narzędziem lokalnego monitorowania i archiwizacji obserwacji, a nie usługą publiczną ani przeznaczeniem do obchodzenia ograniczeń stron.
