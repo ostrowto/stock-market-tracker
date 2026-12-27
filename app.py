@@ -430,6 +430,33 @@ def instrument_from_url(raw_url, name=None):
     raise ValueError("Nieobsługiwane źródło. Wklej link Xetra, Frankfurt, Yahoo lub TradingView.")
 
 
+def resolved_source_name(raw_url, source, symbol, fallback_name):
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
+            if source == "yahoo":
+                page = next((p for p in browser.contexts[0].pages if
+                             "finance.yahoo.com" in p.url and f"/QUOTE/{symbol.upper()}" in p.url.upper()), None)
+            elif source == "tradingview":
+                page = next((p for p in browser.contexts[0].pages if "tradingview.com/symbols/" in p.url), None)
+            else:
+                page = next((p for p in browser.contexts[0].pages if raw_url.rstrip("/") in p.url.rstrip("/")), None)
+            if page:
+                title = page.title().strip()
+                if source == "yahoo" and title:
+                    return title.split(" (", 1)[0].strip()
+                if source == "tradingview" and title:
+                    return title.split(" Cena", 1)[0].strip()
+                if source == "deutsche_boerse" and title:
+                    name = title.split(" Equity", 1)[0].split(" Aktien", 1)[0].strip()
+                    if name:
+                        return name
+    except Exception:
+        pass
+    return fallback_name
+
+
 def open_source_tab(url):
     try:
         request = urllib.request.Request(
@@ -503,6 +530,22 @@ def collector_thread():
 
                 for instrument in instruments:
                     try:
+                        resolved_name = resolved_source_name(
+                            instrument.url or "",
+                            instrument.source,
+                            instrument.symbol,
+                            instrument.name,
+                        )
+                        if resolved_name and resolved_name != instrument.name:
+                            db_name = TrackerSession()
+                            try:
+                                tracked = db_name.query(Instrument).filter(Instrument.id == instrument.id).first()
+                                if tracked:
+                                    tracked.name = resolved_name
+                                    db_name.commit()
+                                    instrument.name = resolved_name
+                            finally:
+                                db_name.close()
                         if instrument.source == "tradingview":
                             tv_symbol = instrument.symbol.replace(":", "-")
                             page = next((
@@ -770,6 +813,8 @@ def add_instrument():
         return jsonify(error="Wklej link źródła."), 400
     try:
         data = instrument_from_url(url, name or None)
+        if not name:
+            data["name"] = resolved_source_name(url, data["source"], data["symbol"], data["name"])
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     db = TrackerSession()
@@ -842,6 +887,9 @@ def update_instrument(instrument_id):
     payload = request.get_json(silent=True) or {}
     url = (payload.get("url") or "").strip()
     name = (payload.get("name") or "").strip()
+    fields = payload.get("fields") or []
+    allowed_fields = {"name", "url", "symbol", "source", "mic", "currency"}
+    fields = [field for field in fields if field in allowed_fields]
     if not url:
         return jsonify(error="Link jest wymagany."), 400
     try:
@@ -859,14 +907,19 @@ def update_instrument(instrument_id):
             Instrument.symbol == parsed["symbol"],
             Instrument.active == 1,
         ).first()
-        if duplicate:
+        if duplicate and ({"symbol", "source"} & set(fields)):
             return jsonify(error="Ten symbol/źródło już istnieje pod innym instrumentem."), 409
-        instrument.url = url
-        instrument.source = parsed["source"]
-        instrument.symbol = parsed["symbol"]
-        instrument.mic = parsed["mic"]
-        instrument.currency = parsed["currency"]
-        if name:
+        if "url" in fields:
+            instrument.url = url
+        if "source" in fields:
+            instrument.source = parsed["source"]
+        if "symbol" in fields:
+            instrument.symbol = parsed["symbol"]
+        if "mic" in fields:
+            instrument.mic = parsed["mic"]
+        if "currency" in fields:
+            instrument.currency = parsed["currency"]
+        if "name" in fields and name:
             instrument.name = name
         db.commit()
         open_source_tab(url)

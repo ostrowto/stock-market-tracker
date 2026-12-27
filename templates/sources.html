@@ -9,25 +9,25 @@
     a{color:#70472f}.panel{background:#fbf6ea;border:1px solid #d5c7aa;border-radius:14px;padding:16px;margin-top:16px}
     table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px;border-bottom:1px solid #d5c7aa;vertical-align:top}
     input{width:100%;box-sizing:border-box;border:1px solid #bba987;border-radius:8px;padding:8px}
-    button{border:0;border-radius:8px;padding:8px 10px;cursor:pointer;background:#9b6b43;color:white} .danger{background:#8a493e}
+    button{border:0;border-radius:8px;padding:8px 10px;cursor:pointer;background:#9b6b43;color:white} .danger{background:#8a493e} .secondary{background:#ded2b8;color:#3f3528}
     .wrap{overflow-x:auto}.url{max-width:420px;overflow-wrap:anywhere}
   </style>
 </head>
 <body>
 <main>
-  <div class="top"><h1>Źródła</h1><a href="/">← Powrót do aplikacji</a></div>
+  <div class="top"><h1>Źródła</h1><div><button type="button" onclick="updateAll()">Aktualizuj wszystkie</button> <a href="/">← Powrót do aplikacji</a></div></div>
   <div class="panel">
     <div class="wrap">
       <table>
         <thead><tr><th>Pozycja</th><th>Ticker</th><th>Nazwa</th><th>Link</th><th>Działania</th></tr></thead>
         <tbody>
         {% for instrument in instruments %}
-          <tr data-id="{{ instrument.id }}">
+          <tr data-id="{{ instrument.id }}" data-source="{{ instrument.source }}" data-mic="{{ instrument.mic or '' }}" data-currency="{{ instrument.currency or '' }}">
             <td>{{ loop.index }}</td>
             <td>{{ instrument.symbol }}</td>
             <td><input name="name" value="{{ instrument.name }}"></td>
             <td><input name="url" value="{{ instrument.url or '' }}"></td>
-            <td><button type="button" onclick="saveRow(this)">Zapisz</button> <button class="danger" type="button" onclick="deleteRow(this)">Usuń</button></td>
+            <td><button type="button" onclick="updateRow(this.closest('tr'))">Aktualizuj</button> <button type="button" class="secondary" onclick="saveRow(this)">Zapisz</button> <button class="danger" type="button" onclick="deleteRow(this)">Usuń</button></td>
           </tr>
         {% endfor %}
         </tbody>
@@ -36,6 +36,52 @@
   </div>
 </main>
 <script>
+async function previewRow(row){
+  const url=row.querySelector('[name=url]').value;
+  const response=await fetch('/api/instruments/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+  const preview=await response.json();
+  if(!response.ok){ alert(preview.error||'Nie udało się rozpoznać źródła.'); return null; }
+  return preview;
+}
+async function updateRow(row, quiet=false){
+  const preview=await previewRow(row);
+  if(!preview) return false;
+  const old={
+    name:row.querySelector('[name=name]').value,
+    url:row.querySelector('[name=url]').value,
+    symbol:row.querySelector('td:nth-child(2)').textContent.trim(),
+    source:row.dataset.source||'',
+    mic:row.dataset.mic||'',
+    currency:row.dataset.currency||''
+  };
+  const newer={
+    name:preview.name||old.name,
+    url:row.querySelector('[name=url]').value,
+    symbol:preview.symbol||old.symbol,
+    source:preview.source||old.source,
+    mic:preview.mic||old.mic,
+    currency:preview.currency||old.currency
+  };
+  const labels={name:'Nazwa',url:'Link',symbol:'Ticker',source:'Źródło',mic:'MIC',currency:'Waluta'};
+  const fields=[];
+  for(const key of Object.keys(newer)){
+    if(String(old[key]||'')!==String(newer[key]||'')){
+      if(confirm(`${labels[key]}:\nStare: ${old[key]||'-'}\nNowe: ${newer[key]||'-'}\n\nZastąpić?`)) fields.push(key);
+    }
+  }
+  if(!fields.length){ if(!quiet) alert('Brak zmian do zatwierdzenia.'); return false; }
+  const response=await fetch(`/api/instruments/${row.dataset.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:newer.url,name:newer.name,fields})});
+  const result=await response.json();
+  if(!response.ok){ alert(result.error||'Błąd aktualizacji.'); return false; }
+  if(!quiet) alert('Zatwierdzony zakres został zapisany.');
+  if(!quiet) location.reload();
+  return true;
+}
+async function updateAll(){
+  const rows=[...document.querySelectorAll('tbody tr')];
+  for(const row of rows) await updateRow(row,true);
+  location.reload();
+}
 async function saveRow(button){
   const row=button.closest('tr'), id=row.dataset.id;
   const url=row.querySelector('[name=url]').value;
@@ -43,7 +89,7 @@ async function saveRow(button){
   const preview=await previewResponse.json();
   if(!previewResponse.ok){ alert(preview.error||'Nie udało się rozpoznać nowego linku.'); return; }
   if(!confirm(`Rozpoznano nowy link:\nNazwa: ${preview.name}\nTicker: ${preview.symbol}\nŹródło: ${preview.source}\n\nCzy na pewno zastąpić dotychczasowy wpis?`)) return;
-  const response=await fetch(`/api/instruments/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,name:row.querySelector('[name=name]').value})});
+  const response=await fetch(`/api/instruments/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,name:row.querySelector('[name=name]').value,fields:['name','url','symbol','source','mic','currency']})});
   const result=await response.json(); alert(response.ok?'Zapisano link i dane instrumentu.':(result.error||'Błąd zapisu'));
   if(response.ok) location.reload();
 }
