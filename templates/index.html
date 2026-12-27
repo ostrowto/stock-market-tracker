@@ -103,7 +103,11 @@
 
   <div class="tabs" id="tabs">
     {% for section in sections %}
-      <button type="button" class="tab" data-id="{{ section.instrument.id }}" data-letter-key="{{ section.instrument.name[0]|upper }}">{{ section.instrument.symbol }}</button>
+      <button type="button" class="tab"
+        data-id="{{ section.instrument.id }}"
+        data-letter-key="{{ section.instrument.name[0]|upper }}"
+        data-name="{{ section.instrument.name }}"
+        data-symbol="{{ section.instrument.symbol }}">{{ section.instrument.symbol }}</button>
     {% endfor %}
   </div>
 
@@ -175,13 +179,32 @@ function renderSearch(query='') {
 search.addEventListener('input',()=>renderSearch(search.value));
 async function openFromSearch(id){ await toggleMain(id,true,false); location.reload(); }
 
-document.querySelectorAll('#index button').forEach(button => button.addEventListener('click', ()=>{
-  document.querySelectorAll('#index button').forEach(b=>b.classList.remove('active')); button.classList.add('active');
-  const letter=button.dataset.letter;
+function filterByLetter(letter) {
+  const visibleTabs=[];
   document.querySelectorAll('.tab').forEach(tab=>{
-    const key=tab.dataset.letterKey;
-    tab.style.display=letter==='ALL'||(letter==='SYMBOL' ? !/^[A-Z]$/.test(key) : key===letter)?'':'none';
+    const name=(tab.dataset.name||'').trim();
+    const symbol=(tab.dataset.symbol||'').trim();
+    const nameKey=(name[0]||'').toUpperCase();
+    const symbolKey=(symbol[0]||'').toUpperCase();
+    let matches;
+    if(letter==='ALL') matches=true;
+    else if(letter==='SYMBOL') matches=!(/^[A-Z]$/.test(nameKey) || /^[A-Z]$/.test(symbolKey));
+    else matches=nameKey===letter || symbolKey===letter;
+    tab.style.display=matches?'':'none';
+    if(matches) visibleTabs.push(tab);
   });
+  document.querySelectorAll('.instrument').forEach(article=>{
+    const tab=visibleTabs.find(t=>t.dataset.id===article.dataset.id);
+    article.style.display=tab?'':'none';
+  });
+  if(visibleTabs.length) activate(visibleTabs[0].dataset.id);
+  else document.querySelectorAll('.instrument').forEach(article=>article.style.display='none');
+}
+
+document.querySelectorAll('#index button').forEach(button => button.addEventListener('click', ()=>{
+  document.querySelectorAll('#index button').forEach(b=>b.classList.remove('active'));
+  button.classList.add('active');
+  filterByLetter(button.dataset.letter);
 }));
 
 async function toggleMain(id, enabled, reload=true) {
