@@ -7,6 +7,7 @@ from collections import deque
 from email.utils import parsedate_to_datetime
 import urllib.request
 import urllib.parse
+import html
 from urllib.parse import urlparse, parse_qs
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -501,6 +502,23 @@ def metadata_preview(raw_url):
                         name = match.group(1).strip()
     except Exception:
         pass
+    if not title:
+        try:
+            request = urllib.request.Request(
+                raw_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+            )
+            with urllib.request.urlopen(request, timeout=8) as response:
+                page_html = response.read(300_000).decode("utf-8", errors="replace")
+            match = re.search(r"<title[^>]*>(.*?)</title>", page_html, re.I | re.S)
+            if match:
+                title = html.unescape(re.sub(r"<[^>]+>", "", match.group(1))).strip()
+                if data["source"] == "yahoo" and title:
+                    name = title.split(" (", 1)[0].strip()
+                elif data["source"] == "tradingview" and title:
+                    name = title.split(" Cena", 1)[0].strip()
+        except Exception:
+            pass
     data["name"] = name
     data["title"] = title
     data["url"] = raw_url
