@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Źródła — Stock Market Tracker</title>
+  <style>
+    body{margin:0;background:#f3ead7;color:#3f3528;font-family:"Segoe UI",Arial,sans-serif}
+    main{max-width:1100px;margin:auto;padding:24px}.top{display:flex;justify-content:space-between;align-items:center}
+    a{color:#70472f}.panel{background:#fbf6ea;border:1px solid #d5c7aa;border-radius:14px;padding:16px;margin-top:16px}
+    table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px;border-bottom:1px solid #d5c7aa;vertical-align:top}
+    input{width:100%;box-sizing:border-box;border:1px solid #bba987;border-radius:8px;padding:8px}
+    button{border:0;border-radius:8px;padding:8px 10px;cursor:pointer;background:#9b6b43;color:white} .danger{background:#8a493e}
+    .wrap{overflow-x:auto}.url{max-width:420px;overflow-wrap:anywhere}
+  </style>
+</head>
+<body>
+<main>
+  <div class="top"><h1>Źródła</h1><a href="/">← Powrót do aplikacji</a></div>
+  <div class="panel">
+    <div class="wrap">
+      <table>
+        <thead><tr><th>Pozycja</th><th>Ticker</th><th>Nazwa</th><th>Link</th><th>Działania</th></tr></thead>
+        <tbody>
+        {% for instrument in instruments %}
+          <tr data-id="{{ instrument.id }}">
+            <td>{{ loop.index }}</td>
+            <td>{{ instrument.symbol }}</td>
+            <td><input name="name" value="{{ instrument.name }}"></td>
+            <td><input name="url" value="{{ instrument.url or '' }}"></td>
+            <td><button type="button" onclick="saveRow(this)">Zapisz</button> <button class="danger" type="button" onclick="deleteRow(this)">Usuń</button></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<script>
+async function saveRow(button){
+  const row=button.closest('tr'), id=row.dataset.id;
+  const url=row.querySelector('[name=url]').value;
+  const previewResponse=await fetch('/api/instruments/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+  const preview=await previewResponse.json();
+  if(!previewResponse.ok){ alert(preview.error||'Nie udało się rozpoznać nowego linku.'); return; }
+  if(!confirm(`Rozpoznano nowy link:\nNazwa: ${preview.name}\nTicker: ${preview.symbol}\nŹródło: ${preview.source}\n\nCzy na pewno zastąpić dotychczasowy wpis?`)) return;
+  const response=await fetch(`/api/instruments/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,name:row.querySelector('[name=name]').value})});
+  const result=await response.json(); alert(response.ok?'Zapisano link i dane instrumentu.':(result.error||'Błąd zapisu'));
+  if(response.ok) location.reload();
+}
+async function deleteRow(button){
+  if(!confirm('Usunąć instrument?')) return;
+  const row=button.closest('tr');
+  const response=await fetch(`/api/instruments/${row.dataset.id}?purge=1`,{method:'DELETE'});
+  if(response.ok) location.reload(); else alert('Nie udało się usunąć.');
+}
+</script>
+</body>
+</html>

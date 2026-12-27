@@ -53,6 +53,7 @@ class Instrument(TrackerBase):
     id = Column(Integer, primary_key=True)
     name = Column(String(200), nullable=False)
     symbol = Column(String(50), nullable=False)
+    url = Column(String(500))
     mic = Column(String(20))
     source = Column(String(50), nullable=False)
     currency = Column(String(10), default="EUR")
@@ -71,6 +72,16 @@ class Quote(QuoteBase):
     last_price = Column(Float)
     bid = Column(Float)
     ask = Column(Float)
+    open_price = Column(Float)
+    previous_close = Column(Float)
+    change_amount = Column(Float)
+    change_pct = Column(Float)
+    bid_pct = Column(Float)
+    ask_pct = Column(Float)
+    spread_amount = Column(Float)
+    spread_pct = Column(Float)
+    direction_code = Column(Integer)
+    venue_status = Column(String(100))
     currency = Column(String(10))
     source_timestamp = Column(DateTime)
     google_reference_at = Column(DateTime)
@@ -226,10 +237,14 @@ def parse_deutsche_borse(body):
     )
     if not last:
         raise RuntimeError("Nie znaleziono Last price w renderowanym DOM")
+    open_match = re.search(r"Open(?:ing)?\s+([0-9][0-9.,]*)", body, re.I)
+    previous_match = re.search(r"Closing price prev(?:ious)? trading day\s+([0-9][0-9.,]*)", body, re.I)
     return {
         "last_price": parse_number(last.group(1)),
         "bid": parse_number(bid_ask.group(1)) if bid_ask else None,
         "ask": parse_number(bid_ask.group(2)) if bid_ask else None,
+        "open_price": parse_number(open_match.group(1)) if open_match else None,
+        "previous_close": parse_number(previous_match.group(1)) if previous_match else None,
         "currency": "EUR",
         "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
         "raw_text": body[:10_000],
@@ -249,14 +264,33 @@ def store_quote(database_key, instrument, data=None, error=None):
                 tone = "up"
             elif float(data["last_price"]) < float(previous.last_price):
                 tone = "down"
+        last_price = data.get("last_price") if data else None
+        previous_close = data.get("previous_close") if data else None
+        bid = data.get("bid") if data else None
+        ask = data.get("ask") if data else None
+        change_amount = (last_price - previous_close) if last_price is not None and previous_close is not None else None
+        change_pct = ((change_amount / previous_close) * 100) if change_amount is not None and previous_close else None
+        bid_pct = ((bid - previous_close) / previous_close * 100) if bid is not None and previous_close else None
+        ask_pct = ((ask - previous_close) / previous_close * 100) if ask is not None and previous_close else None
+        spread_amount = (ask - bid) if ask is not None and bid is not None else None
+        spread_pct = ((spread_amount / bid) * 100) if spread_amount is not None and bid else None
         quote = Quote(
             instrument_id=instrument.id,
             source=instrument.source,
             symbol=instrument.symbol,
             mic=instrument.mic,
-            last_price=data.get("last_price") if data else None,
-            bid=data.get("bid") if data else None,
-            ask=data.get("ask") if data else None,
+            last_price=last_price,
+            bid=bid,
+            ask=ask,
+            open_price=data.get("open_price") if data else None,
+            previous_close=previous_close,
+            change_amount=change_amount,
+            change_pct=change_pct,
+            bid_pct=bid_pct,
+            ask_pct=ask_pct,
+            spread_amount=spread_amount,
+            spread_pct=spread_pct,
+            direction_code=(2 if tone == "up" else 1 if tone == "down" else 0),
             currency=(data.get("currency") if data else None) or (None if instrument.source == "yahoo" else instrument.currency),
             source_timestamp=data.get("source_timestamp") if data else None,
             google_reference_at=google_reference_cache["value"],
@@ -278,6 +312,9 @@ def init_database():
             connection.execute(text(
                 "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS main_view TINYINT NOT NULL DEFAULT 1"
             ))
+            connection.execute(text(
+                "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS url VARCHAR(500) NULL"
+            ))
         except Exception:
             pass
     with tracker_engine.begin() as connection:
@@ -292,15 +329,30 @@ def init_database():
                 connection.execute(text(
                     "ALTER TABLE quotes ADD COLUMN IF NOT EXISTS google_reference_at DATETIME NULL"
                 ))
+                for column in (
+                    "open_price DOUBLE NULL",
+                    "previous_close DOUBLE NULL",
+                    "change_amount DOUBLE NULL",
+                    "change_pct DOUBLE NULL",
+                    "bid_pct DOUBLE NULL",
+                    "ask_pct DOUBLE NULL",
+                    "spread_amount DOUBLE NULL",
+                    "spread_pct DOUBLE NULL",
+                    "direction_code TINYINT NULL",
+                    "venue_status VARCHAR(100) NULL",
+                ):
+                    connection.execute(text(
+                        f"ALTER TABLE quotes ADD COLUMN IF NOT EXISTS {column}"
+                    ))
         except Exception:
             pass
     db = TrackerSession()
     try:
         defaults = [
-            Instrument(name="Rheinmetall Xetra", symbol="RHM", mic="XETR", source="deutsche_boerse", currency="EUR"),
-            Instrument(name="Rheinmetall Frankfurt", symbol="RHM", mic="XFRA", source="deutsche_boerse", currency="EUR"),
-            Instrument(name="Rheinmetall Yahoo Xetra", symbol="RHM.DE", source="yahoo", currency="EUR"),
-            Instrument(name="Rheinmetall TradingView Xetra", symbol="XETR:RHM", mic="XETR", source="tradingview", currency="EUR"),
+            Instrument(name="Rheinmetall Xetra", symbol="RHM", url="https://live.deutsche-boerse.com/equity/rheinmetall-ag?mic=XETR", mic="XETR", source="deutsche_boerse", currency="EUR"),
+            Instrument(name="Rheinmetall Frankfurt", symbol="RHM", url="https://live.deutsche-boerse.com/equity/rheinmetall-ag?mic=XFRA", mic="XFRA", source="deutsche_boerse", currency="EUR"),
+            Instrument(name="Rheinmetall Yahoo Xetra", symbol="RHM.DE", url="https://finance.yahoo.com/quote/RHM.DE/", source="yahoo", currency="EUR"),
+            Instrument(name="Rheinmetall TradingView Xetra", symbol="XETR:RHM", url="https://pl.tradingview.com/symbols/XETR-RHM/", mic="XETR", source="tradingview", currency="EUR"),
         ]
         for instrument in defaults:
             exists = db.query(Instrument).filter(
@@ -309,6 +361,14 @@ def init_database():
             ).first()
             if not exists:
                 db.add(instrument)
+        db.flush()
+        for instrument in db.query(Instrument).filter(Instrument.url.is_(None)).all():
+            if instrument.source == "deutsche_boerse" and instrument.mic:
+                instrument.url = f"https://live.deutsche-boerse.com/equity/rheinmetall-ag?mic={instrument.mic}"
+            elif instrument.source == "yahoo":
+                instrument.url = f"https://finance.yahoo.com/quote/{instrument.symbol}/"
+            elif instrument.source == "tradingview":
+                instrument.url = f"https://pl.tradingview.com/symbols/{instrument.symbol.replace(':','-')}/"
         db.commit()
     finally:
         db.close()
@@ -382,6 +442,44 @@ def open_source_tab(url):
         pass
 
 
+def metadata_preview(raw_url):
+    data = instrument_from_url(raw_url)
+    title = None
+    name = data["name"]
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
+            matching = [
+                page for page in browser.contexts[0].pages
+                if raw_url.rstrip("/") in page.url.rstrip("/")
+            ]
+            if not matching:
+                open_source_tab(raw_url)
+                time.sleep(2)
+                matching = [
+                    page for page in browser.contexts[0].pages
+                    if raw_url.rstrip("/") in page.url.rstrip("/")
+                ]
+            if matching:
+                title = matching[0].title()
+                body = matching[0].locator("body").inner_text(timeout=5000)
+                if data["source"] == "yahoo" and title:
+                    name = title.split(" (", 1)[0].strip()
+                elif data["source"] == "tradingview" and title:
+                    name = title.split(" Cena", 1)[0].strip()
+                elif data["source"] == "deutsche_boerse":
+                    match = re.search(r"^([^\n]{2,80})", body)
+                    if match:
+                        name = match.group(1).strip()
+    except Exception:
+        pass
+    data["name"] = name
+    data["title"] = title
+    data["url"] = raw_url
+    return data
+
+
 def collector_thread():
     from playwright.sync_api import sync_playwright
 
@@ -453,10 +551,15 @@ def collector_thread():
                                 raise RuntimeError("Nie znaleziono kursu Yahoo ani ceny zamknięcia w DOM")
                             body = page.locator("body").inner_text(timeout=10_000)
                             currency_match = re.search(r"\b(USD|EUR|GBP|JPY|CHF|CAD|AUD)\b", body)
+                            def yahoo_field(name):
+                                node = page.locator(f'[data-field="{name}"]').first
+                                return parse_number(node.inner_text()) if node.count() else None
                             data = {
                                 "last_price": parse_number(price_node.inner_text()),
-                                "bid": None,
-                                "ask": None,
+                                "bid": yahoo_field("bid"),
+                                "ask": yahoo_field("ask"),
+                                "open_price": yahoo_field("regularMarketOpen"),
+                                "previous_close": yahoo_field("regularMarketPreviousClose"),
                                 "currency": currency_match.group(1) if currency_match else None,
                                 "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
                                 "raw_text": "Cena zamknięcia (Yahoo)" if fallback else None,
@@ -532,10 +635,10 @@ def index():
                     history_query = history_query.filter(Quote.id != latest.id)
                 if selected_date:
                     history_query = history_query.filter(func.date(Quote.fetched_at) == selected_date)
-                    history = history_query.order_by(Quote.id.desc()).offset((page_number - 1) * 15).limit(15).all()
+                    history = history_query.order_by(Quote.id.desc()).offset((page_number - 1) * 60).limit(60).all()
                     total = history_query.count()
                 else:
-                    history = history_query.order_by(Quote.id.desc()).limit(15).all()
+                    history = history_query.order_by(Quote.id.desc()).limit(60).all()
                     total = history_query.count()
             finally:
                 source_db.close()
@@ -544,7 +647,9 @@ def index():
                 "latest": latest,
                 "history": history,
                 "total": total,
-                "pages": max(1, (total + 14) // 15),
+                "pages": max(1, (total + 59) // 60),
+                "sum": sum(row.last_price or 0 for row in history),
+                "average": (sum(row.last_price or 0 for row in history) / len(history)) if history else None,
             })
         return render_template(
             "index.html",
@@ -570,6 +675,30 @@ def refresh():
 @app.route("/api/status")
 def status():
     return jsonify(collector_status)
+
+
+@app.route("/sources")
+def sources_page():
+    db = TrackerSession()
+    try:
+        instruments = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name).all()
+        return render_template("sources.html", instruments=instruments)
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/preview", methods=["POST"])
+def preview_instrument():
+    payload = request.get_json(silent=True) or {}
+    url = (payload.get("url") or "").strip()
+    if not url:
+        return jsonify(error="Wklej link źródła."), 400
+    try:
+        return jsonify(metadata_preview(url))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception as exc:
+        return jsonify(error=str(exc)), 502
 
 
 @app.route("/api/logs")
@@ -652,7 +781,7 @@ def add_instrument():
         ).first()
         if duplicate:
             return jsonify(error="Ten instrument jest już na liście."), 409
-        instrument = Instrument(**data, main_view=1)
+        instrument = Instrument(**data, url=url, main_view=1)
         db.add(instrument)
         db.commit()
         open_source_tab(url)
@@ -706,6 +835,44 @@ def delete_instrument(instrument_id):
         finally:
             source_db.close()
     return jsonify(status="deleted", history_purged=purge)
+
+
+@app.route("/api/instruments/<int:instrument_id>", methods=["PUT"])
+def update_instrument(instrument_id):
+    payload = request.get_json(silent=True) or {}
+    url = (payload.get("url") or "").strip()
+    name = (payload.get("name") or "").strip()
+    if not url:
+        return jsonify(error="Link jest wymagany."), 400
+    try:
+        parsed = instrument_from_url(url)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    db = TrackerSession()
+    try:
+        instrument = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
+        if not instrument:
+            return jsonify(error="Instrument nie istnieje."), 404
+        duplicate = db.query(Instrument).filter(
+            Instrument.id != instrument_id,
+            Instrument.source == parsed["source"],
+            Instrument.symbol == parsed["symbol"],
+            Instrument.active == 1,
+        ).first()
+        if duplicate:
+            return jsonify(error="Ten symbol/źródło już istnieje pod innym instrumentem."), 409
+        instrument.url = url
+        instrument.source = parsed["source"]
+        instrument.symbol = parsed["symbol"]
+        instrument.mic = parsed["mic"]
+        instrument.currency = parsed["currency"]
+        if name:
+            instrument.name = name
+        db.commit()
+        open_source_tab(url)
+        return jsonify(status="updated")
+    finally:
+        db.close()
 
 
 if __name__ == "__main__":
