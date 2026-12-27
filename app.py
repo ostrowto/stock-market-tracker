@@ -75,6 +75,8 @@ class Quote(QuoteBase):
     ask = Column(Float)
     open_price = Column(Float)
     previous_close = Column(Float)
+    day_low = Column(Float)
+    day_high = Column(Float)
     change_amount = Column(Float)
     change_pct = Column(Float)
     bid_pct = Column(Float)
@@ -293,6 +295,8 @@ def store_quote(database_key, instrument, data=None, error=None):
             ask=ask,
             open_price=data.get("open_price") if data else None,
             previous_close=previous_close,
+            day_low=data.get("day_low") if data else None,
+            day_high=data.get("day_high") if data else None,
             change_amount=change_amount,
             change_pct=change_pct,
             bid_pct=bid_pct,
@@ -350,6 +354,8 @@ def init_database():
                     "spread_pct DOUBLE NULL",
                     "direction_code TINYINT NULL",
                     "venue_status VARCHAR(100) NULL",
+                    "day_low DOUBLE NULL",
+                    "day_high DOUBLE NULL",
                 ):
                     connection.execute(text(
                         f"ALTER TABLE quotes ADD COLUMN IF NOT EXISTS {column}"
