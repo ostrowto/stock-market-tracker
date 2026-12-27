@@ -140,6 +140,7 @@
         {% if quote.change_pct is not none %} · zmiana sesji: {{ '%+.2f'|format(quote.change_pct) }}%{% endif %}
         · Zakres dnia: {% if quote.day_low is not none and quote.day_high is not none %}{{ quote.day_low }} / {{ quote.day_high }}{% else %}niedostępne{% endif %}
         · Status notowania: {{ quote.venue_status or 'niedostępne' }}
+        · Indeks: {% if quote.index_name %}{{ quote.index_name }} {{ quote.index_value }}{% if quote.index_change_pct is not none %} ({{ '%+.2f'|format(quote.index_change_pct) }}%){% endif %}{% else %}niedostępne{% endif %}
       </div>
       <div class="quote-meta">
         Bid {{ quote.bid if quote.bid is not none else 'niedostępne' }}{% if quote.bid_pct is not none %} ({{ '%.2f'|format(quote.bid_pct) }}%){% endif %}

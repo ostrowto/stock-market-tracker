@@ -88,6 +88,9 @@ class Quote(QuoteBase):
     spread_pct = Column(Float)
     direction_code = Column(Integer)
     venue_status = Column(String(100))
+    index_name = Column(String(50))
+    index_value = Column(Float)
+    index_change_pct = Column(Float)
     currency = Column(String(10))
     source_timestamp = Column(DateTime)
     google_reference_at = Column(DateTime)
@@ -229,8 +232,11 @@ def parse_number(value):
         return None
     value = value.strip()
     if "," in value and "." in value:
-        value = value.replace(".", "").replace(",", ".")
-    else:
+        if value.rfind(",") < value.rfind("."):
+            value = value.replace(",", "")
+        else:
+            value = value.replace(".", "").replace(",", ".")
+    elif "," in value:
         value = value.replace(",", ".")
     return float(value)
 
@@ -251,6 +257,7 @@ def parse_deutsche_borse(body):
         raise RuntimeError("Nie znaleziono Last price w renderowanym DOM")
     previous_match = re.search(r"Closing price prev(?:ious)? trading day\s+([0-9][0-9.,]*)", body, re.I)
     day_range_match = re.search(r"Day range\s+([0-9][0-9.,]*)\s*/\s*([0-9][0-9.,]*)", body, re.I)
+    dax_match = re.search(r"\bDAX\b\s+([0-9][0-9.,]*)\s+([+-]?[0-9][0-9.,]*)%", body)
     return {
         "last_price": parse_number(last.group(1)),
         "bid": parse_number(bid_ask.group(1)) if bid_ask else None,
@@ -259,6 +266,9 @@ def parse_deutsche_borse(body):
         "previous_close": parse_number(previous_match.group(1)) if previous_match else None,
         "day_low": parse_number(day_range_match.group(1)) if day_range_match else None,
         "day_high": parse_number(day_range_match.group(2)) if day_range_match else None,
+        "index_name": "DAX" if dax_match else None,
+        "index_value": parse_number(dax_match.group(1)) if dax_match else None,
+        "index_change_pct": parse_number(dax_match.group(2)) if dax_match else None,
         "currency": "EUR",
         "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
         "raw_text": body[:10_000],
@@ -308,6 +318,9 @@ def store_quote(database_key, instrument, data=None, error=None):
             spread_pct=spread_pct,
             direction_code=(2 if tone == "up" else 1 if tone == "down" else 0) if data else None,
             venue_status=("Xetra" if instrument.mic == "XETR" else "Frankfurt" if instrument.mic == "XFRA" else "Yahoo" if instrument.source == "yahoo" else "TradingView"),
+            index_name=data.get("index_name") if data else None,
+            index_value=data.get("index_value") if data else None,
+            index_change_pct=data.get("index_change_pct") if data else None,
             currency=(data.get("currency") if data else None) or (None if instrument.source == "yahoo" else instrument.currency),
             source_timestamp=data.get("source_timestamp") if data else None,
             google_reference_at=google_reference_cache["value"],
@@ -379,6 +392,9 @@ def init_database():
                     "venue_status VARCHAR(100) NULL",
                     "day_low DOUBLE NULL",
                     "day_high DOUBLE NULL",
+                    "index_name VARCHAR(50) NULL",
+                    "index_value DOUBLE NULL",
+                    "index_change_pct DOUBLE NULL",
                 ):
                     connection.execute(text(
                         f"ALTER TABLE quotes ADD COLUMN IF NOT EXISTS {column}"
