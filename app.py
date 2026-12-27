@@ -13,7 +13,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, redirect
 from sqlalchemy import Column, DateTime, Float, Integer, String, Text, create_engine, text, func
 from sqlalchemy.orm import declarative_base, sessionmaker
 
@@ -733,6 +733,11 @@ def collector_thread():
 
 
 @app.route("/")
+def index_root():
+    return redirect("/home")
+
+
+@app.route("/details")
 def index():
     selected_date = request.args.get("date", "").strip()
     page_number = request.args.get("page", 1, type=int)
@@ -822,6 +827,48 @@ def index():
             selected_date=selected_date,
             page_number=page_number,
         )
+    finally:
+        db.close()
+
+
+@app.route("/home")
+def home():
+    db = TrackerSession()
+    try:
+        instruments = db.query(Instrument).filter(
+            Instrument.active == 1,
+        ).order_by(Instrument.name.asc()).all()
+        rows = []
+        for instrument in instruments:
+            key = {"yahoo": "YAHOO", "tradingview": "TRADINGVIEW"}.get(instrument.source, instrument.mic)
+            source_db = source_sessions[key]()
+            try:
+                latest = source_db.query(Quote).filter(
+                    Quote.instrument_id == instrument.id
+                ).order_by(Quote.id.desc()).first()
+                previous = source_db.query(Quote).filter(
+                    Quote.instrument_id == instrument.id,
+                    Quote.id != (latest.id if latest else None),
+                ).order_by(Quote.id.desc()).first()
+            finally:
+                source_db.close()
+
+            change_pct = None
+            direction = 0
+            if latest and latest.last_price is not None and previous and previous.last_price:
+                change_pct = (
+                    (float(latest.last_price) - float(previous.last_price))
+                    / float(previous.last_price)
+                    * 100
+                )
+                direction = 2 if latest.last_price > previous.last_price else 1 if latest.last_price < previous.last_price else 0
+            rows.append({
+                "instrument": instrument,
+                "latest": latest,
+                "change_pct": change_pct,
+                "direction": direction,
+            })
+        return render_template("home.html", rows=rows, collector_status=collector_status)
     finally:
         db.close()
 

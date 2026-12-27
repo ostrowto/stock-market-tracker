@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home — Stock Market Tracker</title>
+  <style>
+    body{margin:0;background:#f3ead7;color:#3f3528;font-family:"Segoe UI",Arial,sans-serif}
+    main{max-width:980px;margin:auto;padding:24px 18px}
+    header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #d5c7aa;padding-bottom:12px}
+    a{color:#70472f;text-decoration:none}
+    .status{color:#746753;font-size:.9rem}
+    nav{margin:12px 0}.home-link{display:inline-block;background:#9b6b43;color:white!important;border-radius:10px;padding:8px 12px}
+    .panel{background:#fbf6ea;border:1px solid #d5c7aa;border-radius:14px;overflow:hidden}
+    table{width:100%;border-collapse:collapse}
+    th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #ded2b8}
+    th{background:#eadcc1}
+    .price{font-size:1.15rem;font-weight:700}
+    .up{color:#477846}.down{color:#9a4942}.same{color:#3f3528}
+    @media(max-width:680px){th:nth-child(3),td:nth-child(3){display:none} main{padding:18px 10px}}
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>Home</h1><a href="/sources">Źródła ⚙</a></header>
+  <nav><a class="home-link" href="/home">Home</a> <a href="/details">Szczegóły / indeksy</a></nav>
+  <div class="status">Status: {{ collector_status.message }}</div>
+  <div class="panel">
+    <table>
+      <thead><tr><th>Spółka</th><th>Ticker</th><th>Źródło</th><th>Aktualny kurs</th><th>Zmiana</th><th>Pobrano</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        {% set latest=row.latest %}
+        <tr>
+          <td>{{ row.instrument.name }}</td>
+          <td>{{ row.instrument.symbol }}</td>
+          <td>{{ row.instrument.source }}</td>
+          <td class="price {% if row.direction == 2 %}up{% elif row.direction == 1 %}down{% else %}same{% endif %}">
+            {% if latest and latest.last_price is not none %}{{ latest.last_price }} {{ latest.currency or '' }}{% else %}niedostępny{% endif %}
+          </td>
+          <td class="{% if row.direction == 2 %}up{% elif row.direction == 1 %}down{% else %}same{% endif %}">
+            {% if row.direction == 2 %}▲{% elif row.direction == 1 %}▼{% else %}—{% endif %}
+            {% if row.change_pct is not none %}{{ '%+.2f'|format(row.change_pct) }}%{% else %}0.00%{% endif %}
+          </td>
+          <td>{{ latest.fetched_at if latest else '-' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6">Brak aktywnych instrumentów.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>
