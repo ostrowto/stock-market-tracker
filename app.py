@@ -2,6 +2,7 @@ import os
 import re
 import threading
 import time
+import uuid
 from collections import deque
 from email.utils import parsedate_to_datetime
 import urllib.request
@@ -78,6 +79,20 @@ class Quote(QuoteBase):
     raw_text = Column(Text)
 
 
+class Log(TrackerBase):
+    __tablename__ = "logs"
+
+    id = Column(Integer, primary_key=True)
+    log_no_day = Column(Integer, nullable=False)
+    occurred_at = Column(DateTime, nullable=False)
+    session_id = Column(String(80), nullable=False)
+    source = Column(String(50), nullable=False)
+    description = Column(Text, nullable=False)
+    info = Column(Text)
+    status = Column(String(20), nullable=False)
+    tone = Column(String(20), default="neutral")
+
+
 app = Flask(__name__)
 
 tracker_engine = create_engine(database_url("stock_tracker"), pool_pre_ping=True)
@@ -93,6 +108,10 @@ source_sessions = {name: sessionmaker(bind=engine) for name, engine in source_en
 refresh_requested = threading.Event()
 collector_status = {"state": "starting", "message": "Uruchamianie"}
 collector_logs = deque(maxlen=6)
+session_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+session_log_dir = Path(__file__).with_name("logs") / datetime.now().strftime("%Y-%m-%d")
+session_log_dir.mkdir(parents=True, exist_ok=True)
+session_log_file = session_log_dir / f"{session_id}.txt"
 google_reference_cache = {
     "value": None,
     "fetched_at": None,
@@ -100,14 +119,48 @@ google_reference_cache = {
 }
 
 
-def add_log(source, message, status="OK"):
-    timestamp = datetime.now(timezone.utc).astimezone().strftime("%H:%M:%S")
+def add_log(source, message, status="OK", tone=None):
+    now = datetime.now(timezone.utc).astimezone()
+    timestamp = now.strftime("%H:%M:%S")
+    db = TrackerSession()
+    try:
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_start_naive = day_start.replace(tzinfo=None)
+        log_no = db.query(Log).filter(Log.occurred_at >= day_start_naive).count() + 1
+        entry = Log(
+            log_no_day=log_no,
+            occurred_at=now.replace(tzinfo=None),
+            session_id=session_id,
+            source=source,
+            description=message,
+            info=None,
+            status=status,
+            tone=tone or ("error" if status == "ERROR" else "ok"),
+        )
+        db.add(entry)
+        db.commit()
+        log_id = entry.id
+    except Exception:
+        db.rollback()
+        log_id = None
+        log_no = 0
+    finally:
+        db.close()
     collector_logs.appendleft({
+        "id": log_id,
+        "log_no": log_no,
         "time": timestamp,
+        "date": now.strftime("%Y-%m-%d"),
         "source": source,
         "message": message,
         "status": status,
+        "tone": tone or ("error" if status == "ERROR" else "ok"),
     })
+    try:
+        with session_log_file.open("a", encoding="utf-8") as output:
+            output.write(f"{now.strftime('%Y-%m-%d %H:%M:%S')} | #{log_no} | {source} | {message} | {status}\n")
+    except Exception:
+        pass
 
 
 def google_time():
@@ -186,6 +239,16 @@ def parse_deutsche_borse(body):
 def store_quote(database_key, instrument, data=None, error=None):
     db = source_sessions[database_key]()
     try:
+        previous = db.query(Quote).filter(
+            Quote.instrument_id == instrument.id,
+            Quote.status == "ok",
+        ).order_by(Quote.id.desc()).first()
+        tone = "ok"
+        if data and previous and previous.last_price is not None and data.get("last_price") is not None:
+            if float(data["last_price"]) > float(previous.last_price):
+                tone = "up"
+            elif float(data["last_price"]) < float(previous.last_price):
+                tone = "down"
         quote = Quote(
             instrument_id=instrument.id,
             source=instrument.source,
@@ -203,6 +266,7 @@ def store_quote(database_key, instrument, data=None, error=None):
         )
         db.add(quote)
         db.commit()
+        return tone
     finally:
         db.close()
 
@@ -369,8 +433,8 @@ def collector_thread():
                                 "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
                                 "raw_text": None,
                             }
-                            store_quote("TRADINGVIEW", instrument, data=data)
-                            add_log("TradingView", f"{instrument.name}: pobrano {data['last_price']} {data['currency']}", "OK")
+                            tone = store_quote("TRADINGVIEW", instrument, data=data)
+                            add_log("TradingView", f"{instrument.name}: pobrano {data['last_price']} {data['currency']}", "OK", tone)
                             continue
                         if instrument.source == "yahoo":
                             page = next((
@@ -397,11 +461,12 @@ def collector_thread():
                                 "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
                                 "raw_text": "Cena zamknięcia (Yahoo)" if fallback else None,
                             }
-                            store_quote("YAHOO", instrument, data=data)
+                            tone = store_quote("YAHOO", instrument, data=data)
                             add_log(
                                 "Yahoo",
                                 f"{instrument.name}: pobrano {data['last_price']} {data['currency'] or 'waluta nieznana'}",
                                 "OK",
+                                tone,
                             )
                             continue
 
@@ -411,11 +476,12 @@ def collector_thread():
                             raise RuntimeError(f"Brak karty {mic}")
                         body = page.locator("body").inner_text()
                         data = parse_deutsche_borse(body)
-                        store_quote(mic, instrument, data=data)
+                        tone = store_quote(mic, instrument, data=data)
                         add_log(
                             "Xetra" if mic == "XETR" else "Frankfurt",
                             f"{instrument.name}: pobrano {data['last_price']} {data['currency']}",
                             "OK",
+                            tone,
                         )
                     except Exception as exc:
                         error_key = {
@@ -504,6 +570,47 @@ def refresh():
 @app.route("/api/status")
 def status():
     return jsonify(collector_status)
+
+
+@app.route("/api/logs")
+def logs_api():
+    date = request.args.get("date", "").strip()
+    limit = request.args.get("limit", 100, type=int)
+    limit = min(max(limit, 1), 500)
+    db = TrackerSession()
+    try:
+        query = db.query(Log)
+        if date:
+            query = query.filter(func.date(Log.occurred_at) == date)
+        rows = query.order_by(Log.occurred_at.desc()).limit(limit).all()
+        return jsonify([
+            {
+                "id": row.id,
+                "log_no": row.log_no_day,
+                "occurred_at": row.occurred_at.isoformat(),
+                "session_id": row.session_id,
+                "source": row.source,
+                "description": row.description,
+                "info": row.info,
+                "status": row.status,
+                "tone": row.tone,
+            }
+            for row in rows
+        ])
+    finally:
+        db.close()
+
+
+@app.route("/api/log-dates")
+def log_dates():
+    db = TrackerSession()
+    try:
+        rows = db.query(func.date(Log.occurred_at).label("day"), func.count(Log.id)).group_by(
+            func.date(Log.occurred_at)
+        ).order_by(func.date(Log.occurred_at).desc()).all()
+        return jsonify([{"date": row[0], "count": row[1]} for row in rows])
+    finally:
+        db.close()
 
 
 @app.route("/api/time/google")

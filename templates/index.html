@@ -12,9 +12,19 @@
     h1 { margin:0 0 5px; font-size:clamp(2rem,7vw,3.2rem); }
     .subtitle,.status,.tool-row,.search-results,.index,.tabs,.quote-meta,.history,button,input,select { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
     .subtitle,.status { color:var(--muted); }
-    .log-screen { height:108px; overflow-y:auto; margin-top:12px; padding:8px 10px; background:#28251f; color:#f8f1df; border:1px solid #504938; border-radius:10px; font:12px/1.42 "Cascadia Mono","SFMono-Regular",Consolas,monospace; }
-    .log-line { display:grid; grid-template-columns:68px 78px 1fr 48px; gap:6px; }
-    .log-line.error { color:#ffaaa0; } .log-line.ok { color:#bfe0ae; }
+    .log-toolbar { display:flex; align-items:center; gap:8px; margin-top:12px; }
+    .gear { width:38px;height:38px;border-radius:50%;background:#ded2b8;color:var(--ink);font-size:19px; }
+    .log-screen { height:154px; overflow-y:auto; margin-top:6px; background:#28251f; color:#f8f1df; border:1px solid #504938; border-radius:10px; font:12px/1.42 "Cascadia Mono","SFMono-Regular",Consolas,monospace; }
+    .log-head,.log-line { display:grid; grid-template-columns:48px 155px 78px 150px minmax(220px,1fr) 58px; gap:6px; min-width:820px; padding:5px 8px; }
+    .log-head { position:sticky; top:0; z-index:2; background:#171510; color:#ddd2bc; font-weight:bold; }
+    .log-line { border-top:1px solid #403b31; transition:background 1s ease; }
+    .log-line.flash-ok { background:#477846!important;color:white!important;animation:flashOut 1s ease 1 forwards; }
+    .log-line.flash-error { background:#9a4942!important;color:white!important;animation:flashOut 1s ease 1 forwards; }
+    .log-line.flash-up { background:#477846!important;color:white!important;animation:flashOut 1s ease 1 forwards; }
+    .log-line.flash-down { background:#9a4942!important;color:white!important;animation:flashOut 1s ease 1 forwards; }
+    @keyframes flashOut { from{opacity:1} to{opacity:.78} }
+    .log-line.error { color:#ffaaa0; } .log-line.ok { color:#d8e8cf; }
+    .log-calendar { display:none; margin-top:8px; } .log-calendar.open { display:block; }
     .search-panel { margin-top:16px; }
     .search-line { display:flex; gap:8px; }
     .search-line input { flex:1; }
@@ -53,17 +63,22 @@
     <h1>Stock Market Tracker</h1>
     <div class="subtitle">Xetra · Frankfurt · Yahoo Finance · TradingView</div>
     <div class="status">Status: <strong>{{ collector_status.message }}</strong></div>
-    <div class="status">Czas: <strong id="clock">{{ google_time or '--' }}</strong> <button type="button" class="secondary" onclick="syncGoogleTime()">Sprawdź Google</button> <span id="time-offset"></span></div>
+    <div class="status">
+      Google: <strong id="google-clock">--</strong> · lokalny: <strong id="system-clock">--</strong>
+      · odświeżono: <strong id="google-age">--</strong> · następne: <strong id="google-next">--</strong>
+    </div>
   </header>
 
-  <section class="log-screen" aria-label="Ekran komunikatów">
-    {% for log in collector_logs %}
-      <div class="log-line {{ 'error' if log.status == 'ERROR' else 'ok' }}">
-        <span>{{ log.time }}</span><span>{{ log.source }}</span><span>{{ log.message }}</span><span>{{ log.status }}</span>
-      </div>
-    {% else %}
-      <div class="log-line ok"><span>--:--:--</span><span>System</span><span>Brak komunikatów.</span><span>OK</span></div>
-    {% endfor %}
+  <div class="log-toolbar">
+    <button class="gear" type="button" onclick="toggleLogCalendar()" title="Kalendarz logów">⚙</button>
+    <span>Logi sesji i historii</span>
+  </div>
+  <div class="log-calendar" id="log-calendar">
+    <input type="date" id="log-date" onchange="loadLogs(this.value)">
+  </div>
+  <section class="log-screen" id="log-screen" aria-label="Ekran komunikatów">
+    <div class="log-head"><span>Nr</span><span>Data i czas</span><span>Źródło</span><span>Info</span><span>Opis</span><span>Status</span></div>
+    <div id="log-lines"></div>
   </section>
 
   <section class="search-panel">
@@ -183,13 +198,81 @@ async function refreshAll(){ await fetch('/api/refresh',{method:'POST'}); setTim
 async function deleteInstrument(id,purge){ if(!confirm(purge?'Usunąć instrument i całą historię?':'Usunąć instrument z listy?'))return; const r=await fetch(`/api/instruments/${id}?purge=${purge?'1':'0'}`,{method:'DELETE'}); if(r.ok)location.reload(); }
 function showDate(date){ const u=new URL(location.href); if(date)u.searchParams.set('date',date); else u.searchParams.delete('date'); u.searchParams.delete('page'); location.href=u; }
 function showPage(page){ const u=new URL(location.href); u.searchParams.set('page',page); location.href=u; }
-async function syncGoogleTime(){
-  const response=await fetch('/api/time/google');
-  const result=await response.json();
-  if(!response.ok){ document.getElementById('time-offset').textContent='błąd synchronizacji'; return; }
-  document.getElementById('time-offset').textContent=`różnica ${result.offset_seconds}s`;
-  document.getElementById('clock').textContent=new Date(result.local).toLocaleString();
+
+const logScreen=document.getElementById('log-screen');
+const logLines=document.getElementById('log-lines');
+let lastLogId=0;
+let userNearBottom=true;
+let resumeTimer=null;
+logScreen.addEventListener('scroll',()=>{
+  userNearBottom=logScreen.scrollHeight-logScreen.scrollTop-logScreen.clientHeight<35;
+  if(!userNearBottom){
+    clearTimeout(resumeTimer);
+    resumeTimer=setTimeout(()=>{userNearBottom=true;logScreen.scrollTop=logScreen.scrollHeight;},3000);
+  }
+});
+function toggleLogCalendar(){ document.getElementById('log-calendar').classList.toggle('open'); loadLogDates(); }
+async function loadLogDates(){
+  const dates=await (await fetch('/api/log-dates')).json();
+  const picker=document.getElementById('log-date');
+  if(dates.length && !picker.value) picker.value=dates[0].date;
 }
+async function loadLogs(date=''){
+  const params=date?`?date=${encodeURIComponent(date)}&limit=200`:'?limit=200';
+  const rows=await (await fetch('/api/logs'+params)).json();
+  rows.sort((a,b)=>new Date(a.occurred_at)-new Date(b.occurred_at));
+  logLines.innerHTML='';
+  rows.forEach(row=>appendLog(row,false));
+  lastLogId=rows.length ? Math.max(...rows.map(r=>r.id)) : 0;
+  if(userNearBottom) logScreen.scrollTop=logScreen.scrollHeight;
+}
+function appendLog(row,flash=true){
+  const line=document.createElement('div');
+  const tone=row.status==='ERROR'?'error':(row.tone==='up'?'up':row.tone==='down'?'down':'ok');
+  const flashClass=row.status==='ERROR'?'flash-error':(tone==='up'?'flash-up':tone==='down'?'flash-down':'flash-ok');
+  line.className=`log-line ${row.status==='ERROR'?'error':'ok'}${flash?' '+flashClass:''}`;
+  line.dataset.id=row.id;
+  const dt=new Date(row.occurred_at);
+  line.innerHTML=`<span>${row.log_no||'-'}</span><span>${row.occurred_at.replace('T',' ').slice(0,19)}</span><span>${escapeHtml(row.source||'')}</span><span>${escapeHtml(row.info||'')}</span><span>${escapeHtml(row.description||'')}</span><span>${escapeHtml(row.status||'')}</span>`;
+  logLines.appendChild(line);
+  if(flash) setTimeout(()=>line.classList.remove('flash-ok','flash-error','flash-up','flash-down'),1000);
+}
+function escapeHtml(text){ const e=document.createElement('div'); e.textContent=text; return e.innerHTML; }
+async function pollLogs(){
+  const date=document.getElementById('log-date').value;
+  const params=date?`?date=${encodeURIComponent(date)}&limit=200`:'?limit=200';
+  const rows=await (await fetch('/api/logs'+params)).json();
+  rows.sort((a,b)=>new Date(a.occurred_at)-new Date(b.occurred_at));
+  const newest=rows.length?Math.max(...rows.map(r=>r.id)):0;
+  if(lastLogId===0){ logLines.innerHTML=''; rows.forEach(r=>appendLog(r,false)); }
+  else rows.filter(r=>r.id>lastLogId).forEach(r=>appendLog(r,true));
+  lastLogId=newest;
+  if(userNearBottom) logScreen.scrollTop=logScreen.scrollHeight;
+}
+
+let googleFetchedAt=null, googleNextAt=null;
+async function refreshClockPanel(){
+  const now=new Date();
+  document.getElementById('system-clock').textContent=now.toLocaleString(undefined,{weekday:'short',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  if(!googleFetchedAt || (googleNextAt && Date.now()>=googleNextAt.getTime())){
+    const response=await fetch('/api/time/google');
+    if(response.ok){
+      const data=await response.json(); googleFetchedAt=new Date(); googleNextAt=new Date(googleFetchedAt.getTime()+15*60000);
+      document.getElementById('google-clock').textContent=new Date(data.google).toLocaleString();
+      document.getElementById('google-age').textContent='0s';
+      document.getElementById('google-next').textContent='15m';
+    }
+  } else {
+    const age=Math.max(0,Math.floor((Date.now()-googleFetchedAt.getTime())/1000));
+    document.getElementById('google-age').textContent=age<60?`${age}s`:`${Math.floor(age/60)}m ${age%60}s`;
+    const remaining=Math.max(0,Math.floor((googleNextAt.getTime()-Date.now())/1000));
+    document.getElementById('google-next').textContent=remaining<60?`${remaining}s`:`${Math.floor(remaining/60)}m ${remaining%60}s`;
+  }
+}
+setInterval(refreshClockPanel,1000);
+setInterval(pollLogs,2000);
+loadLogs();
+refreshClockPanel();
 </script>
 </body>
 </html>
