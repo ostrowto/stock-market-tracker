@@ -244,14 +244,16 @@ def parse_deutsche_borse(body):
         )
     if not last:
         raise RuntimeError("Nie znaleziono Last price w renderowanym DOM")
-    open_match = re.search(r"Open(?:ing)?\s+([0-9][0-9.,]*)", body, re.I)
     previous_match = re.search(r"Closing price prev(?:ious)? trading day\s+([0-9][0-9.,]*)", body, re.I)
+    day_range_match = re.search(r"Day range\s+([0-9][0-9.,]*)\s*/\s*([0-9][0-9.,]*)", body, re.I)
     return {
         "last_price": parse_number(last.group(1)),
         "bid": parse_number(bid_ask.group(1)) if bid_ask else None,
         "ask": parse_number(bid_ask.group(2)) if bid_ask else None,
-        "open_price": parse_number(open_match.group(1)) if open_match else None,
+        "open_price": None,
         "previous_close": parse_number(previous_match.group(1)) if previous_match else None,
+        "day_low": parse_number(day_range_match.group(1)) if day_range_match else None,
+        "day_high": parse_number(day_range_match.group(2)) if day_range_match else None,
         "currency": "EUR",
         "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
         "raw_text": body[:10_000],
@@ -297,7 +299,8 @@ def store_quote(database_key, instrument, data=None, error=None):
             ask_pct=ask_pct,
             spread_amount=spread_amount,
             spread_pct=spread_pct,
-            direction_code=(2 if tone == "up" else 1 if tone == "down" else 0),
+            direction_code=(2 if tone == "up" else 1 if tone == "down" else 0) if data else None,
+            venue_status=("Xetra" if instrument.mic == "XETR" else "Frankfurt" if instrument.mic == "XFRA" else "Yahoo" if instrument.source == "yahoo" else "TradingView"),
             currency=(data.get("currency") if data else None) or (None if instrument.source == "yahoo" else instrument.currency),
             source_timestamp=data.get("source_timestamp") if data else None,
             google_reference_at=google_reference_cache["value"],
@@ -698,26 +701,27 @@ def index():
                     Quote.instrument_id == instrument.id
                 ).order_by(Quote.id.desc()).first()
                 history_query = source_db.query(Quote).filter(Quote.instrument_id == instrument.id)
-                if latest:
-                    history_query = history_query.filter(Quote.id != latest.id)
                 if selected_date:
                     history_query = history_query.filter(func.date(Quote.fetched_at) == selected_date)
-                    history = history_query.order_by(Quote.id.desc()).offset((page_number - 1) * 60).limit(60).all()
+                    offset = (page_number - 1) * 60
+                    history = history_query.order_by(Quote.id.desc()).offset(offset).limit(60).all()
                     total = history_query.count()
                 else:
+                    offset = 0
                     history = history_query.order_by(Quote.id.desc()).limit(60).all()
                     total = history_query.count()
             finally:
                 source_db.close()
             history_view = []
-            reference = latest
-            for row in history:
+            reference = None
+            for index, row in enumerate(history):
                 previous_change_pct = None
                 previous_direction = 0
                 if reference and reference.last_price is not None and row.last_price is not None and reference.last_price:
                     previous_change_pct = ((float(row.last_price) - float(reference.last_price)) / float(reference.last_price)) * 100
                     previous_direction = 2 if row.last_price > reference.last_price else 1 if row.last_price < reference.last_price else 0
                 history_view.append({
+                    "number": (total - offset - index),
                     "last_price": row.last_price,
                     "bid": row.bid,
                     "ask": row.ask,
@@ -735,8 +739,15 @@ def index():
                 "history_view": history_view,
                 "total": total,
                 "pages": max(1, (total + 59) // 60),
-                "sum": sum(row.last_price or 0 for row in history),
-                "average": (sum(row.last_price or 0 for row in history) / len(history)) if history else None,
+                "average": (
+                    sum(row.last_price for row in history if row.last_price is not None)
+                    / len([row for row in history if row.last_price is not None])
+                ) if history and any(row.last_price is not None for row in history) else None,
+                "average_count": len([row for row in history if row.last_price is not None]),
+                "up_count": sum(1 for row in history if row.status == "ok" and row.last_price is not None and row.direction_code == 2),
+                "down_count": sum(1 for row in history if row.status == "ok" and row.last_price is not None and row.direction_code == 1),
+                "same_count": sum(1 for row in history if row.status == "ok" and row.last_price is not None and row.direction_code == 0),
+                "missing_count": sum(1 for row in history if row.status != "ok" or row.last_price is None),
             })
         return render_template(
             "index.html",
