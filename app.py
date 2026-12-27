@@ -2,13 +2,15 @@ import os
 import re
 import threading
 import time
+import urllib.request
+import urllib.parse
 from urllib.parse import urlparse, parse_qs
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote_plus
 
 from flask import Flask, jsonify, render_template, request
-from sqlalchemy import Column, DateTime, Float, Integer, String, Text, create_engine
+from sqlalchemy import Column, DateTime, Float, Integer, String, Text, create_engine, text, func
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 
@@ -52,6 +54,7 @@ class Instrument(TrackerBase):
     source = Column(String(50), nullable=False)
     currency = Column(String(10), default="EUR")
     active = Column(Integer, default=1)
+    main_view = Column(Integer, default=1)
 
 
 class Quote(QuoteBase):
@@ -128,7 +131,7 @@ def store_quote(database_key, instrument, data=None, error=None):
             last_price=data.get("last_price") if data else None,
             bid=data.get("bid") if data else None,
             ask=data.get("ask") if data else None,
-            currency=(data.get("currency") if data else None) or instrument.currency,
+            currency=(data.get("currency") if data else None) or (None if instrument.source == "yahoo" else instrument.currency),
             source_timestamp=data.get("source_timestamp") if data else None,
             fetched_at=datetime.utcnow(),
             status="ok" if data else "error",
@@ -141,6 +144,18 @@ def store_quote(database_key, instrument, data=None, error=None):
 
 
 def init_database():
+    TrackerBase.metadata.create_all(tracker_engine)
+    with tracker_engine.begin() as connection:
+        try:
+            connection.execute(text(
+                "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS main_view TINYINT NOT NULL DEFAULT 1"
+            ))
+        except Exception:
+            pass
+    with tracker_engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE instruments SET main_view = 1 WHERE main_view IS NULL"
+        ))
     TrackerBase.metadata.create_all(tracker_engine)
     for engine in source_engines.values():
         QuoteBase.metadata.create_all(engine)
@@ -220,6 +235,18 @@ def instrument_from_url(raw_url, name=None):
     raise ValueError("Nieobsługiwane źródło. Wklej link Xetra, Frankfurt, Yahoo lub TradingView.")
 
 
+def open_source_tab(url):
+    try:
+        request = urllib.request.Request(
+            "http://127.0.0.1:9222/json/new?" + urllib.parse.quote(url, safe=":/?=&"),
+            method="PUT",
+        )
+        with urllib.request.urlopen(request, timeout=3):
+            pass
+    except Exception:
+        pass
+
+
 def collector_thread():
     from playwright.sync_api import sync_playwright
 
@@ -240,7 +267,12 @@ def collector_thread():
                 for instrument in instruments:
                     try:
                         if instrument.source == "tradingview":
-                            page = next((p for p in pages if "tradingview.com/symbols/XETR-RHM" in p.url), None)
+                            tv_symbol = instrument.symbol.replace(":", "-")
+                            page = next((
+                                p for p in pages
+                                if "tradingview.com/symbols/" in p.url
+                                and tv_symbol.lower() in p.url.lower()
+                            ), None)
                             if page is None:
                                 raise RuntimeError("Brak karty TradingView")
                             price_node = page.locator('[data-qa-id="symbol-last-value"]').first
@@ -265,19 +297,29 @@ def collector_thread():
                             store_quote("TRADINGVIEW", instrument, data=data)
                             continue
                         if instrument.source == "yahoo":
-                            page = next((p for p in pages if "finance.yahoo.com" in p.url), None)
+                            page = next((
+                                p for p in pages
+                                if "finance.yahoo.com" in p.url
+                                and f"/QUOTE/{instrument.symbol.upper()}" in p.url.upper()
+                            ), None)
                             if page is None:
-                                raise RuntimeError("Brak karty Yahoo Finance")
+                                raise RuntimeError(f"Brak karty Yahoo Finance dla {instrument.symbol}")
                             price_node = page.locator('[data-field="regularMarketPrice"]').first
+                            fallback = False
                             if price_node.count() == 0:
-                                raise RuntimeError("Nie znaleziono kursu Yahoo w DOM")
+                                price_node = page.locator('[data-field="regularMarketPreviousClose"]').first
+                                fallback = price_node.count() > 0
+                            if price_node.count() == 0:
+                                raise RuntimeError("Nie znaleziono kursu Yahoo ani ceny zamknięcia w DOM")
+                            body = page.locator("body").inner_text(timeout=10_000)
+                            currency_match = re.search(r"\b(USD|EUR|GBP|JPY|CHF|CAD|AUD)\b", body)
                             data = {
                                 "last_price": parse_number(price_node.inner_text()),
                                 "bid": None,
                                 "ask": None,
-                                "currency": "EUR",
+                                "currency": currency_match.group(1) if currency_match else None,
                                 "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
-                                "raw_text": None,
+                                "raw_text": "Cena zamknięcia (Yahoo)" if fallback else None,
                             }
                             store_quote("YAHOO", instrument, data=data)
                             continue
@@ -304,9 +346,26 @@ def collector_thread():
 
 @app.route("/")
 def index():
+    selected_date = request.args.get("date", "").strip()
+    page_number = request.args.get("page", 1, type=int)
+    if page_number < 1:
+        page_number = 1
     db = TrackerSession()
     try:
-        instruments = db.query(Instrument).filter(Instrument.active == 1).all()
+        instruments = db.query(Instrument).filter(
+            Instrument.active == 1,
+            Instrument.main_view == 1,
+        ).order_by(Instrument.name).all()
+        all_instruments = [
+            {
+                "id": item.id,
+                "name": item.name,
+                "symbol": item.symbol,
+                "source": item.source,
+                "main_view": item.main_view,
+            }
+            for item in db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name).all()
+        ]
         sections = []
         for instrument in instruments:
             key = {"yahoo": "YAHOO", "tradingview": "TRADINGVIEW"}.get(instrument.source, instrument.mic)
@@ -315,13 +374,33 @@ def index():
                 latest = source_db.query(Quote).filter(
                     Quote.instrument_id == instrument.id
                 ).order_by(Quote.id.desc()).first()
-                history = source_db.query(Quote).filter(
-                    Quote.instrument_id == instrument.id
-                ).order_by(Quote.id.desc()).limit(30).all()
+                history_query = source_db.query(Quote).filter(Quote.instrument_id == instrument.id)
+                if latest:
+                    history_query = history_query.filter(Quote.id != latest.id)
+                if selected_date:
+                    history_query = history_query.filter(func.date(Quote.fetched_at) == selected_date)
+                    history = history_query.order_by(Quote.id.desc()).offset((page_number - 1) * 15).limit(15).all()
+                    total = history_query.count()
+                else:
+                    history = history_query.order_by(Quote.id.desc()).limit(15).all()
+                    total = history_query.count()
             finally:
                 source_db.close()
-            sections.append({"instrument": instrument, "latest": latest, "history": history})
-        return render_template("index.html", sections=sections, collector_status=collector_status)
+            sections.append({
+                "instrument": instrument,
+                "latest": latest,
+                "history": history,
+                "total": total,
+                "pages": max(1, (total + 14) // 15),
+            })
+        return render_template(
+            "index.html",
+            sections=sections,
+            all_instruments=all_instruments,
+            collector_status=collector_status,
+            selected_date=selected_date,
+            page_number=page_number,
+        )
     finally:
         db.close()
 
@@ -357,10 +436,29 @@ def add_instrument():
         ).first()
         if duplicate:
             return jsonify(error="Ten instrument jest już na liście."), 409
-        instrument = Instrument(**data)
+        instrument = Instrument(**data, main_view=1)
         db.add(instrument)
         db.commit()
+        open_source_tab(url)
         return jsonify(status="added", id=instrument.id), 201
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/main-view", methods=["POST"])
+def set_main_view(instrument_id):
+    payload = request.get_json(silent=True) or {}
+    enabled = payload.get("enabled")
+    if not isinstance(enabled, bool):
+        return jsonify(error="enabled musi być true lub false."), 400
+    db = TrackerSession()
+    try:
+        instrument = db.query(Instrument).filter(Instrument.id == instrument_id).first()
+        if not instrument:
+            return jsonify(error="Instrument nie istnieje."), 404
+        instrument.main_view = 1 if enabled else 0
+        db.commit()
+        return jsonify(status="updated", main_view=instrument.main_view)
     finally:
         db.close()
 
