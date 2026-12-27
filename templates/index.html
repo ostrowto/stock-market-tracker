@@ -22,6 +22,12 @@
     .log-line.flash-error { background:#9a4942!important;color:white!important;animation:flashOut 1s ease 1 forwards; }
     .log-line.flash-up { background:#477846!important;color:white!important;animation:flashOut 1s ease 1 forwards; }
     .log-line.flash-down { background:#9a4942!important;color:white!important;animation:flashOut 1s ease 1 forwards; }
+    .cycle-bars { display:grid; gap:3px; margin:5px 0 10px; }
+    .cycle-row { display:grid; grid-template-columns:34px 1fr 34px; align-items:center; gap:5px; height:12px; font:9px/12px "Cascadia Mono","SFMono-Regular",Consolas,monospace; }
+    .cycle-track { height:12px; max-height:12px; background:#ded4bd; border:1px solid #b9aa89; position:relative; overflow:hidden; }
+    .cycle-fill { height:100%; background:#7c6848; width:0%; transition:width .25s linear; }
+    .cycle-count { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; text-shadow:0 1px 1px #000; }
+    .cycle-edge { text-align:center; white-space:nowrap; }
     @keyframes flashOut { from{opacity:1} to{opacity:.78} }
     .log-line.error { color:#ffaaa0; } .log-line.ok { color:#d8e8cf; }
     .log-calendar { display:none; margin-top:8px; } .log-calendar.open { display:block; }
@@ -81,6 +87,13 @@
     <div class="log-head"><span>Nr</span><span>Data i czas</span><span>Źródło</span><span>Info</span><span>Opis</span><span>Status</span></div>
     <div id="log-lines"></div>
   </section>
+  <div class="cycle-bars" aria-label="Odliczanie interwałów">
+    <div class="cycle-row"><span class="cycle-edge">0:00</span><div class="cycle-track" data-cycle="60"><div class="cycle-fill"></div><span class="cycle-count"></span></div><span class="cycle-edge">1m</span></div>
+    <div class="cycle-row"><span class="cycle-edge">0:00</span><div class="cycle-track" data-cycle="300"><div class="cycle-fill"></div><span class="cycle-count"></span></div><span class="cycle-edge">5m</span></div>
+    <div class="cycle-row"><span class="cycle-edge">0:00</span><div class="cycle-track" data-cycle="900"><div class="cycle-fill"></div><span class="cycle-count"></span></div><span class="cycle-edge">15m</span></div>
+    <div class="cycle-row"><span class="cycle-edge">0:00</span><div class="cycle-track" data-cycle="3600"><div class="cycle-fill"></div><span class="cycle-count"></span></div><span class="cycle-edge">1h</span></div>
+  </div>
+  <div class="status">Następne pobranie kursów: <strong id="quote-countdown">50 s</strong></div>
 
   <section class="search-panel">
     <div class="search-line"><input id="search" type="search" placeholder="Search — nazwa, ticker lub źródło"></div>
@@ -316,6 +329,38 @@ async function refreshClockPanel(){
 }
 setInterval(refreshClockPanel,1000);
 setInterval(pollLogs,2000);
+const cycleLengths={60:60,300:300,900:900,3600:3600};
+function nextBoundary(seconds){
+  const epoch=Math.floor(Date.now()/1000);
+  return (Math.floor(epoch/seconds)+1)*seconds;
+}
+function formatCountdown(seconds){
+  const h=Math.floor(seconds/3600), m=Math.floor((seconds%3600)/60), s=seconds%60;
+  if(h) return `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  if(m) return `${m}:${String(s).padStart(2,'0')}`;
+  return `${s}s`;
+}
+function updateCycles(){
+  const now=Math.floor(Date.now()/1000);
+  document.querySelectorAll('.cycle-track').forEach(track=>{
+    const length=Number(track.dataset.cycle);
+    const boundary=nextBoundary(length);
+    const remaining=Math.max(0,boundary-now);
+    const elapsed=length-remaining;
+    track.querySelector('.cycle-fill').style.width=`${Math.min(100,elapsed/length*100)}%`;
+    track.querySelector('.cycle-count').textContent=formatCountdown(remaining);
+  });
+}
+let quoteDeadline=Date.now()+50000;
+function updateQuoteCountdown(){
+  let remaining=Math.max(0,Math.ceil((quoteDeadline-Date.now())/1000));
+  if(remaining===0){ quoteDeadline=Date.now()+50000; remaining=50; }
+  document.getElementById('quote-countdown').textContent=`${remaining} s`;
+}
+setInterval(updateCycles,250);
+setInterval(updateQuoteCountdown,250);
+updateCycles();
+updateQuoteCountdown();
 loadLogs();
 refreshClockPanel();
 </script>
