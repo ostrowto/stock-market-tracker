@@ -703,10 +703,30 @@ def index():
                     total = history_query.count()
             finally:
                 source_db.close()
+            history_view = []
+            reference = latest
+            for row in history:
+                previous_change_pct = None
+                previous_direction = 0
+                if reference and reference.last_price is not None and row.last_price is not None and reference.last_price:
+                    previous_change_pct = ((float(row.last_price) - float(reference.last_price)) / float(reference.last_price)) * 100
+                    previous_direction = 2 if row.last_price > reference.last_price else 1 if row.last_price < reference.last_price else 0
+                history_view.append({
+                    "last_price": row.last_price,
+                    "bid": row.bid,
+                    "ask": row.ask,
+                    "spread_amount": row.spread_amount,
+                    "fetched_at": row.fetched_at,
+                    "direction_code": previous_direction,
+                    "status": row.status,
+                    "previous_change_pct": previous_change_pct,
+                })
+                reference = row
             sections.append({
                 "instrument": instrument,
                 "latest": latest,
                 "history": history,
+                "history_view": history_view,
                 "total": total,
                 "pages": max(1, (total + 59) // 60),
                 "sum": sum(row.last_price or 0 for row in history),

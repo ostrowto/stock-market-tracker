@@ -134,7 +134,15 @@
       </div>
     </div>
     {% if quote %}
-      <div class="latest {{ direction }}">{{ quote.last_price if quote.last_price is not none else '-' }} {{ quote.currency or 'waluta nieznana' }}</div>
+      {% set latest_prev_pct = none %}
+      {% if quote.last_price is not none and previous and previous.last_price is not none and previous.last_price %}
+        {% set latest_prev_pct = ((quote.last_price - previous.last_price) / previous.last_price * 100) %}
+      {% endif %}
+      <div class="latest {{ direction }}">
+        {% if direction == 'up' %}▲{% elif direction == 'down' %}▼{% else %}—{% endif %}
+        {{ quote.last_price if quote.last_price is not none else '-' }} {{ quote.currency or 'waluta nieznana' }}
+        {% if latest_prev_pct is not none %}<span style="font-size:.45em">({{ '%+.2f'|format(latest_prev_pct) }}% vs poprzedni)</span>{% endif %}
+      </div>
       <div class="quote-meta">
         Otwarcie: {{ quote.open_price if quote.open_price is not none else '-' }}
         · Zamknięcie poprzednie: {{ quote.previous_close if quote.previous_close is not none else '-' }}
@@ -155,10 +163,10 @@
         {% if selected_date %}<button class="secondary" type="button" onclick="showDate('')">Ostatnie kursy</button>{% endif %}
       </div>
       <div class="table-wrap"><table><thead><tr><th>Znacznik</th><th>Nr</th><th>Kurs</th><th>% vs poprz.</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Pobranie</th><th>↓/0/↑</th><th>Status</th></tr></thead><tbody>
-      {% for item in section.history %}
+      {% for item in section.history_view %}
       {% set minute = item.fetched_at.minute %}
       {% if minute == 0 %}{% set marker = '★1H' %}{% elif minute % 30 == 0 %}{% set marker = '★30M' %}{% elif minute % 15 == 0 %}{% set marker = '★15M' %}{% elif minute % 5 == 0 %}{% set marker = '★5M' %}{% else %}{% set marker = '-' %}{% endif %}
-      <tr><td>{{ marker }}</td><td>{{ loop.index }}</td><td>{{ item.last_price if item.last_price is not none else '-' }}</td><td>{{ '%.2f'|format(item.change_pct) if item.change_pct is not none else '-' }}</td><td>{{ item.bid if item.bid is not none else '-' }}</td><td>{{ item.ask if item.ask is not none else '-' }}</td><td>{{ item.spread_amount if item.spread_amount is not none else '-' }}</td><td>{{ item.fetched_at }}</td><td>{{ item.direction_code if item.direction_code is not none else '-' }}</td><td>{{ item.status }}</td></tr>
+      <tr><td>{{ marker }}</td><td>{{ loop.index }}</td><td>{{ item.last_price if item.last_price is not none else '-' }}</td><td>{% if item.previous_change_pct is not none %}{{ '%+.2f'|format(item.previous_change_pct) }}%{% else %}-{% endif %}</td><td>{{ item.bid if item.bid is not none else '-' }}</td><td>{{ item.ask if item.ask is not none else '-' }}</td><td>{{ item.spread_amount if item.spread_amount is not none else '-' }}</td><td>{{ item.fetched_at }}</td><td>{% if item.direction_code == 2 %}▲ 2{% elif item.direction_code == 1 %}▼ 1{% else %}— 0{% endif %}</td><td>{{ item.status }}</td></tr>
       {% else %}<tr><td colspan="10">Brak rekordów.</td></tr>{% endfor %}
       </tbody></table></div>
       {% if selected_date and section.pages > 1 %}
