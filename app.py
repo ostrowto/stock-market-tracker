@@ -233,9 +233,15 @@ def parse_number(value):
 def parse_deutsche_borse(body):
     last = re.search(r"Last price\s+([0-9][0-9.,]*)", body)
     bid_ask = re.search(
-        r"Bid\s+Ask\s+([0-9][0-9.,]*)\s+for\s+\d+\s+units\s+([0-9][0-9.,]*)\s+for",
+        r"Bid\s+Ask\s+([0-9][0-9.,]*)(?:\s+for\s+\d+\s+units)?\s+([0-9][0-9.,]*)",
         body,
     )
+    if not bid_ask:
+        bid_ask = re.search(
+            r"Bid\s+Ask\s+.*?([0-9][0-9.,]*)\s+.*?([0-9][0-9.,]*)",
+            body,
+            re.S,
+        )
     if not last:
         raise RuntimeError("Nie znaleziono Last price w renderowanym DOM")
     open_match = re.search(r"Open(?:ing)?\s+([0-9][0-9.,]*)", body, re.I)
