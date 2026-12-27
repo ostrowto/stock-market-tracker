@@ -2,6 +2,7 @@ import os
 import re
 import threading
 import time
+from urllib.parse import urlparse, parse_qs
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -163,6 +164,62 @@ def init_database():
         db.close()
 
 
+def instrument_from_url(raw_url, name=None):
+    url = (raw_url or "").strip()
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path
+
+    if "live.deutsche-boerse.com" in host and "/equity/" in path:
+        mic = (parse_qs(parsed.query).get("mic") or [""])[0].upper()
+        if mic not in ("XETR", "XFRA"):
+            raise ValueError("Link Deutsche Börse musi zawierać mic=XETR lub mic=XFRA.")
+        slug = path.rstrip("/").split("/")[-1]
+        symbol = (parse_qs(parsed.query).get("symbol") or [""])[0].upper()
+        if not symbol:
+            symbol = slug
+        return {
+            "name": name or slug.replace("-", " ").title(),
+            "symbol": symbol,
+            "mic": mic,
+            "source": "deutsche_boerse",
+            "currency": "EUR",
+        }
+
+    if "finance.yahoo.com" in host and "/quote/" in path:
+        symbol = path.rstrip("/").split("/")[-1].upper()
+        if not symbol:
+            raise ValueError("Nie znaleziono symbolu w linku Yahoo.")
+        return {
+            "name": name or symbol,
+            "symbol": symbol,
+            "mic": None,
+            "source": "yahoo",
+            "currency": "EUR",
+        }
+
+    if "tradingview.com" in host and "/symbols/" in path:
+        raw_symbol = path.rstrip("/").split("/")[-1].upper()
+        if ":" in raw_symbol:
+            symbol = raw_symbol
+        elif "-" in raw_symbol:
+            exchange, ticker = raw_symbol.split("-", 1)
+            symbol = f"{exchange}:{ticker}"
+        else:
+            raise ValueError("Link TradingView musi zawierać symbol typu XETR:RHM.")
+        exchange, ticker = symbol.split(":", 1)
+        mic = "XETR" if exchange.upper() in ("XETR", "XETRA") else exchange.upper()
+        return {
+            "name": name or ticker,
+            "symbol": symbol,
+            "mic": mic,
+            "source": "tradingview",
+            "currency": "EUR",
+        }
+
+    raise ValueError("Nieobsługiwane źródło. Wklej link Xetra, Frankfurt, Yahoo lub TradingView.")
+
+
 def collector_thread():
     from playwright.sync_api import sync_playwright
 
@@ -283,20 +340,58 @@ def status():
 @app.route("/api/instruments", methods=["POST"])
 def add_instrument():
     payload = request.get_json(silent=True) or {}
+    url = (payload.get("url") or "").strip()
     name = (payload.get("name") or "").strip()
-    symbol = (payload.get("symbol") or "").strip()
-    source = (payload.get("source") or "").strip()
-    mic = (payload.get("mic") or "").strip().upper() or None
-    currency = (payload.get("currency") or "EUR").strip().upper()
-    if not name or not symbol or source not in ("yahoo", "deutsche_boerse"):
-        return jsonify(error="name, symbol i prawidłowe source są wymagane"), 400
+    if not url:
+        return jsonify(error="Wklej link źródła."), 400
+    try:
+        data = instrument_from_url(url, name or None)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
     db = TrackerSession()
     try:
-        db.add(Instrument(name=name, symbol=symbol, mic=mic, source=source, currency=currency))
+        duplicate = db.query(Instrument).filter(
+            Instrument.source == data["source"],
+            Instrument.symbol == data["symbol"],
+            Instrument.active == 1,
+        ).first()
+        if duplicate:
+            return jsonify(error="Ten instrument jest już na liście."), 409
+        instrument = Instrument(**data)
+        db.add(instrument)
         db.commit()
-        return jsonify(status="added"), 201
+        return jsonify(status="added", id=instrument.id), 201
     finally:
         db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>", methods=["DELETE"])
+def delete_instrument(instrument_id):
+    purge = request.args.get("purge", "").lower() in ("1", "true", "yes")
+    db = TrackerSession()
+    try:
+        instrument = db.query(Instrument).filter(Instrument.id == instrument_id).first()
+        if not instrument:
+            return jsonify(error="Instrument nie istnieje."), 404
+        instrument.active = 0
+        db.commit()
+        data = {
+            "source": instrument.source,
+            "symbol": instrument.symbol,
+            "mic": instrument.mic,
+        }
+    finally:
+        db.close()
+
+    if purge:
+        key = {"yahoo": "YAHOO", "tradingview": "TRADINGVIEW"}.get(data["source"], data["mic"])
+        source_db = source_sessions[key]()
+        try:
+            source_db.query(Quote).filter(Quote.instrument_id == instrument_id).delete(synchronize_session=False)
+            source_db.commit()
+        finally:
+            source_db.close()
+    return jsonify(status="deleted", history_purged=purge)
 
 
 if __name__ == "__main__":

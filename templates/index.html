@@ -2,59 +2,153 @@
 <html lang="pl">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Stock Market Tracker</title>
   <style>
-    body { font-family: sans-serif; margin: 2rem; background: #f4f6f8; color: #172b4d; }
-    section { background: white; margin-bottom: 1.5rem; padding: 1rem; border-radius: 6px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: .55rem; border-bottom: 1px solid #dfe3e8; }
-    .latest { font-size: 1.7rem; font-weight: 800; border: 5px solid #4b5563; border-radius: 8px;
-              padding: .7rem 1rem; margin: .5rem 0; background: #e5e7eb; }
-    .latest.up { background: #bbf7d0; border-color: #15803d; color: #14532d; }
-    .latest.down { background: #fecaca; border-color: #b91c1c; color: #7f1d1d; }
-    .latest.same { background: #e5e7eb; border-color: #4b5563; color: #172b4d; }
-    .error { color: #b42318; } .ok { color: #067647; }
-    button { padding: .45rem .7rem; cursor: pointer; }
+    :root {
+      color-scheme: light;
+      --paper: #f3ead7;
+      --paper-soft: #fbf6ea;
+      --ink: #3f3528;
+      --muted: #746753;
+      --line: #d5c7aa;
+      --accent: #9b6b43;
+      --accent-dark: #70472f;
+      --up-bg: #dce8d1; --up-border: #607d50;
+      --down-bg: #ecd0c7; --down-border: #98594d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: Georgia, "Times New Roman", serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .page { max-width: 980px; margin: 0 auto; padding: 28px 18px 56px; }
+    header { border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 22px; }
+    h1 { margin: 0 0 6px; font-size: clamp(2rem, 7vw, 3.2rem); font-weight: 600; letter-spacing: -.035em; }
+    .subtitle { color: var(--muted); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.45; }
+    .status { color: var(--accent-dark); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: .9rem; }
+    .panel { background: var(--paper-soft); border: 1px solid var(--line); border-radius: 18px; padding: 18px; margin-bottom: 18px; box-shadow: 0 8px 28px rgba(76,58,35,.07); }
+    .panel h2 { margin-top: 0; font-size: 1.35rem; }
+    form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; }
+    input { width: 100%; border: 1px solid var(--line); border-radius: 12px; background: #fffaf0; color: var(--ink); padding: 12px 13px; font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    button { border: 0; border-radius: 12px; padding: 11px 14px; font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; cursor: pointer; }
+    .primary { background: var(--accent); color: white; }
+    .secondary { background: #ded2b8; color: var(--ink); }
+    .danger { background: transparent; color: #8a493e; border: 1px solid #c8a79c; }
+    .message { min-height: 20px; color: #8a493e; margin-top: 10px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .instrument { background: rgba(251,246,234,.88); border: 1px solid var(--line); border-radius: 20px; margin: 18px 0; overflow: hidden; }
+    .instrument-head { display: flex; justify-content: space-between; gap: 12px; padding: 18px 18px 10px; align-items: start; }
+    .instrument h2 { margin: 0 0 4px; font-size: 1.35rem; }
+    .symbol { color: var(--muted); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: .88rem; }
+    .actions { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
+    .latest { margin: 10px 18px 16px; border: 2px solid var(--line); border-radius: 16px; padding: 18px; background: #eee4cf; font-size: clamp(2.1rem, 10vw, 3.5rem); font-weight: 700; letter-spacing: -.03em; }
+    .latest.up { background: var(--up-bg); border-color: var(--up-border); color: #3e6234; }
+    .latest.down { background: var(--down-bg); border-color: var(--down-border); color: #774238; }
+    .quote-meta { margin: -8px 18px 18px; color: var(--muted); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: .9rem; }
+    .history { border-top: 1px solid var(--line); padding: 12px 18px 18px; }
+    .history h3 { font-size: 1rem; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: .88rem; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #dfd3bb; white-space: nowrap; }
+    .error { color: #8a493e; } .ok { color: #607d50; }
+    @media (max-width: 680px) {
+      .page { padding: 18px 12px 40px; }
+      form { grid-template-columns: 1fr; }
+      .instrument-head { flex-direction: column; }
+      .actions { justify-content: flex-start; }
+      button { min-height: 44px; }
+    }
   </style>
 </head>
 <body>
-  <h1>Stock Market Tracker</h1>
-  <p>Źródła: Yahoo Finance i Deutsche Börse (Xetra/Frankfurt). Status: <strong>{{ collector_status.message }}</strong></p>
-  <button onclick="refreshAll()">Odśwież teraz</button>
+  <main class="page">
+    <header>
+      <h1>Stock Market Tracker</h1>
+      <div class="subtitle">Xetra · Frankfurt · Yahoo Finance · TradingView</div>
+      <div class="status">Status: <strong>{{ collector_status.message }}</strong></div>
+    </header>
 
-  {% for section in sections %}
-  {% set quote = section.latest %}
-  {% set previous = section.history[1] if section.history|length > 1 else none %}
-  {% set direction = 'same' %}
-  {% if quote and previous and quote.last_price is not none and previous.last_price is not none %}
-    {% if quote.last_price > previous.last_price %}{% set direction = 'up' %}{% endif %}
-    {% if quote.last_price < previous.last_price %}{% set direction = 'down' %}{% endif %}
-  {% endif %}
-  <section>
-    <h2>{{ section.instrument.name }} ({{ section.instrument.symbol }}{% if section.instrument.mic %} / {{ section.instrument.mic }}{% endif %})</h2>
-    {% if quote %}
-      <div class="latest {{ direction }}">{{ quote.last_price if quote.last_price is not none else '-' }} {{ quote.currency or '' }}</div>
-      <div><strong>Bid:</strong> {{ quote.bid if quote.bid is not none else '-' }} | <strong>Ask:</strong> {{ quote.ask if quote.ask is not none else '-' }}</div>
-      <div>Pobrano: {{ quote.fetched_at }} | <span class="{{ 'ok' if quote.status == 'ok' else 'error' }}">{{ quote.status }}</span></div>
-    {% else %}
-      <div>Brak kursów.</div>
+    <section class="panel">
+      <h2>Dodaj źródło</h2>
+      <form id="add-form">
+        <input id="url" name="url" type="url" required placeholder="Wklej link Xetra, Frankfurt, Yahoo lub TradingView">
+        <input id="name" name="name" placeholder="Nazwa (opcjonalnie)">
+        <button class="primary" type="submit">Dodaj na stałe</button>
+      </form>
+      <div id="message" class="message" role="status"></div>
+    </section>
+
+    {% for section in sections %}
+    {% set quote = section.latest %}
+    {% set previous = section.history[1] if section.history|length > 1 else none %}
+    {% set direction = 'same' %}
+    {% if quote and previous and quote.last_price is not none and previous.last_price is not none %}
+      {% if quote.last_price > previous.last_price %}{% set direction = 'up' %}{% endif %}
+      {% if quote.last_price < previous.last_price %}{% set direction = 'down' %}{% endif %}
     {% endif %}
-    <h3>Zapisana historia</h3>
-    <table>
-      <thead><tr><th>Kurs</th><th>Bid</th><th>Ask</th><th>Pobranie</th><th>Status</th></tr></thead>
-      <tbody>
-      {% for item in section.history %}
-        <tr><td>{{ item.last_price if item.last_price is not none else '-' }}</td><td>{{ item.bid if item.bid is not none else '-' }}</td><td>{{ item.ask if item.ask is not none else '-' }}</td><td>{{ item.fetched_at }}</td><td class="{{ 'ok' if item.status == 'ok' else 'error' }}">{{ item.status }}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </section>
-  {% endfor %}
+    <article class="instrument">
+      <div class="instrument-head">
+        <div>
+          <h2>{{ section.instrument.name }}</h2>
+          <div class="symbol">{{ section.instrument.symbol }}{% if section.instrument.mic %} · {{ section.instrument.mic }}{% endif %} · {{ section.instrument.source }}</div>
+        </div>
+        <div class="actions">
+          <button class="secondary" type="button" onclick="refreshAll()">Odśwież</button>
+          <button class="danger" type="button" onclick="deleteInstrument({{ section.instrument.id }}, false)">Usuń</button>
+          <button class="danger" type="button" onclick="deleteInstrument({{ section.instrument.id }}, true)">Usuń z historią</button>
+        </div>
+      </div>
+      {% if quote %}
+        <div class="latest {{ direction }}">{{ quote.last_price if quote.last_price is not none else '-' }} {{ quote.currency or '' }}</div>
+        <div class="quote-meta">
+          Bid {{ quote.bid if quote.bid is not none else '-' }} · Ask {{ quote.ask if quote.ask is not none else '-' }} · Pobrano {{ quote.fetched_at }}
+        </div>
+      {% else %}
+        <div class="latest">Brak kursu</div>
+      {% endif %}
+      <div class="history">
+        <h3>Zapisana historia</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Kurs</th><th>Bid</th><th>Ask</th><th>Pobranie</th><th>Status</th></tr></thead>
+            <tbody>
+            {% for item in section.history %}
+              <tr><td>{{ item.last_price if item.last_price is not none else '-' }}</td><td>{{ item.bid if item.bid is not none else '-' }}</td><td>{{ item.ask if item.ask is not none else '-' }}</td><td>{{ item.fetched_at }}</td><td class="{{ 'ok' if item.status == 'ok' else 'error' }}">{{ item.status }}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </main>
   <script>
+    const form = document.getElementById('add-form');
+    const message = document.getElementById('message');
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const response = await fetch('/api/instruments', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({url: document.getElementById('url').value, name: document.getElementById('name').value})
+      });
+      const result = await response.json();
+      if (response.ok) location.reload();
+      else message.textContent = result.error || 'Nie udało się dodać źródła.';
+    });
     async function refreshAll() {
       await fetch('/api/refresh', {method: 'POST'});
       setTimeout(() => location.reload(), 1500);
+    }
+    async function deleteInstrument(id, purge) {
+      const text = purge ? 'Usunąć instrument i całą jego historię?' : 'Usunąć instrument z listy?';
+      if (!confirm(text)) return;
+      const response = await fetch(`/api/instruments/${id}?purge=${purge ? '1' : '0'}`, {method: 'DELETE'});
+      if (response.ok) location.reload();
+      else message.textContent = 'Nie udało się usunąć instrumentu.';
     }
   </script>
 </body>
