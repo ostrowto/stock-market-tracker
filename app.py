@@ -43,6 +43,7 @@ from config import (
 from market_data import (
     fetch_benchmark_index,
     fetch_daily_history,
+    fetch_options_snapshot,
     parse_instrument_url,
     preview_instrument,
     search_yahoo,
@@ -587,6 +588,24 @@ def api_instrument_report(instrument_id):
             "orb": orb,
             "report": active_rep,
         })
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/options")
+def api_instrument_options(instrument_id):
+    db = SessionLocal()
+    try:
+        inst = db.get(Instrument, instrument_id)
+        if not inst:
+            return jsonify(error="Instrument not found"), 404
+        snap = fetch_options_snapshot(
+            inst.symbol,
+            isin=inst.isin,
+            mic=inst.mic,
+            exchange=inst.exchange,
+        )
+        return jsonify(snap)
     finally:
         db.close()
 

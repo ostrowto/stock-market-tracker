@@ -537,3 +537,236 @@ def preview_instrument(raw_url):
             preview["exchange"] = tv["exchange"]
             preview["last_price"] = tv["last_price"]
     return preview
+
+
+# ---------------------------------------------------------------------------
+# Options / Warrants (HEBEL) sentiment — ported from Stock Clock One
+# ---------------------------------------------------------------------------
+
+_options_cache_lock = threading.Lock()
+_options_cache = {}          # key -> (epoch_sec, dict|None)
+_onvista_entity_cache = {}   # isin_or_sym -> entityValue
+_yahoo_opt_session = {"cookie": None, "crumb": None, "at": 0.0}
+_OPTIONS_CACHE_TTL_SEC = 900.0
+_CRUMB_CACHE_TTL_SEC = 3600.0
+
+
+def _http_get_text(url, timeout=8, cookie=None, accept="application/json"):
+    headers = {"User-Agent": USER_AGENT, "Accept": accept}
+    if cookie:
+        headers["Cookie"] = cookie
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def _resolve_onvista_entity(symbol, isin=None):
+    key = (isin or (symbol or "").split(".", 1)[0]).upper().strip()
+    if not key:
+        return None
+    with _options_cache_lock:
+        if key in _onvista_entity_cache:
+            return _onvista_entity_cache[key]
+    try:
+        enc = urllib.parse.quote(key)
+        raw = _http_get_text(f"https://api.onvista.de/api/v1/main/search?searchValue={enc}", timeout=7)
+        data = json.loads(raw)
+        items = (data.get("instrumentList") or {}).get("list") or []
+        for entry in items:
+            if (entry.get("entityType") or "").upper() == "STOCK" and entry.get("entityValue"):
+                ev = str(entry["entityValue"])
+                with _options_cache_lock:
+                    _onvista_entity_cache[key] = ev
+                return ev
+    except Exception:
+        return None
+    return None
+
+
+def _pick_nearest_warrant(items):
+    fallback = None
+    for o in (items or []):
+        mat = str(o.get("dateMaturity") or "")[:10]
+        strike = _safe_float(o.get("strikeAbs"))
+        if strike is not None and strike <= 0:
+            strike = None
+        lev = _safe_float(o.get("leverage"))
+        if lev is not None and lev <= 0:
+            lev = None
+        if fallback is None and mat:
+            fallback = (mat, strike, lev)
+        if mat and lev is not None:
+            return (mat, strike, round(lev, 2))
+    return fallback
+
+
+def _fetch_onvista_warrants(symbol, isin=None):
+    ev = _resolve_onvista_entity(symbol, isin=isin)
+    if not ev:
+        return None
+    base = (
+        "https://api.onvista.de/api/v1/derivatives/finder/configuration_query"
+        f"?application=WEBSITE&device=DESKTOP&entityTypeUnderlying=STOCK"
+        f"&entityValueUnderlying={urllib.parse.quote(ev)}&page=0&perPage=10&sort=dateMaturity&order=ASC"
+    )
+    try:
+        c_data = json.loads(_http_get_text(base + "&queryParameters=entitySubType%3DWARRANT%26idExerciseRight%3D2%26", timeout=8))
+        p_data = json.loads(_http_get_text(base + "&queryParameters=entitySubType%3DWARRANT%26idExerciseRight%3D1%26", timeout=8))
+    except Exception:
+        return None
+
+    call_total = int(c_data.get("total") or 0)
+    put_total = int(p_data.get("total") or 0)
+    if call_total + put_total <= 0:
+        return None
+
+    c_pick = _pick_nearest_warrant(c_data.get("list"))
+    p_pick = _pick_nearest_warrant(p_data.get("list"))
+    expiries = [x[0] for x in (c_pick, p_pick) if x and x[0]]
+    dominant = "CALL" if call_total > put_total else ("PUT" if put_total > call_total else "EVEN")
+    total = call_total + put_total
+    return {
+        "available": True,
+        "source_label": "DB/ONV",
+        "kind": "HEBEL",
+        "metric_unit": "CNT",
+        "nearest_expiry": min(expiries) if expiries else "",
+        "call_value": call_total,
+        "put_value": put_total,
+        "call_share_pct": round((call_total / total) * 100.0, 1) if total else 50.0,
+        "put_call_ratio": round(put_total / call_total, 2) if call_total > 0 else None,
+        "dominant_side": dominant,
+        "top_call_strike": c_pick[1] if c_pick else None,
+        "top_put_strike": p_pick[1] if p_pick else None,
+        "top_call_leverage": c_pick[2] if c_pick else None,
+        "top_put_leverage": p_pick[2] if p_pick else None,
+    }
+
+
+def _ensure_yahoo_options_session():
+    now = time.time()
+    with _options_cache_lock:
+        if (
+            _yahoo_opt_session["cookie"]
+            and _yahoo_opt_session["crumb"]
+            and (now - _yahoo_opt_session["at"]) < _CRUMB_CACHE_TTL_SEC
+        ):
+            return _yahoo_opt_session["cookie"], _yahoo_opt_session["crumb"]
+    try:
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = urllib.request.build_opener(_NoRedirect)
+        req = urllib.request.Request("https://fc.yahoo.com", headers={"User-Agent": USER_AGENT})
+        try:
+            resp = opener.open(req, timeout=6)
+            hdrs = resp.headers
+        except urllib.error.HTTPError as e:
+            hdrs = e.headers
+        set_cookies = hdrs.get_all("Set-Cookie") or []
+        parts = [c.split(";", 1)[0].strip() for c in set_cookies if "=" in c.split(";", 1)[0]]
+        cookie = "; ".join(parts)
+        if not cookie:
+            return None
+        crumb = _http_get_text(
+            "https://query1.finance.yahoo.com/v1/test/getcrumb",
+            timeout=6,
+            cookie=cookie,
+            accept="*/*",
+        ).strip()
+        if not crumb or crumb.startswith("{"):
+            return None
+        with _options_cache_lock:
+            _yahoo_opt_session.update({"cookie": cookie, "crumb": crumb, "at": now})
+        return cookie, crumb
+    except Exception:
+        return None
+
+
+def _fetch_yahoo_options_chain(symbol):
+    sess = _ensure_yahoo_options_session()
+    if not sess:
+        return None
+    cookie, crumb = sess
+    url = f"https://query1.finance.yahoo.com/v7/finance/options/{urllib.parse.quote(symbol)}?crumb={urllib.parse.quote(crumb)}"
+    try:
+        data = json.loads(_http_get_text(url, timeout=8, cookie=cookie))
+        res = (((data.get("optionChain") or {}).get("result")) or [None])[0]
+        if not res:
+            return None
+        exp_dates = res.get("expirationDates") or []
+        opt_zero = ((res.get("options") or [None])[0]) or {}
+        if not exp_dates or not opt_zero:
+            return None
+        expiry = datetime.fromtimestamp(int(exp_dates[0]), tz=timezone.utc).strftime("%Y-%m-%d")
+
+        def _sum_side(arr):
+            oi_sum = vol_sum = 0
+            best_score = -1
+            best_strike = None
+            for item in (arr or []):
+                oi = int(item.get("openInterest") or 0)
+                vol = int(item.get("volume") or 0)
+                oi_sum += oi
+                vol_sum += vol
+                score = oi if oi > 0 else vol
+                if score > best_score:
+                    best_score = score
+                    best_strike = _safe_float(item.get("strike"))
+            return oi_sum, vol_sum, best_strike
+
+        c_oi, c_vol, c_strike = _sum_side(opt_zero.get("calls"))
+        p_oi, p_vol, p_strike = _sum_side(opt_zero.get("puts"))
+        use_oi = (c_oi + p_oi) > 0
+        c_val = c_oi if use_oi else c_vol
+        p_val = p_oi if use_oi else p_vol
+        if c_val + p_val <= 0:
+            return None
+        dominant = "CALL" if c_val > p_val else ("PUT" if p_val > c_val else "EVEN")
+        total = c_val + p_val
+        return {
+            "available": True,
+            "source_label": "YAHOO",
+            "kind": "OI" if use_oi else "VOL",
+            "metric_unit": "OI" if use_oi else "VOL",
+            "nearest_expiry": expiry,
+            "call_value": c_val,
+            "put_value": p_val,
+            "call_share_pct": round((c_val / total) * 100.0, 1),
+            "put_call_ratio": round(p_val / c_val, 2) if c_val > 0 else None,
+            "dominant_side": dominant,
+            "top_call_strike": c_strike,
+            "top_put_strike": p_strike,
+            "top_call_leverage": None,
+            "top_put_leverage": None,
+        }
+    except Exception:
+        return None
+
+
+def fetch_options_snapshot(symbol, isin=None, mic=None, exchange=None):
+    cache_key = f"{isin or ''}|{mic or ''}|{symbol}"
+    now = time.time()
+    with _options_cache_lock:
+        hit = _options_cache.get(cache_key)
+        if hit and (now - hit[0]) < _OPTIONS_CACHE_TTL_SEC:
+            return hit[1]
+
+    is_german = bool(
+        isin
+        or (mic or "").upper() in ("XETR", "XFRA")
+        or (exchange or "").upper() in ("XETRA", "XETR", "XFRA", "FRANKFURT")
+        or (symbol or "").upper().endswith((".DE", ".F"))
+    )
+    snap = None
+    if is_german:
+        snap = _fetch_onvista_warrants(symbol, isin=isin) or _fetch_yahoo_options_chain(symbol)
+    else:
+        snap = _fetch_yahoo_options_chain(symbol)
+
+    result = snap or {"available": False}
+    with _options_cache_lock:
+        _options_cache[cache_key] = (now, result)
+    return result
+

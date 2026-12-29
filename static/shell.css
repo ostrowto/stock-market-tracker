@@ -247,15 +247,25 @@ body {
 .smt-brand {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   text-decoration: none;
   color: var(--ink);
   font-weight: 800;
-  font-size: 1rem;
+  font-size: 0.95rem;
   letter-spacing: -0.02em;
   margin-right: 4px;
 }
 .smt-brand svg { flex: 0 0 auto; }
+.smt-brand-stack {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 0.94;
+  font-size: 0.69rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+.smt-brand-stack span:nth-child(2) { color: var(--accent); }
 
 .smt-tabs {
   display: flex;

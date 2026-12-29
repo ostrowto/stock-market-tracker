@@ -1,102 +1,69 @@
-# Stock Market Tracker (DE · v5)
+# Stock Market Tracker (DE · v5.1)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
+> 📐 **Architektur & Tests:** [Diagramme, DB-Wörterbuch & S20-Testbericht (docs/ARCHITECTURE.md)](docs/ARCHITECTURE.md)
 > Integrierter Sprachumschalter in der Navigationsleiste: **`PL | EN | DE`**.
 
-Selbst gehostete **Flask + MariaDB + Waitress**-Anwendung für Live-Börsensitzungen, energiesparenden Telefon-zu-NAS-Datenfluss (**Stock Clock One**) und den Aufbau einer intraday Verhaltens-Wissensbasis.
+Selbst gehostete **Flask + MariaDB + Waitress**-Anwendung für Live-Börsensitzungen, Telefon-zu-NAS-Datenfluss (**Stock Clock One v2.0.0**), **Options- / Optionsschein-`HEBEL`-Analyse** (Onvista & Yahoo) und den Aufbau einer intraday Verhaltens-Wissensbasis.
 
 ---
 
 ## Screenshots
 
-| Live-Übersicht (3 Spalten, EV-Fluss, Fokus & MAX/MIN Sparklines) | 2-Spalten-Ansicht mit Donut-Diagrammen |
+| Live-Übersicht (3-Wort-Logo, kompakter Datenfluss, 3 Spalten & MAX/MIN) | Ausgeklappter Datenfluss + 2-Spalten-Donut-Ansicht |
 | :---: | :---: |
 | ![Übersicht](docs/screenshots/home_overview.png) | ![Donut 2 Spalten](docs/screenshots/home_donuts_2col.png) |
 
-| Synology NAS & MariaDB Hub (Ein-Klick CSV / SQL / Docker Export) |
+| Detailansicht (`RHM.DE`) mit Live-`HEBEL`-Karte (Onvista) | Synology NAS & MariaDB Hub (CSV / SQL / Docker Export) |
+| :---: | :---: |
+| ![Details Options HEBEL](docs/screenshots/details_hebel.png) | ![Synology Hub](docs/screenshots/synology_hub.png) |
+
+| Stock Clock One v2.0.0 auf Samsung Galaxy S20 FE (`SM-G781B`) — 50 Aktien & `PC/NAS`-Statussymbol |
 | :---: |
-| ![Synology Hub](docs/screenshots/synology_hub.png) |
+| <img src="docs/screenshots/stock_clock_one_s20.png" width="640" alt="Stock Clock One v2.0.0 auf Samsung Galaxy S20 FE" /> |
 
 ---
 
-## EV-Daten- & Energiefluss
+## Single-Fetch-Datenfluss
 
-Wenn **Stock Clock One** bereits abgerufene Kurse über WLAN (`POST /api/ingest`) sendet, pausiert der Server den eigenen API-Abruf für diese Symbole automatisch (`COLLECTOR_MODE=auto`, 180 s). Jede Quelle wird **nur einmal** abgefragt und der PC bleibt im **Standby (Energie gespart)**.
+Wenn **Stock Clock One v2.0.0** bereits abgerufene Kurse über WLAN oder USB (`POST /api/ingest`) sendet, pausiert der Server den eigenen API-Abruf für diese Symbole automatisch (`COLLECTOR_MODE=auto`, 180 s). Jede Quelle wird **nur einmal** abgefragt und der PC bleibt im **Standby**.
 
 ```mermaid
 flowchart LR
-  PH["📱 Stock Clock One\n(Samsung Galaxy S20 FE)"] -->|"LAN POST /api/ingest\n(Pausiert API 180 s)"| DB["🗄️ MariaDB · Synology NAS\n(Waitress WSGI + Flask)"]
-  API["🌐 Yahoo Finance · Deutsche Börse · TradingView"] -->|"Fallback HTTP Pull"| DB
-  DB --> UI["💻 Web-Dashboard (PL / EN / DE)\n1/2/3 Spalten · Donuts · Fokus · Synology"]
+  PH["📱 Stock Clock One v2.0.0\n(Samsung Galaxy S20 FE)"] -->|"LAN / USB POST /api/ingest\n(Pausiert API 180 s)"| DB["🗄️ MariaDB · Synology NAS\n(Waitress WSGI + Flask)"]
+  API["🌐 Yahoo Finance · Deutsche Börse · Onvista · TV"] -->|"Fallback HTTP Pull"| DB
+  DB --> UI["💻 Web-Dashboard (PL / EN / DE)\n3-Wort-Logo · Akkordeon · HEBEL · Synology"]
 ```
 
----
-
-## Datenbankschema (MariaDB)
-
-```mermaid
-erDiagram
-  instruments ||--o{ candles : "hat OHLCV-Kerzen"
-  instruments {
-    int id PK
-    varchar name
-    varchar symbol
-    varchar isin
-    varchar mic
-    varchar source
-    varchar currency
-    int sort_order
-    datetime last_ingest_at
-  }
-  candles {
-    int id PK
-    varchar candle_uid UK "YYYYMMDD-HHMM-MIC-SYMBOL-TF"
-    int instrument_id FK
-    varchar timeframe "1m | 5m | 15m | 1h"
-    datetime bucket_start "UTC"
-    float open
-    float high
-    float low
-    float close
-    float volume
-    int direction "2=hoch, 1=runter, 0=flat"
-    float change_pct
-    varchar session_tag
-    varchar ingest_origin "pull | stockclockone"
-  }
-  logs {
-    int id PK
-    int log_no_day
-    datetime occurred_at "UTC"
-    varchar source
-    text description
-    varchar status
-  }
-```
+> Vollständiges **Sequenzdiagramm**, **Collector-Zustandsdiagramm**, **ER-Diagramm** und **Spaltenwörterbuch** siehe [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
-## Neuerungen in v5
+## Neuerungen in v5.1
 
-- **EV-Daten- & Energiefluss** in der Web-App (`/home`) und in **Stock Clock One** (Android).
-- **Dashboard-Optionen (`/home`):** `1 / 2 / 3 Spalten`, **`MAX` / `MIN`-Markierungen** in den Sparklines, Diagrammtyp-Umschalter (`Balken | Donuts | Säulen`), Sortierung (`Eigene Folge`, `A–Z`, `Sitzung %`, `1h %`, `5m %`, `1m %`) sowie eine fixierte **Top-Bewegung-Fokuskarte**.
-- **Eigene Reihenfolge (`/sources`):** Drag-and-Drop (`⠿`) und `↑ / ↓`-Buttons, gespeichert in MariaDB.
-- **Synology NAS & MariaDB Hub (`/synology`):** Tabellenübersicht, sicherer Datei-Browser (`logs/` & `backups/`) und Ein-Klick-Exporte (**CSV ZIP**, **SQL-Dump**, **Docker-ZIP ohne `.env`**).
-- **Standard-Watchlist (50 Werte):**
-  - **20 USA (NYSE / NASDAQ):** `AAPL`, `MSFT`, `NVDA`, `AMZN`, `GOOGL`, `META`, `AVGO`, `TSLA`, `BRK-B`, `LLY`, `JPM`, `WMT`, `V`, `XOM`, `MA`, `ORCL`, `COST`, `HD`, `NFLX`, `JNJ`
-  - **20 Deutschland (DAX 40 / XETRA):** `SAP.DE`, `SIE.DE`, `ALV.DE`, `DTE.DE`, `AIR.DE`, `MBG.DE`, `BMW.DE`, `VOW3.DE`, `MUV2.DE`, `DB1.DE`, `BAS.DE`, `BAYN.DE`, `IFX.DE`, `ADS.DE`, `DHL.DE`, `EOAN.DE`, `RWE.DE`, `RHM.DE`, `MRK.DE`, `BEI.DE`
-  - **10 Polen (GPW Warschau):** `PKO.WA`, `PKN.WA`, `PEO.WA`, `PZU.WA`, `SPL.WA`, `KGH.WA`, `LPP.WA`, `DNP.WA`, `ALE.WA`, `CDR.WA`
+- **Gestapeltes 3-Wort-Logo (`Stock / Market / Tracker`)** spart Platz in der oberen Navigationsleiste.
+- **Kompaktes Datenfluss-Akkordeon (`/home`):** standardmäßig eingeklappt (~34 px); ein Klick öffnet das animierte Flussdiagramm.
+- **Live-Karte `Options / HEBEL` (`/details`):**
+  - **Deutsche Aktien (`.DE` / `.F` / `XETR`):** Live **Onvista Derivatives API** — `CALL / PUT`-Anzahl, P/C-Ratio, Dominanz sowie höchster **Call/Put-`HEBEL` + Strike**.
+  - **US-Aktien (`NASDAQ` / `NYSE`):** Live **Yahoo Finance v7 Options Chain** — Open Interest / Volumen, P/C-Ratio & Top-Strikes.
+- **Stock Clock One v2.0.0 (Android):** `versionCode = 2`, immer sichtbare **`PC/NAS`-Verbindungsanzeige**, identische **50 Standard-Aktien** (`watchlist_items_v3`).
+- **Dashboard-Optionen (`/home`):** `1 / 2 / 3 Spalten`, **`MAX` / `MIN`-Markierungen**, `Balken | Donuts | Säulen`, Sortierung (`Eigene Folge`, `A–Z`, `Sitzung %`, `1h %`, `5m %`, `1m %`) sowie **Top-Bewegung-Fokuskarte**.
+- **Eigene Reihenfolge (`/sources`):** Drag-and-Drop (`⠿`) & `↑ / ↓`-Buttons in MariaDB.
+- **Synology NAS & MariaDB Hub (`/synology`):** Tabellenübersicht, sicherer Datei-Browser und Ein-Klick-Exporte (**CSV ZIP**, **SQL-Dump**, **Docker-ZIP ohne `.env`**).
+- **Standard-Watchlist (50 Werte):** 20 USA (NYSE/NASDAQ) + 20 Deutschland (DAX 40/XETRA) + 10 Polen (GPW Warschau).
 
 ---
 
-## Testumgebung
+## Testumgebung & Ergebnisse
 
-| Komponente | Konfiguration |
+| Komponente | Verifizierte Konfiguration |
 | --- | --- |
 | **Host-PC** | Windows + Waitress WSGI (`pythonw.exe`), Port `5050` |
-| **Datenbank** | MariaDB `13.1.2-MariaDB` (`53.750+` Kerzen getestet, `~14,6 MB`) |
-| **Begleit-Smartphone** | **Samsung Galaxy S20 FE** (`SM-G781B`) mit **Stock Clock One** |
-| **Verbindung** | WLAN LAN (`POST /api/ingest`) oder USB `adb reverse tcp:5050 tcp:5050` |
+| **Datenbank** | MariaDB `13.1.2-MariaDB` (`53.750+` Kerzen, `~14,6 MB`) |
+| **Begleit-Smartphone** | **Samsung Galaxy S20 FE** (`SM-G781B`) · **Stock Clock One v2.0.0** |
+| **USB-Bridge** | `adb reverse tcp:5050 tcp:5050` → `http://127.0.0.1:5050/api/status` (**HTTP 200 OK**) |
+| **Live-Test Options / `HEBEL`** | `AAPL` (OI `1.04` P/C) · `RHM.DE` (`7.47×` C / `16.75×` P) · `SAP.DE` (`12.43×` C / `24.45×` P) |
+| **Smoke-Tests** | `python tests/smoke_test.py` → **`ALL V3 SMOKE TESTS PASSED`** |
 | **NAS-Ziel** | Synology Container Manager (`docker-compose.yml`) |
 
 ## Schnellstart
