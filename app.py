@@ -1,1104 +1,763 @@
-import os
-import re
+import csv
+import io
+import sys
 import threading
-import time
-import uuid
-from collections import deque
-from email.utils import parsedate_to_datetime
-import urllib.request
-import urllib.parse
-import html
-from urllib.parse import urlparse, parse_qs
-from datetime import datetime, timezone, timedelta
-from pathlib import Path
-from urllib.parse import quote_plus
+from collections import defaultdict
+from datetime import datetime, timezone
 
-from flask import Flask, jsonify, render_template, request, redirect
-from sqlalchemy import Column, DateTime, Float, Integer, String, Text, create_engine, text, func
-from sqlalchemy.orm import declarative_base, sessionmaker
+from flask import Flask, Response, jsonify, redirect, render_template, request
+from sqlalchemy import func
 
-
-def load_env_file():
-    env_path = Path(__file__).with_name(".env")
-    if not env_path.exists():
-        return
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip())
-
-
-load_env_file()
-HOST = os.getenv("MYSQL_HOST", "127.0.0.1")
-PORT = os.getenv("MYSQL_PORT", "3306")
-USER = os.getenv("MYSQL_USER", "stock_tracker")
-PASSWORD = os.getenv("MYSQL_PASSWORD", "")
-REFRESH_SECONDS = int(os.getenv("REFRESH_SECONDS", "300"))
-
-
-def database_url(database):
-    return (
-        f"mysql+pymysql://{quote_plus(USER)}:{quote_plus(PASSWORD)}"
-        f"@{HOST}:{PORT}/{quote_plus(database)}"
-    )
-
-
-TrackerBase = declarative_base()
-QuoteBase = declarative_base()
-
-
-class Instrument(TrackerBase):
-    __tablename__ = "instruments"
-
-    id = Column(Integer, primary_key=True)
-    name = Column(String(200), nullable=False)
-    symbol = Column(String(50), nullable=False)
-    url = Column(String(500))
-    mic = Column(String(20))
-    source = Column(String(50), nullable=False)
-    currency = Column(String(10), default="EUR")
-    active = Column(Integer, default=1)
-    main_view = Column(Integer, default=1)
-    created_at = Column(DateTime)
-    updated_at = Column(DateTime)
-    deleted_at = Column(DateTime)
-
-
-class Quote(QuoteBase):
-    __tablename__ = "quotes"
-
-    id = Column(Integer, primary_key=True)
-    instrument_id = Column(Integer, nullable=False)
-    source = Column(String(50), nullable=False)
-    symbol = Column(String(50), nullable=False)
-    mic = Column(String(20))
-    last_price = Column(Float)
-    bid = Column(Float)
-    ask = Column(Float)
-    open_price = Column(Float)
-    previous_close = Column(Float)
-    day_low = Column(Float)
-    day_high = Column(Float)
-    change_amount = Column(Float)
-    change_pct = Column(Float)
-    bid_pct = Column(Float)
-    ask_pct = Column(Float)
-    spread_amount = Column(Float)
-    spread_pct = Column(Float)
-    direction_code = Column(Integer)
-    venue_status = Column(String(100))
-    index_name = Column(String(50))
-    index_value = Column(Float)
-    index_change_pct = Column(Float)
-    currency = Column(String(10))
-    source_timestamp = Column(DateTime)
-    google_reference_at = Column(DateTime)
-    fetched_at = Column(DateTime, nullable=False)
-    status = Column(String(30), nullable=False)
-    raw_text = Column(Text)
-
-
-class Log(TrackerBase):
-    __tablename__ = "logs"
-
-    id = Column(Integer, primary_key=True)
-    log_no_day = Column(Integer, nullable=False)
-    occurred_at = Column(DateTime, nullable=False)
-    session_id = Column(String(80), nullable=False)
-    source = Column(String(50), nullable=False)
-    description = Column(Text, nullable=False)
-    info = Column(Text)
-    status = Column(String(20), nullable=False)
-    tone = Column(String(20), default="neutral")
-
+from analytics import (
+    build_instrument_summary,
+    compute_hourly_pattern,
+    compute_knowledge_base_stats,
+    compute_window_stats,
+)
+from collector import (
+    add_log,
+    collector_loop,
+    get_collector_status,
+    ingest_quotes_from_phone,
+    invalidate_backfill,
+    trigger_immediate_refresh,
+)
+from config import (
+    BASE_DIR,
+    DEFAULT_ROLLING_WINDOWS,
+    FLASK_HOST,
+    FLASK_PORT,
+    INGEST_TOKEN,
+    TIMEFRAMES,
+    WINDOW_SIZE,
+    resolve_market_profile,
+    to_iso_utc,
+    to_warsaw,
+    utc_now_naive,
+)
+from market_data import (
+    fetch_benchmark_index,
+    parse_instrument_url,
+    preview_instrument,
+    search_yahoo,
+)
+from models import Candle, Instrument, Log, SessionLocal, init_database
+from time_reference import get_google_reference
 
 app = Flask(__name__)
 
-tracker_engine = create_engine(database_url("stock_tracker"), pool_pre_ping=True)
-source_engines = {
-    "XETR": create_engine(database_url("stock_xetra"), pool_pre_ping=True),
-    "XFRA": create_engine(database_url("stock_frankfurt"), pool_pre_ping=True),
-    "YAHOO": create_engine(database_url("stock_yahoo"), pool_pre_ping=True),
-    "TRADINGVIEW": create_engine(database_url("stock_tradingview"), pool_pre_ping=True),
-}
-TrackerSession = sessionmaker(bind=tracker_engine)
-source_sessions = {name: sessionmaker(bind=engine) for name, engine in source_engines.items()}
-
-refresh_requested = threading.Event()
-collector_status = {"state": "starting", "message": "Uruchamianie"}
-collector_logs = deque(maxlen=6)
-session_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
-session_log_dir = Path(__file__).with_name("logs") / datetime.now().strftime("%Y-%m-%d")
-session_log_dir.mkdir(parents=True, exist_ok=True)
-session_log_file = session_log_dir / f"{session_id}.txt"
-google_reference_cache = {
-    "value": None,
-    "fetched_at": None,
-    "last_full_hour": None,
-}
+_FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<rect width="64" height="64" rx="14" fill="#3f3528"/>'
+    '<line x1="19" y1="12" x2="19" y2="52" stroke="#53c46c" stroke-width="3.5" stroke-linecap="round"/>'
+    '<rect x="13" y="21" width="12" height="20" rx="2" fill="#53c46c"/>'
+    '<line x1="33" y1="18" x2="33" y2="50" stroke="#e06b60" stroke-width="3.5" stroke-linecap="round"/>'
+    '<rect x="27" y="24" width="12" height="16" rx="2" fill="#e06b60"/>'
+    '<line x1="47" y1="10" x2="47" y2="46" stroke="#53c46c" stroke-width="3.5" stroke-linecap="round"/>'
+    '<rect x="41" y="16" width="12" height="22" rx="2" fill="#53c46c"/>'
+    '</svg>'
+)
 
 
-def add_log(source, message, status="OK", tone=None):
-    now = datetime.now(timezone.utc).astimezone()
-    timestamp = now.strftime("%H:%M:%S")
-    db = TrackerSession()
-    try:
-        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        day_start_naive = day_start.replace(tzinfo=None)
-        log_no = db.query(Log).filter(Log.occurred_at >= day_start_naive).count() + 1
-        entry = Log(
-            log_no_day=log_no,
-            occurred_at=now.replace(tzinfo=None),
-            session_id=session_id,
-            source=source,
-            description=message,
-            info=None,
-            status=status,
-            tone=tone or ("error" if status == "ERROR" else "ok"),
+def _load_candles_by_tf(db, instrument_id, date_filter=None, max_rows=1000):
+    data = {}
+    for tf in TIMEFRAMES:
+        q = db.query(Candle).filter(
+            Candle.instrument_id == instrument_id,
+            Candle.timeframe == tf,
         )
-        db.add(entry)
-        db.commit()
-        log_id = entry.id
-    except Exception:
-        db.rollback()
-        log_id = None
-        log_no = 0
-    finally:
-        db.close()
-    collector_logs.appendleft({
-        "id": log_id,
-        "log_no": log_no,
-        "time": timestamp,
-        "date": now.strftime("%Y-%m-%d"),
-        "source": source,
-        "message": message,
-        "status": status,
-        "tone": tone or ("error" if status == "ERROR" else "ok"),
-    })
-    try:
-        with session_log_file.open("a", encoding="utf-8") as output:
-            output.write(f"{now.strftime('%Y-%m-%d %H:%M:%S')} | #{log_no} | {source} | {message} | {status}\n")
-    except Exception:
-        pass
-
-
-def google_time():
-    request = urllib.request.Request("https://www.google.com/", method="HEAD")
-    with urllib.request.urlopen(request, timeout=5) as response:
-        date_header = response.headers.get("Date")
-    if not date_header:
-        raise RuntimeError("Google nie zwróciło nagłówka Date.")
-    google_datetime = parsedate_to_datetime(date_header)
-    local_datetime = datetime.now(timezone.utc)
-    offset_seconds = (local_datetime - google_datetime).total_seconds()
-    return {
-        "google": google_datetime.astimezone().isoformat(),
-        "local": local_datetime.astimezone().isoformat(),
-        "offset_seconds": round(offset_seconds, 3),
-    }
-
-
-def refresh_google_reference(force=False):
-    now = datetime.now(timezone.utc)
-    cached_at = google_reference_cache["fetched_at"]
-    if not force and cached_at:
-        cache_age = now - cached_at
-        full_hour_due = (
-            now.minute == 0
-            and google_reference_cache["last_full_hour"] != (now.date().isoformat(), now.hour)
-        )
-        if cache_age < timedelta(minutes=15) and not full_hour_due:
-            return google_reference_cache["value"]
-
-    try:
-        result = google_time()
-    except Exception:
-        google_reference_cache["fetched_at"] = now
-        google_reference_cache["value"] = None
-        raise
-    google_reference_cache["value"] = datetime.fromisoformat(
-        result["google"]
-    ).astimezone(timezone.utc).replace(tzinfo=None)
-    google_reference_cache["fetched_at"] = now
-    if now.minute == 0:
-        google_reference_cache["last_full_hour"] = (now.date().isoformat(), now.hour)
-    add_log("Google", f"Odświeżono referencyjny czas (offset {result['offset_seconds']} s)", "OK")
-    return google_reference_cache["value"]
-
-
-def parse_number(value):
-    if not value:
-        return None
-    value = value.strip()
-    if "," in value and "." in value:
-        if value.rfind(",") < value.rfind("."):
-            value = value.replace(",", "")
-        else:
-            value = value.replace(".", "").replace(",", ".")
-    elif "," in value:
-        value = value.replace(",", ".")
-    return float(value)
-
-
-def parse_deutsche_borse(body):
-    last = re.search(r"Last price\s+([0-9][0-9.,]*)", body)
-    bid_ask = re.search(
-        r"Bid\s+Ask\s+([0-9][0-9.,]*)(?:\s+for\s+\d+\s+units)?\s+([0-9][0-9.,]*)",
-        body,
-    )
-    if not bid_ask:
-        bid_ask = re.search(
-            r"Bid\s+Ask\s+.*?([0-9][0-9.,]*)\s+.*?([0-9][0-9.,]*)",
-            body,
-            re.S,
-        )
-    if not last:
-        raise RuntimeError("Nie znaleziono Last price w renderowanym DOM")
-    previous_match = re.search(r"Closing price prev(?:ious)? trading day\s+([0-9][0-9.,]*)", body, re.I)
-    day_range_match = re.search(r"Day range\s+([0-9][0-9.,]*)\s*/\s*([0-9][0-9.,]*)", body, re.I)
-    dax_match = re.search(r"\bDAX\b\s+([0-9][0-9.,]*)\s+([+-]?[0-9][0-9.,]*)%", body)
-    return {
-        "last_price": parse_number(last.group(1)),
-        "bid": parse_number(bid_ask.group(1)) if bid_ask else None,
-        "ask": parse_number(bid_ask.group(2)) if bid_ask else None,
-        "open_price": None,
-        "previous_close": parse_number(previous_match.group(1)) if previous_match else None,
-        "day_low": parse_number(day_range_match.group(1)) if day_range_match else None,
-        "day_high": parse_number(day_range_match.group(2)) if day_range_match else None,
-        "index_name": "DAX" if dax_match else None,
-        "index_value": parse_number(dax_match.group(1)) if dax_match else None,
-        "index_change_pct": parse_number(dax_match.group(2)) if dax_match else None,
-        "currency": "EUR",
-        "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
-        "raw_text": body[:10_000],
-    }
-
-
-def store_quote(database_key, instrument, data=None, error=None):
-    db = source_sessions[database_key]()
-    try:
-        previous = db.query(Quote).filter(
-            Quote.instrument_id == instrument.id,
-            Quote.status == "ok",
-        ).order_by(Quote.id.desc()).first()
-        tone = "ok"
-        if data and previous and previous.last_price is not None and data.get("last_price") is not None:
-            if float(data["last_price"]) > float(previous.last_price):
-                tone = "up"
-            elif float(data["last_price"]) < float(previous.last_price):
-                tone = "down"
-        last_price = data.get("last_price") if data else None
-        previous_close = data.get("previous_close") if data else None
-        bid = data.get("bid") if data else None
-        ask = data.get("ask") if data else None
-        change_amount = (last_price - previous_close) if last_price is not None and previous_close is not None else None
-        change_pct = ((change_amount / previous_close) * 100) if change_amount is not None and previous_close else None
-        bid_pct = ((bid - previous_close) / previous_close * 100) if bid is not None and previous_close else None
-        ask_pct = ((ask - previous_close) / previous_close * 100) if ask is not None and previous_close else None
-        spread_amount = (ask - bid) if ask is not None and bid is not None else None
-        spread_pct = ((spread_amount / bid) * 100) if spread_amount is not None and bid else None
-        quote = Quote(
-            instrument_id=instrument.id,
-            source=instrument.source,
-            symbol=instrument.symbol,
-            mic=instrument.mic,
-            last_price=last_price,
-            bid=bid,
-            ask=ask,
-            open_price=data.get("open_price") if data else None,
-            previous_close=previous_close,
-            day_low=data.get("day_low") if data else None,
-            day_high=data.get("day_high") if data else None,
-            change_amount=change_amount,
-            change_pct=change_pct,
-            bid_pct=bid_pct,
-            ask_pct=ask_pct,
-            spread_amount=spread_amount,
-            spread_pct=spread_pct,
-            direction_code=(2 if tone == "up" else 1 if tone == "down" else 0) if data else None,
-            venue_status=("Xetra" if instrument.mic == "XETR" else "Frankfurt" if instrument.mic == "XFRA" else "Yahoo" if instrument.source == "yahoo" else "TradingView"),
-            index_name=data.get("index_name") if data else None,
-            index_value=data.get("index_value") if data else None,
-            index_change_pct=data.get("index_change_pct") if data else None,
-            currency=(data.get("currency") if data else None) or (None if instrument.source == "yahoo" else instrument.currency),
-            source_timestamp=data.get("source_timestamp") if data else None,
-            google_reference_at=google_reference_cache["value"],
-            fetched_at=datetime.utcnow(),
-            status="ok" if data else "error",
-            raw_text=(data.get("raw_text") if data else None) or error,
-        )
-        db.add(quote)
-        db.commit()
-        return tone
-    finally:
-        db.close()
-
-
-def init_database():
-    TrackerBase.metadata.create_all(tracker_engine)
-    with tracker_engine.begin() as connection:
-        try:
-            connection.execute(text(
-                "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS main_view TINYINT NOT NULL DEFAULT 1"
-            ))
-            connection.execute(text(
-                "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS url VARCHAR(500) NULL"
-            ))
-            for column in (
-                "created_at DATETIME NULL",
-                "updated_at DATETIME NULL",
-                "deleted_at DATETIME NULL",
-            ):
-                connection.execute(text(
-                    f"ALTER TABLE instruments ADD COLUMN IF NOT EXISTS {column}"
-                ))
-        except Exception:
-            pass
-    with tracker_engine.begin() as connection:
-        connection.execute(text(
-            "UPDATE instruments SET main_view = 1 WHERE main_view IS NULL"
-        ))
-        connection.execute(text(
-            "UPDATE instruments SET created_at = NOW(), updated_at = NOW() "
-            "WHERE created_at IS NULL"
-        ))
-        connection.execute(text(
-            "UPDATE instruments SET updated_at = created_at "
-            "WHERE updated_at IS NULL"
-        ))
-        connection.execute(text(
-            "UPDATE instruments SET deleted_at = NOW(), updated_at = NOW() "
-            "WHERE active = 0 AND deleted_at IS NULL"
-        ))
-    TrackerBase.metadata.create_all(tracker_engine)
-    for engine in source_engines.values():
-        QuoteBase.metadata.create_all(engine)
-        try:
-            with engine.begin() as connection:
-                connection.execute(text(
-                    "ALTER TABLE quotes ADD COLUMN IF NOT EXISTS google_reference_at DATETIME NULL"
-                ))
-                for column in (
-                    "open_price DOUBLE NULL",
-                    "previous_close DOUBLE NULL",
-                    "change_amount DOUBLE NULL",
-                    "change_pct DOUBLE NULL",
-                    "bid_pct DOUBLE NULL",
-                    "ask_pct DOUBLE NULL",
-                    "spread_amount DOUBLE NULL",
-                    "spread_pct DOUBLE NULL",
-                    "direction_code TINYINT NULL",
-                    "venue_status VARCHAR(100) NULL",
-                    "day_low DOUBLE NULL",
-                    "day_high DOUBLE NULL",
-                    "index_name VARCHAR(50) NULL",
-                    "index_value DOUBLE NULL",
-                    "index_change_pct DOUBLE NULL",
-                ):
-                    connection.execute(text(
-                        f"ALTER TABLE quotes ADD COLUMN IF NOT EXISTS {column}"
-                    ))
-        except Exception:
-            pass
-    db = TrackerSession()
-    try:
-        defaults = [
-            Instrument(name="Rheinmetall Xetra", symbol="RHM", url="https://live.deutsche-boerse.com/equity/rheinmetall-ag?mic=XETR", mic="XETR", source="deutsche_boerse", currency="EUR"),
-            Instrument(name="Rheinmetall Frankfurt", symbol="RHM", url="https://live.deutsche-boerse.com/equity/rheinmetall-ag?mic=XFRA", mic="XFRA", source="deutsche_boerse", currency="EUR"),
-            Instrument(name="Rheinmetall Yahoo Xetra", symbol="RHM.DE", url="https://finance.yahoo.com/quote/RHM.DE/", source="yahoo", currency="EUR"),
-            Instrument(name="Rheinmetall TradingView Xetra", symbol="XETR:RHM", url="https://pl.tradingview.com/symbols/XETR-RHM/", mic="XETR", source="tradingview", currency="EUR"),
-        ]
-        for instrument in defaults:
-            exists = db.query(Instrument).filter(
-                Instrument.source == instrument.source,
-                Instrument.symbol == instrument.symbol,
-            ).first()
-            if not exists:
-                db.add(instrument)
-        db.flush()
-        for instrument in db.query(Instrument).filter(Instrument.url.is_(None)).all():
-            if instrument.source == "deutsche_boerse" and instrument.mic:
-                instrument.url = f"https://live.deutsche-boerse.com/equity/rheinmetall-ag?mic={instrument.mic}"
-            elif instrument.source == "yahoo":
-                instrument.url = f"https://finance.yahoo.com/quote/{instrument.symbol}/"
-            elif instrument.source == "tradingview":
-                instrument.url = f"https://pl.tradingview.com/symbols/{instrument.symbol.replace(':','-')}/"
-        db.commit()
-    finally:
-        db.close()
-
-
-def instrument_from_url(raw_url, name=None):
-    url = (raw_url or "").strip()
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    path = parsed.path
-
-    if "live.deutsche-boerse.com" in host and "/equity/" in path:
-        mic = (parse_qs(parsed.query).get("mic") or [""])[0].upper()
-        if mic not in ("XETR", "XFRA"):
-            raise ValueError("Link Deutsche Börse musi zawierać mic=XETR lub mic=XFRA.")
-        slug = path.rstrip("/").split("/")[-1]
-        symbol = (parse_qs(parsed.query).get("symbol") or [""])[0].upper()
-        if not symbol:
-            symbol = slug
-        return {
-            "name": name or slug.replace("-", " ").title(),
-            "symbol": symbol,
-            "mic": mic,
-            "source": "deutsche_boerse",
-            "currency": "EUR",
-        }
-
-    if "finance.yahoo.com" in host and "/quote/" in path:
-        symbol = path.rstrip("/").split("/")[-1].upper()
-        if not symbol:
-            raise ValueError("Nie znaleziono symbolu w linku Yahoo.")
-        return {
-            "name": name or symbol,
-            "symbol": symbol,
-            "mic": None,
-            "source": "yahoo",
-            "currency": "EUR",
-        }
-
-    if "tradingview.com" in host and "/symbols/" in path:
-        raw_symbol = path.rstrip("/").split("/")[-1].upper()
-        if ":" in raw_symbol:
-            symbol = raw_symbol
-        elif "-" in raw_symbol:
-            exchange, ticker = raw_symbol.split("-", 1)
-            symbol = f"{exchange}:{ticker}"
-        else:
-            raise ValueError("Link TradingView musi zawierać symbol typu XETR:RHM.")
-        exchange, ticker = symbol.split(":", 1)
-        mic = "XETR" if exchange.upper() in ("XETR", "XETRA") else exchange.upper()
-        return {
-            "name": name or ticker,
-            "symbol": symbol,
-            "mic": mic,
-            "source": "tradingview",
-            "currency": "EUR",
-        }
-
-    raise ValueError("Nieobsługiwane źródło. Wklej link Xetra, Frankfurt, Yahoo lub TradingView.")
-
-
-def resolved_source_name(raw_url, source, symbol, fallback_name):
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            browser = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
-            if source == "yahoo":
-                page = next((p for p in browser.contexts[0].pages if
-                             "finance.yahoo.com" in p.url and f"/QUOTE/{symbol.upper()}" in p.url.upper()), None)
-            elif source == "tradingview":
-                page = next((p for p in browser.contexts[0].pages if "tradingview.com/symbols/" in p.url), None)
-            else:
-                page = next((p for p in browser.contexts[0].pages if raw_url.rstrip("/") in p.url.rstrip("/")), None)
-            if page:
-                title = page.title().strip()
-                if source == "yahoo" and title:
-                    return title.split(" (", 1)[0].strip()
-                if source == "tradingview" and title:
-                    return title.split(" Cena", 1)[0].strip()
-                if source == "deutsche_boerse" and title:
-                    name = title.split(" Equity", 1)[0].split(" Aktien", 1)[0].strip()
-                    if name:
-                        return name
-    except Exception:
-        pass
-    return fallback_name
-
-
-def open_source_tab(url):
-    try:
-        request = urllib.request.Request(
-            "http://127.0.0.1:9222/json/new?" + urllib.parse.quote(url, safe=":/?=&"),
-            method="PUT",
-        )
-        with urllib.request.urlopen(request, timeout=3):
-            pass
-    except Exception:
-        pass
-
-
-def metadata_preview(raw_url):
-    data = instrument_from_url(raw_url)
-    title = None
-    name = data["name"]
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            browser = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
-            matching = [
-                page for page in browser.contexts[0].pages
-                if raw_url.rstrip("/") in page.url.rstrip("/")
-            ]
-            if not matching:
-                open_source_tab(raw_url)
-                time.sleep(2)
-                matching = [
-                    page for page in browser.contexts[0].pages
-                    if raw_url.rstrip("/") in page.url.rstrip("/")
-                ]
-            if matching:
-                title = matching[0].title()
-                body = matching[0].locator("body").inner_text(timeout=5000)
-                if data["source"] == "yahoo" and title:
-                    name = title.split(" (", 1)[0].strip()
-                elif data["source"] == "tradingview" and title:
-                    name = title.split(" Cena", 1)[0].strip()
-                elif data["source"] == "deutsche_boerse":
-                    match = re.search(r"^([^\n]{2,80})", body)
-                    if match:
-                        name = match.group(1).strip()
-    except Exception:
-        pass
-    if not title:
-        try:
-            request = urllib.request.Request(
-                raw_url,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-            )
-            with urllib.request.urlopen(request, timeout=8) as response:
-                page_html = response.read(300_000).decode("utf-8", errors="replace")
-            match = re.search(r"<title[^>]*>(.*?)</title>", page_html, re.I | re.S)
-            if match:
-                title = html.unescape(re.sub(r"<[^>]+>", "", match.group(1))).strip()
-                if data["source"] == "yahoo" and title:
-                    name = title.split(" (", 1)[0].strip()
-                elif data["source"] == "tradingview" and title:
-                    name = title.split(" Cena", 1)[0].strip()
-        except Exception:
-            pass
-    data["name"] = name
-    data["title"] = title
-    data["url"] = raw_url
+        if date_filter:
+            q = q.filter(func.date(Candle.bucket_start) == date_filter)
+        rows = q.order_by(Candle.bucket_start.desc()).limit(max_rows).all()
+        rows.reverse()  # oldest -> newest
+        data[tf] = rows
     return data
 
 
-def collector_thread():
-    from playwright.sync_api import sync_playwright
+def _build_benchmark_payload(profile, stock_change_pct):
+    primary = fetch_benchmark_index(profile["index_symbol"], profile["index_name"])
+    secondary = fetch_benchmark_index(profile.get("secondary_index"), profile.get("secondary_index_name"))
+    rel_strength_pp = None
+    if primary and primary.get("change_pct") is not None and stock_change_pct is not None:
+        rel_strength_pp = round(stock_change_pct - primary["change_pct"], 2)
+    return {
+        "primary": primary,
+        "secondary": secondary,
+        "relative_strength_pp": rel_strength_pp,
+    }
 
-    with sync_playwright() as playwright:
-        while True:
-            browser = None
-            collector_status.update(state="starting", message="Oczekuję na Chrome/CDP")
-            try:
-                browser = playwright.chromium.connect_over_cdp("http://127.0.0.1:9222")
-                collector_status.update(state="ready", message="Połączono z Chrome; brak przeładowań")
-                add_log("Chrome", "Połączono z CDP 9222.", "OK")
-            except Exception as exc:
-                collector_status.update(state="error", message=f"Brak Chrome/CDP: {exc}")
-                add_log("Chrome", f"Brak CDP 9222: {exc}", "ERROR")
-                time.sleep(10)
-                continue
 
-            while True:
-                try:
-                    refresh_google_reference(force=False)
-                except Exception as exc:
-                    add_log("Google", f"Nie pobrano referencyjnego czasu: {exc}", "ERROR")
-                try:
-                    pages = browser.contexts[0].pages
-                except Exception as exc:
-                    collector_status.update(state="error", message=f"Utracono połączenie CDP: {exc}")
-                    add_log("Chrome", f"Utracono połączenie CDP: {exc}", "ERROR")
-                    break
-                collector_status.update(state="collecting", message="Pobieranie kursów")
-                db = TrackerSession()
-                try:
-                    instruments = db.query(Instrument).filter(Instrument.active == 1).all()
-                finally:
-                    db.close()
+# ---------------------------------------------------------------------------
+# PWA & favicon
+# ---------------------------------------------------------------------------
 
-                for instrument in instruments:
-                    try:
-                        resolved_name = resolved_source_name(
-                            instrument.url or "",
-                            instrument.source,
-                            instrument.symbol,
-                            instrument.name,
-                        )
-                        if resolved_name and resolved_name != instrument.name:
-                            db_name = TrackerSession()
-                            try:
-                                tracked = db_name.query(Instrument).filter(Instrument.id == instrument.id).first()
-                                if tracked:
-                                    tracked.name = resolved_name
-                                    db_name.commit()
-                                    instrument.name = resolved_name
-                            finally:
-                                db_name.close()
-                        if instrument.source == "tradingview":
-                            tv_symbol = instrument.symbol.replace(":", "-")
-                            page = next((
-                                p for p in pages
-                                if "tradingview.com/symbols/" in p.url
-                                and tv_symbol.lower() in p.url.lower()
-                            ), None)
-                            if page is None:
-                                raise RuntimeError("Brak karty TradingView")
-                            price_node = page.locator('[data-qa-id="symbol-last-value"]').first
-                            if price_node.count() == 0:
-                                price_node = page.locator(".js-symbol-last").first
-                            if price_node.count() == 0:
-                                body = page.locator("body").inner_text(timeout=10_000)
-                                match = re.search(r"RHM\s*(?:\||[\r\n])\s*([0-9][0-9.,]*)", body)
-                                if not match:
-                                    raise RuntimeError("Nie znaleziono kursu TradingView w DOM")
-                                price_text = match.group(1)
-                            else:
-                                price_text = price_node.inner_text()
-                            data = {
-                                "last_price": parse_number(price_text),
-                                "bid": None,
-                                "ask": None,
-                                "currency": "EUR",
-                                "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
-                                "raw_text": None,
-                            }
-                            tone = store_quote("TRADINGVIEW", instrument, data=data)
-                            add_log("TradingView", f"{instrument.name}: pobrano {data['last_price']} {data['currency']}", "OK", tone)
-                            continue
-                        if instrument.source == "yahoo":
-                            page = next((
-                                p for p in pages
-                                if "finance.yahoo.com" in p.url
-                                and f"/QUOTE/{instrument.symbol.upper()}" in p.url.upper()
-                            ), None)
-                            if page is None:
-                                raise RuntimeError(f"Brak karty Yahoo Finance dla {instrument.symbol}")
-                            price_node = page.locator('[data-field="regularMarketPrice"]').first
-                            fallback = False
-                            if price_node.count() == 0:
-                                price_node = page.locator('[data-field="regularMarketPreviousClose"]').first
-                                fallback = price_node.count() > 0
-                            if price_node.count() == 0:
-                                raise RuntimeError("Nie znaleziono kursu Yahoo ani ceny zamknięcia w DOM")
-                            body = page.locator("body").inner_text(timeout=10_000)
-                            currency_match = re.search(r"\b(USD|EUR|GBP|JPY|CHF|CAD|AUD)\b", body)
-                            def yahoo_field(name):
-                                node = page.locator(f'[data-field="{name}"]').first
-                                return parse_number(node.inner_text()) if node.count() else None
-                            data = {
-                                "last_price": parse_number(price_node.inner_text()),
-                                "bid": yahoo_field("bid"),
-                                "ask": yahoo_field("ask"),
-                                "open_price": yahoo_field("regularMarketOpen"),
-                                "previous_close": yahoo_field("regularMarketPreviousClose"),
-                                "currency": currency_match.group(1) if currency_match else None,
-                                "source_timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
-                                "raw_text": "Cena zamknięcia (Yahoo)" if fallback else None,
-                            }
-                            tone = store_quote("YAHOO", instrument, data=data)
-                            add_log(
-                                "Yahoo",
-                                f"{instrument.name}: pobrano {data['last_price']} {data['currency'] or 'waluta nieznana'}",
-                                "OK",
-                                tone,
-                            )
-                            continue
+@app.route("/favicon.ico")
+@app.route("/icon.svg")
+def favicon():
+    return Response(_FAVICON_SVG, mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
-                        mic = instrument.mic
-                        page = next((p for p in pages if f"mic={mic}" in p.url), None)
-                        if page is None:
-                            raise RuntimeError(f"Brak karty {mic}")
-                        body = page.locator("body").inner_text()
-                        data = parse_deutsche_borse(body)
-                        tone = store_quote(mic, instrument, data=data)
-                        add_log(
-                            "Xetra" if mic == "XETR" else "Frankfurt",
-                            f"{instrument.name}: pobrano {data['last_price']} {data['currency']}",
-                            "OK",
-                            tone,
-                        )
-                    except Exception as exc:
-                        error_key = {
-                            "tradingview": "TRADINGVIEW",
-                            "yahoo": "YAHOO",
-                        }.get(instrument.source, instrument.mic)
-                        store_quote(error_key, instrument, error=str(exc))
-                        add_log(instrument.source, f"{instrument.name}: {exc}", "ERROR")
 
-                collector_status.update(state="ready", message="Ostatnie pobranie zakończone")
-                time.sleep(REFRESH_SECONDS)
-            try:
-                browser.close()
-            except Exception:
-                pass
-            time.sleep(10)
+@app.route("/manifest.json")
+def manifest():
+    return jsonify({
+        "name": "Stock Market Tracker",
+        "short_name": "StockTracker",
+        "description": "Analiza sesji, świece OHLCV 1m/5m/15m/1h i rozkład godzinowy",
+        "start_url": "/home",
+        "display": "standalone",
+        "background_color": "#f3ead7",
+        "theme_color": "#9b6b43",
+        "icons": [
+            {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+        ],
+    })
 
+
+@app.route("/sw.js")
+def service_worker():
+    js = "self.addEventListener('fetch', () => {});"
+    return Response(js, mimetype="application/javascript")
+
+
+# ---------------------------------------------------------------------------
+# HTML pages
+# ---------------------------------------------------------------------------
 
 @app.route("/")
-def index_root():
+def root():
     return redirect("/home")
 
 
-@app.route("/details")
-def index():
-    selected_date = request.args.get("date", "").strip()
-    page_number = request.args.get("page", 1, type=int)
-    if page_number < 1:
-        page_number = 1
-    db = TrackerSession()
-    try:
-        instruments = db.query(Instrument).filter(
-            Instrument.active == 1,
-            Instrument.main_view == 1,
-        ).order_by(Instrument.name).all()
-        all_instruments = [
-            {
-                "id": item.id,
-                "name": item.name,
-                "symbol": item.symbol,
-                "source": item.source,
-                "main_view": item.main_view,
-            }
-            for item in db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name).all()
-        ]
-        sections = []
-        for instrument in instruments:
-            key = {"yahoo": "YAHOO", "tradingview": "TRADINGVIEW"}.get(instrument.source, instrument.mic)
-            source_db = source_sessions[key]()
-            try:
-                latest = source_db.query(Quote).filter(
-                    Quote.instrument_id == instrument.id
-                ).order_by(Quote.id.desc()).first()
-                history_query = source_db.query(Quote).filter(Quote.instrument_id == instrument.id)
-                if selected_date:
-                    history_query = history_query.filter(func.date(Quote.fetched_at) == selected_date)
-                    offset = (page_number - 1) * 60
-                    history = history_query.order_by(Quote.id.desc()).offset(offset).limit(60).all()
-                    total = history_query.count()
-                else:
-                    offset = 0
-                    history = history_query.order_by(Quote.id.desc()).limit(60).all()
-                    total = history_query.count()
-            finally:
-                source_db.close()
-            history_view = []
-            reference = None
-            for index, row in enumerate(history):
-                previous_change_pct = None
-                previous_direction = 0
-                if reference and reference.last_price is not None and row.last_price is not None and reference.last_price:
-                    previous_change_pct = ((float(row.last_price) - float(reference.last_price)) / float(reference.last_price)) * 100
-                    previous_direction = 2 if row.last_price > reference.last_price else 1 if row.last_price < reference.last_price else 0
-                history_view.append({
-                    "number": (total - offset - index),
-                    "last_price": row.last_price,
-                    "bid": row.bid,
-                    "ask": row.ask,
-                    "spread_amount": row.spread_amount,
-                    "fetched_at": row.fetched_at,
-                    "direction_code": previous_direction,
-                    "status": row.status,
-                    "previous_change_pct": previous_change_pct,
-                })
-                reference = row
-            sections.append({
-                "instrument": instrument,
-                "latest": latest,
-                "history": history,
-                "history_view": history_view,
-                "total": total,
-                "pages": max(1, (total + 59) // 60),
-                "average": (
-                    sum(row.last_price for row in history if row.last_price is not None)
-                    / len([row for row in history if row.last_price is not None])
-                ) if history and any(row.last_price is not None for row in history) else None,
-                "average_count": len([row for row in history if row.last_price is not None]),
-                "up_count": sum(1 for row in history if row.status == "ok" and row.last_price is not None and row.direction_code == 2),
-                "down_count": sum(1 for row in history if row.status == "ok" and row.last_price is not None and row.direction_code == 1),
-                "same_count": sum(1 for row in history if row.status == "ok" and row.last_price is not None and row.direction_code == 0),
-                "missing_count": sum(1 for row in history if row.status != "ok" or row.last_price is None),
-            })
-        return render_template(
-            "index.html",
-            sections=sections,
-            all_instruments=all_instruments,
-            collector_status=collector_status,
-            instrument_count=len(all_instruments),
-            source_count=4,
-            collector_logs=list(collector_logs),
-            selected_date=selected_date,
-            page_number=page_number,
-        )
-    finally:
-        db.close()
-
-
 @app.route("/home")
-def home():
-    db = TrackerSession()
-    try:
-        instruments = db.query(Instrument).filter(
-            Instrument.active == 1,
-        ).order_by(Instrument.name.asc()).all()
-        rows = []
-        for instrument in instruments:
-            key = {"yahoo": "YAHOO", "tradingview": "TRADINGVIEW"}.get(instrument.source, instrument.mic)
-            source_db = source_sessions[key]()
-            try:
-                latest = source_db.query(Quote).filter(
-                    Quote.instrument_id == instrument.id
-                ).order_by(Quote.id.desc()).first()
-                previous = source_db.query(Quote).filter(
-                    Quote.instrument_id == instrument.id,
-                    Quote.id != (latest.id if latest else None),
-                ).order_by(Quote.id.desc()).first()
-            finally:
-                source_db.close()
-
-            change_pct = None
-            direction = 0
-            if latest and latest.last_price is not None and previous and previous.last_price:
-                change_pct = (
-                    (float(latest.last_price) - float(previous.last_price))
-                    / float(previous.last_price)
-                    * 100
-                )
-                direction = 2 if latest.last_price > previous.last_price else 1 if latest.last_price < previous.last_price else 0
-            rows.append({
-                "instrument": instrument,
-                "latest": latest,
-                "change_pct": change_pct,
-                "direction": direction,
-            })
-        return render_template("home.html", rows=rows, collector_status=collector_status)
-    finally:
-        db.close()
+def home_page():
+    return render_template("home.html", window_size=WINDOW_SIZE, active_page="home")
 
 
-@app.route("/api/refresh", methods=["POST"])
-def refresh():
-    refresh_requested.set()
-    return jsonify(status="queued")
+@app.route("/details")
+@app.route("/instrument/<int:instrument_id>")
+def details_page(instrument_id=None):
+    tf = request.args.get("tf", "1m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "1m"
+    mode = request.args.get("mode", "session").lower()
+    if mode not in ("session", "rolling"):
+        mode = "session"
+    return render_template(
+        "index.html",
+        initial_instrument_id=instrument_id,
+        initial_timeframe=tf,
+        initial_mode=mode,
+        window_size=WINDOW_SIZE,
+        active_page="details",
+    )
 
 
-@app.route("/api/status")
-def status():
-    return jsonify(collector_status)
+@app.route("/stats")
+def stats_page():
+    inst_id = request.args.get("id", type=int)
+    return render_template("stats.html", initial_instrument_id=inst_id, active_page="stats")
+
+
+@app.route("/compare")
+def compare_page():
+    return render_template("compare.html", active_page="compare")
 
 
 @app.route("/sources")
 def sources_page():
-    db = TrackerSession()
+    db = SessionLocal()
     try:
-        instruments = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name).all()
-        return render_template("sources.html", instruments=instruments)
+        instruments = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name.asc()).all()
+        counts = dict(
+            db.query(Candle.instrument_id, func.count(Candle.id))
+            .group_by(Candle.instrument_id)
+            .all()
+        )
+        rows = []
+        for inst in instruments:
+            d = inst.to_dict()
+            d["candle_count"] = counts.get(inst.id, 0)
+            rows.append(d)
+        return render_template("sources.html", instruments=rows, active_page="sources")
     finally:
         db.close()
 
 
+# ---------------------------------------------------------------------------
+# JSON APIs
+# ---------------------------------------------------------------------------
+
+@app.route("/api/status")
+def api_status():
+    return jsonify(get_collector_status())
+
+
+@app.route("/api/refresh", methods=["POST"])
+def api_refresh():
+    trigger_immediate_refresh()
+    return jsonify(status="queued")
+
+
+@app.route("/api/ingest", methods=["POST"])
+def api_ingest():
+    if INGEST_TOKEN:
+        provided = request.headers.get("X-Ingest-Token") or request.args.get("token") or ""
+        if provided != INGEST_TOKEN:
+            return jsonify(error="Invalid ingest token"), 401
+
+    payload = request.get_json(silent=True) or {}
+    items = payload.get("quotes") or payload.get("items") or ([payload] if payload.get("symbol") else [])
+    if not items:
+        return jsonify(error="No quotes provided"), 400
+    result = ingest_quotes_from_phone(items)
+    return jsonify(status="ok", **result)
+
+
+@app.route("/api/overview")
+def api_overview():
+    mode = request.args.get("mode", "session").lower()
+    if mode not in ("session", "rolling"):
+        mode = "session"
+    window_size = min(max(request.args.get("window", WINDOW_SIZE, type=int), 5), 240)
+    db = SessionLocal()
+    try:
+        instruments = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name.asc()).all()
+        rows = []
+        for inst in instruments:
+            candles_by_tf = _load_candles_by_tf(db, inst.id, max_rows=1000)
+            rows.append(build_instrument_summary(inst, candles_by_tf, window_size=window_size, mode=mode))
+
+        # Shared benchmark strip (1 cached request per index!)
+        benchmarks = {
+            "^IXIC": fetch_benchmark_index("^IXIC", "NASDAQ"),
+            "^GSPC": fetch_benchmark_index("^GSPC", "S&P 500"),
+            "^GDAXI": fetch_benchmark_index("^GDAXI", "DAX"),
+        }
+        return jsonify({
+            "collector": get_collector_status(),
+            "mode": mode,
+            "window_size": window_size,
+            "benchmarks": benchmarks,
+            "items": rows,
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/compare")
+def api_compare():
+    db = SessionLocal()
+    try:
+        instruments = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name.asc()).all()
+        groups = defaultdict(list)
+        for inst in instruments:
+            latest = (
+                db.query(Candle)
+                .filter(Candle.instrument_id == inst.id, Candle.timeframe == "1m", Candle.status == "ok")
+                .order_by(Candle.bucket_start.desc())
+                .first()
+            )
+            groups[inst.canonical_group_key()].append({
+                "instrument": inst.to_dict(),
+                "last_price": latest.close if latest else None,
+                "prev_close": latest.prev_close if latest else None,
+                "currency": (latest.currency if latest else None) or inst.currency,
+                "volume": latest.volume if latest else None,
+                "cum_volume": latest.cum_volume if latest else None,
+                "session_tag": latest.session_tag if latest else None,
+                "candle_uid": latest.candle_uid if latest else None,
+                "ingest_origin": latest.ingest_origin if latest else None,
+                "bucket_start": to_iso_utc(latest.bucket_start) if latest else None,
+                "updated_at": to_iso_utc(latest.updated_at) if latest else None,
+            })
+
+        result = []
+        for gkey, members in sorted(groups.items()):
+            # Compute spread per currency (only compare prices in the same currency!)
+            by_cur = defaultdict(list)
+            for m in members:
+                if m["last_price"] is not None and m["currency"]:
+                    by_cur[m["currency"]].append(m["last_price"])
+            spreads = {}
+            for cur, prices in by_cur.items():
+                if len(prices) >= 2:
+                    lo, hi = min(prices), max(prices)
+                    spreads[cur] = {
+                        "min": lo,
+                        "max": hi,
+                        "diff": round(hi - lo, 4),
+                        "diff_pct": round(((hi - lo) / lo) * 100.0, 3) if lo > 0 else None,
+                    }
+            result.append({
+                "group_key": gkey,
+                "title": members[0]["instrument"]["name"].split(" (", 1)[0],
+                "spreads": spreads,
+                "sources": members,
+            })
+        return jsonify({"groups": result, "collector": get_collector_status()})
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments")
+def api_list_instruments():
+    db = SessionLocal()
+    try:
+        rows = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name.asc()).all()
+        return jsonify([r.to_dict() for r in rows])
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/report")
+def api_instrument_report(instrument_id):
+    tf = request.args.get("tf", "1m").lower()
+    if tf not in TIMEFRAMES:
+        return jsonify(error="Nieprawidłowy interwał. Użyj: 1m, 5m, 15m, 1h."), 400
+    mode = request.args.get("mode", "session").lower()
+    if mode not in ("session", "rolling"):
+        mode = "session"
+    default_win = DEFAULT_ROLLING_WINDOWS.get(tf, WINDOW_SIZE)
+    window_size = min(max(request.args.get("window", default_win, type=int), 5), 240)
+    date_filter = request.args.get("date", "").strip() or None
+
+    db = SessionLocal()
+    try:
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
+        if not inst:
+            return jsonify(error="Instrument nie istnieje."), 404
+
+        profile = resolve_market_profile(inst.symbol, inst.mic, inst.exchange, inst.currency)
+        candles_by_tf = _load_candles_by_tf(db, inst.id, date_filter=None, max_rows=1500)
+
+        stats_by_tf = {
+            t: compute_window_stats(
+                candles_by_tf[t],
+                window_size=(window_size if t == tf else DEFAULT_ROLLING_WINDOWS.get(t, WINDOW_SIZE)),
+                mode=mode,
+                market_tz=profile["tz"],
+                session_date_str=date_filter if mode == "session" else None,
+            )
+            for t in TIMEFRAMES
+        }
+
+        active_rep = stats_by_tf[tf]
+        latest = active_rep["window_candles"][-1] if active_rep["window_candles"] else None
+        stock_change_pct = None
+        if latest and latest.get("prev_close") and latest["prev_close"] > 0:
+            stock_change_pct = round(((latest["close"] - latest["prev_close"]) / latest["prev_close"]) * 100.0, 2)
+        elif active_rep.get("window_change_pct") is not None:
+            stock_change_pct = round(active_rep["window_change_pct"], 2)
+
+        tf_overview = {
+            t: {
+                "total_count": s["total_count"],
+                "window_count": s["window_count"],
+                "archived_count": s["archived_count"],
+                "up_count": s["up_count"],
+                "down_count": s["down_count"],
+                "flat_count": s["flat_count"],
+                "up_pct": s["up_pct"],
+                "down_pct": s["down_pct"],
+                "flat_pct": s["flat_pct"],
+                "avg_up_pct": s["avg_up_pct"],
+                "avg_down_pct": s["avg_down_pct"],
+                "window_change_pct": s["window_change_pct"],
+                "total_volume": s["total_volume"],
+                "window_full": s["window_full"],
+            }
+            for t, s in stats_by_tf.items()
+        }
+
+        return jsonify({
+            "instrument": inst.to_dict(),
+            "market": {
+                "code": profile["market"],
+                "label": profile["label"],
+                "tz_name": profile["tz_name"],
+                "pre_range": profile["pre_range"],
+                "reg_range": profile["reg_range"],
+                "post_range": profile["post_range"],
+                "expected_hours": profile["expected_hours"],
+                "index_symbol": profile["index_symbol"],
+                "index_name": profile["index_name"],
+            },
+            "benchmark": _build_benchmark_payload(profile, stock_change_pct),
+            "timeframe": tf,
+            "mode": mode,
+            "date": date_filter,
+            "collector": get_collector_status(),
+            "overview": tf_overview,
+            "report": active_rep,
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/hourly-pattern")
+def api_hourly_pattern(instrument_id):
+    tf = request.args.get("tf", "1m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "1m"
+    days = request.args.get("days", 7, type=int)
+    if days < 0:
+        days = 0
+    db = SessionLocal()
+    try:
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
+        if not inst:
+            return jsonify(error="Instrument nie istnieje."), 404
+        rows = (
+            db.query(Candle)
+            .filter(Candle.instrument_id == inst.id, Candle.timeframe == tf, Candle.status == "ok")
+            .order_by(Candle.bucket_start.asc())
+            .all()
+        )
+        return jsonify({
+            "instrument_id": inst.id,
+            "symbol": inst.symbol,
+            "timeframe": tf,
+            **compute_hourly_pattern(rows, days=days),
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/export.csv")
+def api_export_csv(instrument_id):
+    tf = request.args.get("tf", "1m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "1m"
+    db = SessionLocal()
+    try:
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id).first()
+        if not inst:
+            return jsonify(error="Instrument nie istnieje."), 404
+        rows = (
+            db.query(Candle)
+            .filter(Candle.instrument_id == inst.id, Candle.timeframe == tf)
+            .order_by(Candle.bucket_start.desc())
+            .all()
+        )
+        buf = io.StringIO()
+        writer = csv.writer(buf, delimiter=";")
+        writer.writerow([
+            "candle_uid", "symbol", "source", "timeframe",
+            "time_utc", "time_warsaw", "open", "high", "low", "close",
+            "volume", "change_pct", "direction", "session_tag", "currency", "origin",
+        ])
+        for r in rows:
+            w = to_warsaw(r.bucket_start)
+            dir_lbl = "UP" if r.direction == 2 else ("DOWN" if r.direction == 1 else "FLAT")
+            writer.writerow([
+                r.candle_uid or "",
+                r.symbol,
+                r.source,
+                r.timeframe,
+                to_iso_utc(r.bucket_start),
+                w.strftime("%Y-%m-%d %H:%M:%S") if w else "",
+                r.open, r.high, r.low, r.close,
+                r.volume if r.volume is not None else "",
+                r.change_pct if r.change_pct is not None else "",
+                dir_lbl,
+                r.session_tag or "",
+                r.currency or "",
+                r.ingest_origin or "pull",
+            ])
+        filename = f"{inst.symbol.replace(':', '-')}_{tf}.csv"
+        return Response(
+            buf.getvalue(),
+            mimetype="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/search")
+def api_search_yahoo():
+    q = request.args.get("q", "").strip()
+    if len(q) < 1:
+        return jsonify([])
+    try:
+        return jsonify(search_yahoo(q, limit=10))
+    except Exception as exc:
+        return jsonify(error=str(exc)), 502
+
+
 @app.route("/api/instruments/preview", methods=["POST"])
-def preview_instrument():
+def api_preview_instrument():
     payload = request.get_json(silent=True) or {}
     url = (payload.get("url") or "").strip()
     if not url:
         return jsonify(error="Wklej link źródła."), 400
     try:
-        return jsonify(metadata_preview(url))
+        return jsonify(preview_instrument(url))
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     except Exception as exc:
         return jsonify(error=str(exc)), 502
 
 
-@app.route("/api/logs")
-def logs_api():
-    date = request.args.get("date", "").strip()
-    limit = request.args.get("limit", 100, type=int)
-    limit = min(max(limit, 1), 500)
-    db = TrackerSession()
+@app.route("/api/instruments", methods=["POST"])
+def api_add_instrument():
+    payload = request.get_json(silent=True) or {}
+    url = (payload.get("url") or "").strip()
+    custom_name = (payload.get("name") or "").strip()
+    if not url:
+        return jsonify(error="Wklej link źródła."), 400
     try:
-        query = db.query(Log)
+        parsed = preview_instrument(url)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception:
+        try:
+            parsed = parse_instrument_url(url, custom_name or None)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+
+    db = SessionLocal()
+    try:
+        dup = db.query(Instrument).filter(
+            Instrument.source == parsed["source"],
+            Instrument.symbol == parsed["symbol"],
+            Instrument.mic == parsed.get("mic"),
+            Instrument.active == 1,
+        ).first()
+        if dup:
+            return jsonify(error="Ten instrument z tego źródła jest już na liście."), 409
+
+        now = utc_now_naive()
+        inst = Instrument(
+            name=custom_name or parsed["name"],
+            symbol=parsed["symbol"],
+            isin=parsed.get("isin"),
+            url=parsed.get("url") or url,
+            mic=parsed.get("mic"),
+            exchange=parsed.get("exchange"),
+            source=parsed["source"],
+            currency=parsed.get("currency"),
+            active=1,
+            main_view=1,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(inst)
+        db.commit()
+        add_log("Sources", f"Dodano {inst.name} ({inst.symbol})", "OK")
+        invalidate_backfill(inst.id)
+        trigger_immediate_refresh()
+        return jsonify(status="added", instrument=inst.to_dict()), 201
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>", methods=["PUT"])
+def api_update_instrument(instrument_id):
+    payload = request.get_json(silent=True) or {}
+    url = (payload.get("url") or "").strip()
+    name = (payload.get("name") or "").strip()
+    if not url:
+        return jsonify(error="Link jest wymagany."), 400
+    try:
+        parsed = parse_instrument_url(url, name or None)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+    db = SessionLocal()
+    try:
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
+        if not inst:
+            return jsonify(error="Instrument nie istnieje."), 404
+        inst.name = name or parsed["name"]
+        inst.url = url
+        inst.symbol = parsed["symbol"]
+        inst.isin = parsed.get("isin") or inst.isin
+        inst.mic = parsed.get("mic")
+        inst.exchange = parsed.get("exchange") or inst.exchange
+        inst.source = parsed["source"]
+        if parsed.get("currency"):
+            inst.currency = parsed["currency"]
+        inst.updated_at = utc_now_naive()
+        db.commit()
+        invalidate_backfill(inst.id)
+        trigger_immediate_refresh()
+        add_log("Sources", f"Zaktualizowano {inst.name} ({inst.symbol})", "OK")
+        return jsonify(status="updated", instrument=inst.to_dict())
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>", methods=["DELETE"])
+def api_delete_instrument(instrument_id):
+    purge = request.args.get("purge", "").lower() in ("1", "true", "yes")
+    db = SessionLocal()
+    try:
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id).first()
+        if not inst:
+            return jsonify(error="Instrument nie istnieje."), 404
+        inst.active = 0
+        inst.deleted_at = utc_now_naive()
+        inst.updated_at = utc_now_naive()
+        purged = 0
+        if purge:
+            purged = db.query(Candle).filter(Candle.instrument_id == instrument_id).delete(synchronize_session=False)
+        db.commit()
+        add_log("Sources", f"Usunięto {inst.name} (usunięte świece: {purged})", "OK")
+        return jsonify(status="deleted", candles_purged=purged)
+    finally:
+        db.close()
+
+
+@app.route("/api/logs")
+def api_logs():
+    date = request.args.get("date", "").strip()
+    limit = min(max(request.args.get("limit", 120, type=int), 1), 500)
+    db = SessionLocal()
+    try:
+        q = db.query(Log)
         if date:
-            query = query.filter(func.date(Log.occurred_at) == date)
-        rows = query.order_by(Log.occurred_at.desc()).limit(limit).all()
+            q = q.filter(func.date(Log.occurred_at) == date)
+        rows = q.order_by(Log.id.desc()).limit(limit).all()
         return jsonify([
             {
-                "id": row.id,
-                "log_no": row.log_no_day,
-                "occurred_at": row.occurred_at.isoformat(),
-                "session_id": row.session_id,
-                "source": row.source,
-                "description": row.description,
-                "info": row.info,
-                "status": row.status,
-                "tone": row.tone,
+                "id": r.id,
+                "log_no": r.log_no_day,
+                "occurred_at": to_iso_utc(r.occurred_at),
+                "session_id": r.session_id,
+                "source": r.source,
+                "info": r.info,
+                "description": r.description,
+                "status": r.status,
+                "tone": r.tone,
             }
-            for row in rows
+            for r in rows
         ])
     finally:
         db.close()
 
 
 @app.route("/api/log-dates")
-def log_dates():
-    db = TrackerSession()
+def api_log_dates():
+    db = SessionLocal()
     try:
-        rows = db.query(func.date(Log.occurred_at).label("day"), func.count(Log.id)).group_by(
-            func.date(Log.occurred_at)
-        ).order_by(func.date(Log.occurred_at).desc()).all()
-        return jsonify([{"date": row[0], "count": row[1]} for row in rows])
+        rows = (
+            db.query(func.date(Log.occurred_at), func.count(Log.id))
+            .group_by(func.date(Log.occurred_at))
+            .order_by(func.date(Log.occurred_at).desc())
+            .all()
+        )
+        return jsonify([{"date": str(r[0]), "count": r[1]} for r in rows])
     finally:
         db.close()
 
 
 @app.route("/api/time/google")
-def time_google():
+def api_google_time():
+    force = request.args.get("force", "").lower() in ("1", "true")
+    snap = get_google_reference(force=force, log_fn=add_log)
+    if not snap or not snap.get("google_utc"):
+        return jsonify(error="Brak referencyjnego czasu Google."), 502
+    g_aware = snap["google_utc"].replace(tzinfo=timezone.utc)
+    fetched = snap.get("fetched_at_utc")
+    now = datetime.now(timezone.utc)
+    return jsonify({
+        "google": g_aware.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "local": now.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "offset_seconds": snap.get("offset_seconds"),
+        "fetched_at": fetched.isoformat(timespec="seconds").replace("+00:00", "Z") if fetched else None,
+        "cached_age_seconds": max(0, int((now - fetched).total_seconds())) if fetched else 0,
+    })
+
+
+@app.route("/api/stats")
+def api_stats():
+    selected_id = request.args.get("instrument_id", type=int)
+    tf = request.args.get("tf", "1m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "1m"
+    db = SessionLocal()
     try:
-        refresh_google_reference(force=True)
-        add_log("Google", "Ręcznie pobrano referencyjny czas HTTP.", "OK")
-        reference = google_reference_cache["value"]
-        local = datetime.now(timezone.utc).replace(tzinfo=None)
-        reference_aware = reference.replace(tzinfo=timezone.utc)
-        local_aware = datetime.now(timezone.utc)
+        instruments = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name.asc()).all()
+        if not instruments:
+            return jsonify({"instruments": [], "selected": None, "summary": []})
+
+        summary_rows = []
+        selected_inst = None
+        selected_kb = None
+
+        for inst in instruments:
+            if selected_id and inst.id == selected_id:
+                selected_inst = inst
+            profile = resolve_market_profile(inst.symbol, inst.mic, inst.exchange, inst.currency)
+            rows = (
+                db.query(Candle)
+                .filter(Candle.instrument_id == inst.id, Candle.timeframe == tf)
+                .order_by(Candle.bucket_start.desc())
+                .limit(3000)
+                .all()
+            )
+            if not rows and tf != "1h":
+                rows = (
+                    db.query(Candle)
+                    .filter(Candle.instrument_id == inst.id, Candle.timeframe == "1h")
+                    .order_by(Candle.bucket_start.desc())
+                    .limit(1000)
+                    .all()
+                )
+            rows.reverse()
+            kb = compute_knowledge_base_stats(rows, market_tz=profile["tz"])
+            summary_rows.append({
+                "instrument": inst.to_dict(),
+                "market": profile["market"],
+                "prev_day": kb["prev_day"],
+                "week": kb["week"],
+                "month": kb["month"],
+                "total_candles": len(rows),
+            })
+            if (selected_id and inst.id == selected_id) or (selected_inst is None and selected_id is None):
+                selected_inst = inst
+                selected_kb = kb
+
         return jsonify({
-            "google": reference_aware.astimezone().isoformat(),
-            "local": local_aware.astimezone().isoformat(),
-            "offset_seconds": round((local_aware - reference_aware).total_seconds(), 3),
+            "timeframe": tf,
+            "instruments": [i.to_dict() for i in instruments],
+            "selected": {
+                "instrument": selected_inst.to_dict() if selected_inst else None,
+                "stats": selected_kb,
+            } if selected_inst else None,
+            "summary": summary_rows,
         })
-    except Exception as exc:
-        add_log("Google", str(exc), "ERROR")
-        return jsonify(error=str(exc)), 502
-
-
-@app.route("/api/instruments", methods=["POST"])
-def add_instrument():
-    payload = request.get_json(silent=True) or {}
-    url = (payload.get("url") or "").strip()
-    name = (payload.get("name") or "").strip()
-    if not url:
-        return jsonify(error="Wklej link źródła."), 400
-    try:
-        data = instrument_from_url(url, name or None)
-        if not name:
-            data["name"] = resolved_source_name(url, data["source"], data["symbol"], data["name"])
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    db = TrackerSession()
-    try:
-        duplicate = db.query(Instrument).filter(
-            Instrument.source == data["source"],
-            Instrument.symbol == data["symbol"],
-            Instrument.active == 1,
-        ).first()
-        if duplicate:
-            return jsonify(error="Ten instrument jest już na liście."), 409
-        instrument = Instrument(**data, url=url, main_view=1)
-        instrument.created_at = datetime.utcnow()
-        instrument.updated_at = datetime.utcnow()
-        db.add(instrument)
-        db.commit()
-        open_source_tab(url)
-        return jsonify(status="added", id=instrument.id), 201
     finally:
         db.close()
 
 
-@app.route("/api/instruments/<int:instrument_id>/main-view", methods=["POST"])
-def set_main_view(instrument_id):
-    payload = request.get_json(silent=True) or {}
-    enabled = payload.get("enabled")
-    if not isinstance(enabled, bool):
-        return jsonify(error="enabled musi być true lub false."), 400
-    db = TrackerSession()
-    try:
-        instrument = db.query(Instrument).filter(Instrument.id == instrument_id).first()
-        if not instrument:
-            return jsonify(error="Instrument nie istnieje."), 404
-        instrument.main_view = 1 if enabled else 0
-        db.commit()
-        return jsonify(status="updated", main_view=instrument.main_view)
-    finally:
-        db.close()
+def _ensure_safe_stdio():
+    """When launched silently via pythonw.exe, stdout/stderr are None; redirect to logs/server.log."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    log_dir = BASE_DIR / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = open(log_dir / "server.log", "a", encoding="utf-8", buffering=1)
+    if sys.stdout is None:
+        sys.stdout = log_file
+    if sys.stderr is None:
+        sys.stderr = log_file
 
 
-@app.route("/api/instruments/<int:instrument_id>", methods=["DELETE"])
-def delete_instrument(instrument_id):
-    purge = request.args.get("purge", "").lower() in ("1", "true", "yes")
-    db = TrackerSession()
-    try:
-        instrument = db.query(Instrument).filter(Instrument.id == instrument_id).first()
-        if not instrument:
-            return jsonify(error="Instrument nie istnieje."), 404
-        instrument.active = 0
-        instrument.deleted_at = datetime.utcnow()
-        instrument.updated_at = datetime.utcnow()
-        db.commit()
-        data = {
-            "source": instrument.source,
-            "symbol": instrument.symbol,
-            "mic": instrument.mic,
-        }
-    finally:
-        db.close()
-
-    if purge:
-        key = {"yahoo": "YAHOO", "tradingview": "TRADINGVIEW"}.get(data["source"], data["mic"])
-        source_db = source_sessions[key]()
-        try:
-            source_db.query(Quote).filter(Quote.instrument_id == instrument_id).delete(synchronize_session=False)
-            source_db.commit()
-        finally:
-            source_db.close()
-    return jsonify(status="deleted", history_purged=purge)
-
-
-@app.route("/api/instruments/<int:instrument_id>", methods=["PUT"])
-def update_instrument(instrument_id):
-    payload = request.get_json(silent=True) or {}
-    url = (payload.get("url") or "").strip()
-    name = (payload.get("name") or "").strip()
-    fields = payload.get("fields") or []
-    allowed_fields = {"name", "url", "symbol", "source", "mic", "currency"}
-    fields = [field for field in fields if field in allowed_fields]
-    if not url:
-        return jsonify(error="Link jest wymagany."), 400
-    try:
-        parsed = instrument_from_url(url)
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    db = TrackerSession()
-    try:
-        instrument = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
-        if not instrument:
-            return jsonify(error="Instrument nie istnieje."), 404
-        duplicate = db.query(Instrument).filter(
-            Instrument.id != instrument_id,
-            Instrument.source == parsed["source"],
-            Instrument.symbol == parsed["symbol"],
-            Instrument.active == 1,
-        ).first()
-        if duplicate and ({"symbol", "source"} & set(fields)):
-            return jsonify(error="Ten symbol/źródło już istnieje pod innym instrumentem."), 409
-        if "url" in fields:
-            instrument.url = url
-        if "source" in fields:
-            instrument.source = parsed["source"]
-        if "symbol" in fields:
-            instrument.symbol = parsed["symbol"]
-        if "mic" in fields:
-            instrument.mic = parsed["mic"]
-        if "currency" in fields:
-            instrument.currency = parsed["currency"]
-        if "name" in fields and name:
-            instrument.name = name
-        if fields:
-            instrument.updated_at = datetime.utcnow()
-        db.commit()
-        open_source_tab(url)
-        return jsonify(status="updated")
-    finally:
-        db.close()
+def start_background_collector():
+    t = threading.Thread(target=collector_loop, name="stock-collector", daemon=True)
+    t.start()
+    return t
 
 
 if __name__ == "__main__":
-    init_database()
-    threading.Thread(target=collector_thread, daemon=True).start()
-    app.run(host="127.0.0.1", port=int(os.getenv("FLASK_PORT", "5050")), debug=False)
+    _ensure_safe_stdio()
+    init_database(seed_defaults=True)
+    start_background_collector()
+    try:
+        from waitress import serve
+        print(f"Stock Market Tracker listening on http://{FLASK_HOST}:{FLASK_PORT} (waitress WSGI)")
+        serve(app, host=FLASK_HOST, port=FLASK_PORT, threads=8)
+    except ImportError:
+        app.run(host=FLASK_HOST, port=FLASK_PORT, debug=False, use_reloader=False)

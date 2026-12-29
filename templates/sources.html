@@ -1,131 +1,131 @@
 <!doctype html>
 <html lang="pl">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Źródła — Stock Market Tracker</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Sources — Stock Market Tracker</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
   <style>
-    body{margin:0;background:#f3ead7;color:#3f3528;font-family:"Segoe UI",Arial,sans-serif}
-    main{max-width:1100px;margin:auto;padding:24px}.top{display:flex;justify-content:space-between;align-items:center}
-    a{color:#70472f}.panel{background:#fbf6ea;border:1px solid #d5c7aa;border-radius:14px;padding:16px;margin-top:16px}
-    table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px;border-bottom:1px solid #d5c7aa;vertical-align:top}
-    input{width:100%;box-sizing:border-box;border:1px solid #bba987;border-radius:8px;padding:8px}
-    button{border:0;border-radius:8px;padding:8px 10px;cursor:pointer;background:#9b6b43;color:white} .danger{background:#8a493e} .secondary{background:#ded2b8;color:#3f3528}
-    .wrap{overflow-x:auto}.url{max-width:420px;overflow-wrap:anywhere}
-      .add-panel{background:#fbf6ea;border:1px solid #d5c7aa;border-radius:14px;padding:16px;margin-top:16px}
-      .add-form{display:grid;grid-template-columns:minmax(220px,1fr) minmax(180px,.5fr) auto;gap:8px}
-      .add-form input{width:100%}
-      @media(max-width:760px){.add-form{grid-template-columns:1fr}}
+    h1 { margin:0 0 12px; font-size:clamp(1.4rem,3vw,1.95rem); }
+    h2 { margin:0 0 10px; font-size:1.05rem; }
+    .row-form { display:grid; grid-template-columns:1fr 240px auto; gap:8px; }
+    input { width:100%; border:1px solid var(--line); border-radius:9px; background:var(--card); padding:8px 11px; font-size:.88rem; color:var(--ink); }
+    .search-results { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+    .search-chip { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:6px 11px; font-size:.82rem; cursor:pointer; }
+    .search-chip:hover { border-color:var(--accent); }
+    .wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:.84rem; }
+    th, td { text-align:left; padding:8px 7px; border-bottom:1px solid var(--line); vertical-align:middle; }
+    th { background:#eadcc1; white-space:nowrap; }
+    .actions { display:flex; gap:5px; flex-wrap:wrap; }
+    .badge { font-size:.7rem; font-weight:700; padding:2px 7px; border-radius:999px; background:#e7dac0; text-transform:uppercase; }
+    @media(max-width:760px) { .row-form { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
-<main>
-  <div class="top"><h1>Źródła</h1><div><button type="button" onclick="updateAll()">Aktualizuj wszystkie</button> <a href="/">← Powrót do aplikacji</a></div></div>
-  <section class="add-panel">
-    <h2>Dodaj źródło</h2>
-    <form class="add-form" id="add-source">
-      <input id="source-url" type="url" required placeholder="Wklej link Xetra, Frankfurt, Yahoo lub TradingView">
-      <input id="source-name" placeholder="Nazwa (opcjonalnie)">
-      <button type="submit">Dodaj na stałe</button>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <h1 data-i18n="src_title">Manage Data Sources</h1>
+
+  <section class="panel">
+    <h2 data-i18n="src_search_title">Quick Search (Yahoo Finance)</h2>
+    <div style="display:flex;gap:8px">
+      <input id="yahoo-q" data-i18n-ph="src_search_ph" placeholder="Enter name or ticker, e.g. AAPL, NVDA, PKO.WA…">
+      <button class="btn primary" type="button" onclick="searchYahoo()" data-i18n="src_search_btn">Search</button>
+    </div>
+    <div class="search-results" id="yahoo-results"></div>
+  </section>
+
+  <section class="panel">
+    <h2 data-i18n="src_add_title">Add Source via URL</h2>
+    <form class="row-form" id="add-form">
+      <input id="src-url" type="url" required placeholder="https://finance.yahoo.com/quote/AAPL/">
+      <input id="src-name" placeholder="Optional display name">
+      <button class="btn primary" type="submit">+</button>
     </form>
   </section>
-  <div class="panel">
+
+  <section class="panel">
+    <h2><span data-i18n="src_list_title">Active Sources</span> ({{ instruments|length }})</h2>
     <div class="wrap">
       <table>
-        <thead><tr><th>Pozycja</th><th>Ticker</th><th>Nazwa</th><th>Link</th><th>Dodano</th><th>Modyfikacja</th><th>Usunięto</th><th>Działania</th></tr></thead>
+        <thead>
+          <tr><th>Ticker</th><th data-i18n="nav_sources">Source</th><th>ISIN</th><th>FX</th><th>Candles</th><th>Name</th><th>URL</th><th>Actions</th></tr>
+        </thead>
         <tbody>
-        {% for instrument in instruments %}
-          <tr data-id="{{ instrument.id }}" data-source="{{ instrument.source }}" data-mic="{{ instrument.mic or '' }}" data-currency="{{ instrument.currency or '' }}">
-            <td>{{ loop.index }}</td>
-            <td>{{ instrument.symbol }}</td>
-            <td><input name="name" value="{{ instrument.name }}"></td>
-            <td><input name="url" value="{{ instrument.url or '' }}"></td>
-            <td>{{ instrument.created_at or '-' }}</td>
-            <td>{{ instrument.updated_at or '-' }}</td>
-            <td>{{ instrument.deleted_at or '-' }}</td>
-            <td><button type="button" onclick="updateRow(this.closest('tr'))">Aktualizuj</button> <button type="button" class="secondary" onclick="saveRow(this)">Zapisz</button> <button class="danger" type="button" onclick="deleteRow(this)">Usuń</button></td>
+        {% for inst in instruments %}
+          <tr data-id="{{ inst.id }}">
+            <td><strong><a href="/instrument/{{ inst.id }}?tf=1m&mode=session" style="color:var(--accent)">{{ inst.symbol }}</a></strong></td>
+            <td><span class="badge">{{ inst.mic or inst.source }}</span></td>
+            <td>{{ inst.isin or '—' }}</td>
+            <td>{{ inst.currency or '—' }}</td>
+            <td><strong>{{ inst.candle_count }}</strong></td>
+            <td><input name="name" value="{{ inst.name }}"></td>
+            <td><input name="url" value="{{ inst.url or '' }}"></td>
+            <td class="actions">
+              <button class="btn" type="button" onclick="saveRow(this)">Save</button>
+              <button class="btn" type="button" onclick="deleteRow(this, false)">Hide</button>
+              <button class="btn danger" type="button" onclick="deleteRow(this, true)">Purge</button>
+            </td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
-  </div>
+  </section>
 </main>
 <script>
-document.getElementById('add-source').addEventListener('submit',async event=>{
-  event.preventDefault();
-  const url=document.getElementById('source-url').value;
-  const previewResponse=await fetch('/api/instruments/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
-  const preview=await previewResponse.json();
-  if(!previewResponse.ok){alert(preview.error||'Nie udało się rozpoznać źródła.');return;}
-  if(!confirm(`Nazwa: ${preview.name}\nTicker: ${preview.symbol}\nŹródło: ${preview.source}\n\nDodać?`)){
-    return;
-  }
-  const response=await fetch('/api/instruments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,name:document.getElementById('source-name').value})});
-  const result=await response.json();
-  if(response.ok) location.reload(); else alert(result.error||'Nie udało się dodać.');
+async function searchYahoo() {
+  const q = document.getElementById('yahoo-q').value.trim();
+  if (!q) return;
+  const box = document.getElementById('yahoo-results');
+  box.textContent = '…';
+  const rows = await (await fetch('/api/instruments/search?q=' + encodeURIComponent(q))).json();
+  if (!Array.isArray(rows) || !rows.length) { box.textContent = '—'; return; }
+  box.innerHTML = '';
+  rows.forEach(r => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'search-chip';
+    b.textContent = `${r.symbol} · ${r.name} (${r.exchange || ''})`;
+    b.onclick = () => {
+      document.getElementById('src-url').value = r.url;
+      document.getElementById('src-name').value = `${r.name} (Yahoo)`;
+    };
+    box.appendChild(b);
+  });
+}
+
+document.getElementById('add-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const url = document.getElementById('src-url').value.trim();
+  const customName = document.getElementById('src-name').value.trim();
+  const pr = await fetch('/api/instruments/preview', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ url }) });
+  const p = await pr.json();
+  if (!pr.ok) { alert(p.error || 'Error.'); return; }
+  if (!confirm(`${customName || p.name}\n${p.symbol} · ${p.source}\nLive: ${p.last_price ?? '—'}\n\nAdd?`)) return;
+  const ar = await fetch('/api/instruments', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ url, name: customName }) });
+  const a = await ar.json();
+  if (ar.ok) location.reload(); else alert(a.error || 'Error.');
 });
-async function previewRow(row){
-  const url=row.querySelector('[name=url]').value;
-  const response=await fetch('/api/instruments/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
-  const preview=await response.json();
-  if(!response.ok){ alert(preview.error||'Nie udało się rozpoznać źródła.'); return null; }
-  return preview;
+
+async function saveRow(btn) {
+  const tr = btn.closest('tr');
+  const r = await fetch(`/api/instruments/${tr.dataset.id}`, {
+    method:'PUT', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ name: tr.querySelector('[name=name]').value.trim(), url: tr.querySelector('[name=url]').value.trim() })
+  });
+  if (r.ok) location.reload(); else alert('Error');
 }
-async function updateRow(row, quiet=false){
-  const preview=await previewRow(row);
-  if(!preview) return false;
-  const old={
-    name:row.querySelector('[name=name]').value,
-    url:row.querySelector('[name=url]').value,
-    symbol:row.querySelector('td:nth-child(2)').textContent.trim(),
-    source:row.dataset.source||'',
-    mic:row.dataset.mic||'',
-    currency:row.dataset.currency||''
-  };
-  const newer={
-    name:preview.name||old.name,
-    url:row.querySelector('[name=url]').value,
-    symbol:preview.symbol||old.symbol,
-    source:preview.source||old.source,
-    mic:preview.mic||old.mic,
-    currency:preview.currency||old.currency
-  };
-  const labels={name:'Nazwa',url:'Link',symbol:'Ticker',source:'Źródło',mic:'MIC',currency:'Waluta'};
-  const fields=[];
-  for(const key of Object.keys(newer)){
-    if(String(old[key]||'')!==String(newer[key]||'')){
-      if(confirm(`${labels[key]}:\nStare: ${old[key]||'-'}\nNowe: ${newer[key]||'-'}\n\nZastąpić?`)) fields.push(key);
-    }
-  }
-  if(!fields.length){ if(!quiet) alert('Brak zmian do zatwierdzenia.'); return false; }
-  const response=await fetch(`/api/instruments/${row.dataset.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:newer.url,name:newer.name,fields})});
-  const result=await response.json();
-  if(!response.ok){ alert(result.error||'Błąd aktualizacji.'); return false; }
-  if(!quiet) alert('Zatwierdzony zakres został zapisany.');
-  if(!quiet) location.reload();
-  return true;
-}
-async function updateAll(){
-  const rows=[...document.querySelectorAll('tbody tr')];
-  for(const row of rows) await updateRow(row,true);
-  location.reload();
-}
-async function saveRow(button){
-  const row=button.closest('tr'), id=row.dataset.id;
-  const url=row.querySelector('[name=url]').value;
-  const previewResponse=await fetch('/api/instruments/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
-  const preview=await previewResponse.json();
-  if(!previewResponse.ok){ alert(preview.error||'Nie udało się rozpoznać nowego linku.'); return; }
-  if(!confirm(`Rozpoznano nowy link:\nNazwa: ${preview.name}\nTicker: ${preview.symbol}\nŹródło: ${preview.source}\n\nCzy na pewno zastąpić dotychczasowy wpis?`)) return;
-  const response=await fetch(`/api/instruments/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,name:row.querySelector('[name=name]').value,fields:['name','url','symbol','source','mic','currency']})});
-  const result=await response.json(); alert(response.ok?'Zapisano link i dane instrumentu.':(result.error||'Błąd zapisu'));
-  if(response.ok) location.reload();
-}
-async function deleteRow(button){
-  if(!confirm('Usunąć instrument?')) return;
-  const row=button.closest('tr');
-  const response=await fetch(`/api/instruments/${row.dataset.id}?purge=1`,{method:'DELETE'});
-  if(response.ok) location.reload(); else alert('Nie udało się usunąć.');
+
+async function deleteRow(btn, purge) {
+  const tr = btn.closest('tr');
+  if (!confirm(purge ? 'Delete instrument AND all candles?' : 'Hide instrument (keep candles)?')) return;
+  const r = await fetch(`/api/instruments/${tr.dataset.id}?purge=${purge ? '1' : '0'}`, { method:'DELETE' });
+  if (r.ok) location.reload(); else alert('Error');
 }
 </script>
 </body>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Compare — Stock Market Tracker</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    h1 { margin:0 0 3px; font-size:clamp(1.4rem,3vw,1.95rem); }
+    .sub { color:var(--muted); font-size:.86rem; margin-bottom:14px; }
+    .top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
+    .spread-badge { background:#efe5cf; border:1px solid var(--line); border-radius:999px; padding:4px 11px; font-size:.82rem; font-weight:700; }
+    .wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:.85rem; }
+    th, td { text-align:left; padding:8px 9px; border-bottom:1px solid var(--line); white-space:nowrap; }
+    th { background:#eadcc1; }
+    .uid { font:11px "Cascadia Mono",Consolas,monospace; color:var(--muted); }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <h1 data-i18n="cmp_title">Multi-Source Price Comparison</h1>
+  <div class="sub" data-i18n="cmp_sub">Price spreads across Xetra, Frankfurt, Yahoo, and TradingView (same currency only)</div>
+  <div id="groups"></div>
+</main>
+<script>
+let lastCmp = null;
+function t(k) { return window.SMT_I18N.t(k); }
+function fmtP(v, c) {
+  if (v === null || v === undefined) return '—';
+  const d = Math.abs(v) < 20 ? 3 : 2;
+  return `${Number(v).toLocaleString(window.SMT_I18N.getLocale(), { minimumFractionDigits: d, maximumFractionDigits: d })} ${c || ''}`;
+}
+function fmtT(iso) { return iso ? new Date(iso).toLocaleString(window.SMT_I18N.getLocale()) : '—'; }
+function render() {
+  if (!lastCmp) return;
+  document.getElementById('groups').innerHTML = (lastCmp.groups || []).map(g => {
+    const sp = Object.entries(g.spreads || {}).map(([cur, s]) =>
+      `<span class="spread-badge">${t('cmp_spread')} (${cur}): ${s.diff.toFixed(3)} ${cur} (${s.diff_pct}%) · min ${s.min} / max ${s.max}</span>`
+    ).join(' ');
+    const rows = g.sources.map(s => `
+      <tr>
+        <td><a href="/instrument/${s.instrument.id}?tf=1m&mode=session" style="color:var(--accent);font-weight:700">${s.instrument.symbol}</a></td>
+        <td>${s.instrument.mic || s.instrument.source}</td>
+        <td><strong>${fmtP(s.last_price, s.currency)}</strong></td>
+        <td>${s.session_tag || '—'}</td>
+        <td>${s.ingest_origin === 'stockclockone' ? '📱 ' + t('cmp_origin_phone') : t('cmp_origin_pull')}</td>
+        <td>${fmtT(s.bucket_start)}</td>
+        <td class="uid">${s.candle_uid || '—'}</td>
+      </tr>`).join('');
+    return `
+      <section class="panel">
+        <div class="top">
+          <div><strong style="font-size:1.08rem">${g.title}</strong> <small style="color:var(--muted)">(${g.group_key})</small></div>
+          <div>${sp || `<span class="spread-badge">${t('cmp_one_src')}</span>`}</div>
+        </div>
+        <div class="wrap">
+          <table>
+            <thead><tr><th>Ticker</th><th data-i18n="nav_sources">Source</th><th>Price</th><th data-i18n="th_session">Session</th><th>Origin</th><th data-i18n="th_time">Time</th><th data-i18n="th_uid">UID</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </section>`;
+  }).join('');
+  window.SMT_I18N.applyDom(document.getElementById('groups'));
+}
+async function load() {
+  lastCmp = await (await fetch('/api/compare')).json();
+  render();
+}
+window.addEventListener('smt:lang', render);
+window.addEventListener('smt:refresh', load);
+load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>

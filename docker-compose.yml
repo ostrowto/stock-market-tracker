@@ -4,11 +4,44 @@ services:
     container_name: stock-market-mariadb
     restart: unless-stopped
     environment:
-      MARIADB_ROOT_PASSWORD: change-this-root-password
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-change-this-root-password}
       MARIADB_DATABASE: stock_tracker
       MARIADB_USER: stock_tracker
-      MARIADB_PASSWORD: change-me
+      MARIADB_PASSWORD: ${MYSQL_PASSWORD:-change-me}
     ports:
       - "3306:3306"
     volumes:
       - ./mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  tracker:
+    build: .
+    container_name: stock-market-tracker
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      MYSQL_HOST: mariadb
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: stock_tracker
+      MYSQL_USER: stock_tracker
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me}
+      FLASK_HOST: 0.0.0.0
+      FLASK_PORT: 5050
+      REFRESH_SECONDS: 60
+      COLLECTOR_MODE: auto
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
+      INGEST_PAUSE_SECONDS: 180
+      RETENTION_DAYS_1M: 30
+      RETENTION_DAYS_5M: 90
+      RETENTION_DAYS_15M: 180
+      RETENTION_DAYS_1H: 0
+    ports:
+      - "5050:5050"
+    volumes:
+      - ./logs:/app/logs
