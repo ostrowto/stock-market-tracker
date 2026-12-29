@@ -10,18 +10,28 @@
   <script src="/static/shell.js" defer></script>
   <style>
     h1 { margin:0 0 12px; font-size:clamp(1.4rem,3vw,1.95rem); }
-    h2 { margin:0 0 10px; font-size:1.05rem; }
+    h2 { margin:0 0 10px; font-size:1.05rem; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
     .row-form { display:grid; grid-template-columns:1fr 240px auto; gap:8px; }
     input { width:100%; border:1px solid var(--line); border-radius:9px; background:var(--card); padding:8px 11px; font-size:.88rem; color:var(--ink); }
     .search-results { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
     .search-chip { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:6px 11px; font-size:.82rem; cursor:pointer; }
     .search-chip:hover { border-color:var(--accent); }
     .wrap { overflow-x:auto; }
-    table { width:100%; border-collapse:collapse; font-size:.84rem; }
-    th, td { text-align:left; padding:8px 7px; border-bottom:1px solid var(--line); vertical-align:middle; }
+    table { width:100%; border-collapse:collapse; font-size:.83rem; }
+    th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
     th { background:#eadcc1; white-space:nowrap; }
-    .actions { display:flex; gap:5px; flex-wrap:wrap; }
-    .badge { font-size:.7rem; font-weight:700; padding:2px 7px; border-radius:999px; background:#e7dac0; text-transform:uppercase; }
+    tr[draggable="true"] { transition:background .12s ease; }
+    tr.dragging { opacity:.45; background:#e7dac0; }
+    tr.drag-over td { border-top:2.5px solid var(--accent); }
+    .drag-handle { cursor:grab; user-select:none; color:var(--muted); font-size:1rem; padding:0 4px; font-weight:700; }
+    .drag-handle:active { cursor:grabbing; }
+    .order-btns { display:flex; align-items:center; gap:3px; white-space:nowrap; }
+    .ord-btn { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:6px; padding:2px 6px; font-size:.75rem; cursor:pointer; line-height:1.2; }
+    .ord-btn:hover { border-color:var(--accent); }
+    .actions { display:flex; gap:4px; flex-wrap:wrap; }
+    .badge { font-size:.69rem; font-weight:700; padding:2px 7px; border-radius:999px; background:#e7dac0; text-transform:uppercase; }
+    .order-status { font-size:.78rem; color:var(--up); font-weight:700; min-height:1em; }
+    .order-hint { font-size:.78rem; color:var(--muted); margin:0 0 8px; }
     @media(max-width:760px) { .row-form { grid-template-columns:1fr; } }
   </style>
 </head>
@@ -33,7 +43,7 @@
   <section class="panel">
     <h2 data-i18n="src_search_title">Quick Search (Yahoo Finance)</h2>
     <div style="display:flex;gap:8px">
-      <input id="yahoo-q" data-i18n-ph="src_search_ph" placeholder="Enter name or ticker, e.g. AAPL, NVDA, PKO.WA…">
+      <input id="yahoo-q" data-i18n-ph="src_search_ph" placeholder="Enter name or ticker, e.g. AAPL, NVDA, PKO.WA, SAP.DE…">
       <button class="btn primary" type="button" onclick="searchYahoo()" data-i18n="src_search_btn">Search</button>
     </div>
     <div class="search-results" id="yahoo-results"></div>
@@ -49,18 +59,41 @@
   </section>
 
   <section class="panel">
-    <h2><span data-i18n="src_list_title">Active Sources</span> ({{ instruments|length }})</h2>
+    <h2>
+      <span><span data-i18n="src_list_title">Active Sources</span> ({{ instruments|length }})</span>
+      <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span class="order-status" id="order-status"></span>
+        <button class="btn" type="button" onclick="sortRowsAZ()" data-i18n="src_sort_az">Sort A–Z</button>
+        <button class="btn primary" type="button" onclick="persistOrder()" data-i18n="src_save_order">Save Order</button>
+      </span>
+    </h2>
+    <p class="order-hint" data-i18n="src_reorder_hint">Drag rows by ⠿ or use ↑ / ↓ arrows to set your custom display order on the Home screen.</p>
     <div class="wrap">
       <table>
         <thead>
-          <tr><th>Ticker</th><th data-i18n="nav_sources">Source</th><th>ISIN</th><th>FX</th><th>Candles</th><th>Name</th><th>URL</th><th>Actions</th></tr>
+          <tr>
+            <th>#</th>
+            <th data-i18n="src_order_col">Order</th>
+            <th>Ticker</th>
+            <th data-i18n="nav_sources">Source</th>
+            <th>FX</th>
+            <th>Candles</th>
+            <th>Name</th>
+            <th>URL</th>
+            <th>Actions</th>
+          </tr>
         </thead>
-        <tbody>
+        <tbody id="src-tbody">
         {% for inst in instruments %}
-          <tr data-id="{{ inst.id }}">
+          <tr data-id="{{ inst.id }}" data-name="{{ inst.name|lower }}" draggable="true">
+            <td class="pos-cell"><strong>{{ loop.index }}</strong></td>
+            <td class="order-btns">
+              <span class="drag-handle" title="Drag to reorder">⠿</span>
+              <button class="ord-btn" type="button" onclick="moveRow(this, -1)" title="Move up">↑</button>
+              <button class="ord-btn" type="button" onclick="moveRow(this, 1)" title="Move down">↓</button>
+            </td>
             <td><strong><a href="/instrument/{{ inst.id }}?tf=1m&mode=session" style="color:var(--accent)">{{ inst.symbol }}</a></strong></td>
             <td><span class="badge">{{ inst.mic or inst.source }}</span></td>
-            <td>{{ inst.isin or '—' }}</td>
             <td>{{ inst.currency or '—' }}</td>
             <td><strong>{{ inst.candle_count }}</strong></td>
             <td><input name="name" value="{{ inst.name }}"></td>
@@ -78,6 +111,106 @@
   </section>
 </main>
 <script>
+const tbody = document.getElementById('src-tbody');
+const statusEl = document.getElementById('order-status');
+let dragSrc = null;
+let saveTimer = null;
+
+function renumberRows() {
+  Array.from(tbody.querySelectorAll('tr')).forEach((tr, idx) => {
+    const cell = tr.querySelector('.pos-cell strong');
+    if (cell) cell.textContent = idx + 1;
+  });
+}
+
+function scheduleSave() {
+  statusEl.style.color = 'var(--muted)';
+  statusEl.textContent = '…';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persistOrder, 450);
+}
+
+async function persistOrder() {
+  clearTimeout(saveTimer);
+  const ids = Array.from(tbody.querySelectorAll('tr')).map(tr => Number(tr.dataset.id));
+  if (!ids.length) return;
+  try {
+    const r = await fetch('/api/instruments/reorder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    });
+    if (r.ok) {
+      statusEl.style.color = 'var(--up)';
+      statusEl.textContent = '✓ ' + (window.SMT_I18N ? window.SMT_I18N.t('src_order_saved') : 'Order saved');
+      setTimeout(() => { statusEl.textContent = ''; }, 2400);
+    } else {
+      statusEl.style.color = 'var(--down)';
+      statusEl.textContent = 'Error';
+    }
+  } catch (e) {
+    statusEl.style.color = 'var(--down)';
+    statusEl.textContent = 'Error';
+  }
+}
+
+function moveRow(btn, delta) {
+  const tr = btn.closest('tr');
+  if (delta < 0 && tr.previousElementSibling) {
+    tbody.insertBefore(tr, tr.previousElementSibling);
+    renumberRows();
+    scheduleSave();
+  } else if (delta > 0 && tr.nextElementSibling) {
+    tbody.insertBefore(tr.nextElementSibling, tr);
+    renumberRows();
+    scheduleSave();
+  }
+}
+
+function sortRowsAZ() {
+  const rows = Array.from(tbody.querySelectorAll('tr'));
+  rows.sort((a, b) => (a.querySelector('[name=name]').value || '').localeCompare(b.querySelector('[name=name]').value || ''));
+  rows.forEach(tr => tbody.appendChild(tr));
+  renumberRows();
+  persistOrder();
+}
+
+tbody.addEventListener('dragstart', e => {
+  const tr = e.target.closest('tr');
+  if (!tr) return;
+  dragSrc = tr;
+  tr.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', tr.dataset.id);
+});
+tbody.addEventListener('dragend', () => {
+  if (dragSrc) dragSrc.classList.remove('dragging');
+  tbody.querySelectorAll('tr.drag-over').forEach(r => r.classList.remove('drag-over'));
+  dragSrc = null;
+});
+tbody.addEventListener('dragover', e => {
+  e.preventDefault();
+  const tr = e.target.closest('tr');
+  tbody.querySelectorAll('tr.drag-over').forEach(r => r.classList.remove('drag-over'));
+  if (tr && tr !== dragSrc) tr.classList.add('drag-over');
+});
+tbody.addEventListener('drop', e => {
+  e.preventDefault();
+  const target = e.target.closest('tr');
+  if (!target || !dragSrc || target === dragSrc) return;
+  const rows = Array.from(tbody.querySelectorAll('tr'));
+  const srcIdx = rows.indexOf(dragSrc);
+  const dstIdx = rows.indexOf(target);
+  if (srcIdx < dstIdx) {
+    tbody.insertBefore(dragSrc, target.nextElementSibling);
+  } else {
+    tbody.insertBefore(dragSrc, target);
+  }
+  target.classList.remove('drag-over');
+  renumberRows();
+  scheduleSave();
+});
+
 async function searchYahoo() {
   const q = document.getElementById('yahoo-q').value.trim();
   if (!q) return;

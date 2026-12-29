@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Synology &amp; DB Hub — Stock Market Tracker</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    h1 { margin:0 0 6px; font-size:clamp(1.45rem,3vw,1.95rem); }
+    .sub { color:var(--muted); font-size:.88rem; margin-bottom:14px; }
+    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:10px; margin-bottom:14px; }
+    .kpi { background:var(--soft); border:1px solid var(--line); border-radius:14px; padding:13px 15px; }
+    .kpi .lbl { font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:700; }
+    .kpi .val { font-size:1.45rem; font-weight:800; margin-top:4px; }
+    .kpi .hint { font-size:.74rem; color:var(--muted); margin-top:3px; }
+    .export-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
+    .exp-card { background:var(--card); border:1.5px solid var(--line); border-radius:14px; padding:15px; display:flex; flex-direction:column; gap:8px; justify-content:space-between; }
+    .exp-card h3 { margin:0; font-size:1rem; }
+    .exp-card p { margin:0; font-size:.8rem; color:var(--muted); line-height:1.4; }
+    .tf-bars { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:8px; }
+    .tf-box { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; text-align:center; }
+    .tf-box strong { display:block; font-size:1.15rem; margin-top:2px; }
+    table { width:100%; border-collapse:collapse; font-size:.84rem; }
+    th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--line); }
+    th { background:#eadcc1; white-space:nowrap; }
+    .badge { font-size:.69rem; font-weight:700; padding:2px 8px; border-radius:999px; background:#e7dac0; text-transform:uppercase; }
+    .badge.eco { background:var(--up-bg); color:var(--up); }
+    .files-scroll { max-height:380px; overflow:auto; }
+    .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.8rem; }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <h1 data-i18n="syn_title">Synology NAS &amp; MariaDB Hub</h1>
+  <div class="sub" data-i18n="syn_sub">Browse database tables, inspect logs &amp; backups, and prepare one-click exports with zero secrets exposed.</div>
+
+  <div class="kpi-grid" id="syn-kpis"></div>
+
+  <section class="panel">
+    <h2 style="margin:0 0 10px;font-size:1.05rem" data-i18n="syn_exports_title">One-Click Export Bundles</h2>
+    <div class="export-grid">
+      <div class="exp-card">
+        <div>
+          <h3>📦 <span data-i18n="syn_csv_title">CSV Archive (.zip)</span></h3>
+          <p data-i18n="syn_csv_desc">All instruments + candles split by timeframe (1m, 5m, 15m, 1h) plus manifest.json for Excel / Python / pandas.</p>
+        </div>
+        <a class="btn primary" href="/api/synology/export/csv-zip" data-i18n="syn_csv_btn">Download CSV ZIP</a>
+      </div>
+      <div class="exp-card">
+        <div>
+          <h3>🗄️ <span data-i18n="syn_sql_title">MariaDB SQL Dump (.sql)</span></h3>
+          <p data-i18n="syn_sql_desc">Ready-to-import REPLACE INTO SQL dump for migrating directly to Synology MariaDB 10/11/13 (no mysqldump needed).</p>
+        </div>
+        <a class="btn primary" href="/api/synology/export/sql" data-i18n="syn_sql_btn">Download SQL Dump</a>
+      </div>
+      <div class="exp-card">
+        <div>
+          <h3>🐳 <span data-i18n="syn_docker_title">Synology Docker Pack (.zip)</span></h3>
+          <p data-i18n="syn_docker_desc">Clean Container Manager bundle (Dockerfile, docker-compose.yml, .env.example, templates, code). Never includes .env or passwords.</p>
+        </div>
+        <a class="btn primary" href="/api/synology/export/docker-zip" data-i18n="syn_docker_btn">Download Docker ZIP</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2 style="margin:0 0 8px;font-size:1.05rem" data-i18n="syn_tables_title">Database Tables &amp; Timeframes</h2>
+    <div class="tf-bars" id="syn-tfs"></div>
+    <div style="overflow-x:auto;margin-top:12px">
+      <table>
+        <thead>
+          <tr><th>Table</th><th data-i18n="syn_rows">Rows</th><th data-i18n="syn_size">Size (MB)</th></tr>
+        </thead>
+        <tbody id="syn-tables"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <h2 style="margin:0;font-size:1.05rem" data-i18n="syn_files_title">Stored Files (logs/ &amp; backups/)</h2>
+      <button class="btn" type="button" onclick="loadSynology()" data-i18n="btn_refresh">Refresh</button>
+    </div>
+    <div class="files-scroll">
+      <table>
+        <thead>
+          <tr><th>Folder</th><th>File</th><th>Size</th><th>Modified (UTC)</th><th>Action</th></tr>
+        </thead>
+        <tbody id="syn-files"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+function fmtBytes(b) {
+  if (b >= 1048576) return (b / 1048576).toFixed(2) + ' MB';
+  if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
+  return b + ' B';
+}
+function fmtSpan(a, b) {
+  if (!a || !b) return '—';
+  return `${a.slice(0, 10)} → ${b.slice(0, 10)}`;
+}
+
+async function loadSynology() {
+  const res = await fetch('/api/synology/status');
+  const data = await res.json();
+  const db = data.database || {};
+  const col = data.collector || {};
+
+  const modeBadge = col.phone_active
+    ? `<span class="badge eco">📱 Phone feeding</span>`
+    : `<span class="badge">Server pull</span>`;
+
+  document.getElementById('syn-kpis').innerHTML = `
+    <div class="kpi"><div class="lbl">Database</div><div class="val">${db.name || '—'}</div><div class="hint">${db.version || '—'}</div></div>
+    <div class="kpi"><div class="lbl">Total Size</div><div class="val">${db.total_size_mb ?? 0} MB</div><div class="hint">${db.instruments_active ?? 0} active stocks</div></div>
+    <div class="kpi"><div class="lbl">Candles Stored</div><div class="val">${(db.candles_total ?? 0).toLocaleString()}</div><div class="hint">${fmtSpan(db.first_candle_utc, db.last_candle_utc)}</div></div>
+    <div class="kpi"><div class="lbl">Phone Ingests</div><div class="val">${(db.candles_from_phone ?? 0).toLocaleString()}</div><div class="hint">${modeBadge}</div></div>
+  `;
+
+  const tfs = db.timeframes || {};
+  document.getElementById('syn-tfs').innerHTML = ['1m', '5m', '15m', '1h'].map(tf =>
+    `<div class="tf-box"><span style="color:var(--muted);font-size:.78rem;font-weight:700">${tf}</span><strong>${(tfs[tf] ?? 0).toLocaleString()}</strong></div>`
+  ).join('');
+
+  document.getElementById('syn-tables').innerHTML = (db.tables || []).map(t => `
+    <tr>
+      <td class="mono"><strong>${t.name}</strong></td>
+      <td>${(t.exact_rows ?? t.approx_rows ?? 0).toLocaleString()}</td>
+      <td>${t.size_mb} MB</td>
+    </tr>`).join('');
+
+  const files = data.files || [];
+  document.getElementById('syn-files').innerHTML = files.length ? files.map(f => `
+    <tr>
+      <td><span class="badge">${f.folder}</span></td>
+      <td class="mono">${f.path}</td>
+      <td>${fmtBytes(f.size_bytes)}</td>
+      <td class="mono">${(f.modified_at || '').replace('T', ' ').replace('Z', '')}</td>
+      <td><a class="btn" href="/api/synology/download?path=${encodeURIComponent(f.path)}">Download</a></td>
+    </tr>`).join('') : `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">No files in logs/ or backups/ yet.</td></tr>`;
+}
+
+window.addEventListener('smt:lang', loadSynology);
+loadSynology();
+</script>
+</body>
+</html>

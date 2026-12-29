@@ -1,72 +1,152 @@
-# Stock Market Tracker
+# Stock Market Tracker (v5)
 
 > 🌍 **Languages:** **English** · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
 > Built-in UI language switcher: **`PL | EN | DE`** right in the top navigation bar.
 
-A self-hosted **Flask + MariaDB + Waitress** live market tracker and intraday behavioral knowledge base.
-It collects OHLCV candles (`1m`, `5m`, `15m`, `1h`) via lightweight direct JSON APIs (no browser scraping!), tracks full trading sessions including **US PRE-MARKET and AFTER-HOURS**, compares stocks against their benchmark index (`NASDAQ`, `S&P 500`, `DAX`, `WIG20`), builds **Day → Week → Month** statistics, and maps recurring hourly patterns in `Europe/Warsaw` time.
+A self-hosted **Flask + MariaDB + Waitress** live market tracker, energy-aware phone-to-NAS collector hub, and intraday behavioral knowledge base.
+It collects OHLCV candles (`1m`, `5m`, `15m`, `1h`) via lightweight direct JSON APIs (no browser scraping!), tracks full trading sessions including **US PRE-MARKET and AFTER-HOURS**, compares stocks against their benchmark index (`NASDAQ`, `S&P 500`, `DAX`, `WIG20`), visualizes **EV-style live data & energy flow**, and lets you export your entire MariaDB archive from the **Synology Hub** in one click.
 
 ---
 
-## How It Works
+## Screenshots
+
+| Live Overview (3-col, EV Flow, Spotlight & MAX/MIN Sparklines) | Rich 2-col View with Donut (`Torciki`) Breakdown |
+| :---: | :---: |
+| ![Live Overview](docs/screenshots/home_overview.png) | ![2-Col Donut View](docs/screenshots/home_donuts_2col.png) |
+
+| Synology NAS & MariaDB Hub (One-Click CSV / SQL / Docker Exports) |
+| :---: |
+| ![Synology Hub](docs/screenshots/synology_hub.png) |
+
+---
+
+## EV-Style Data & Energy Flow Architecture
+
+When an always-on desk phone running **Stock Clock One** feeds quotes over LAN (`POST /api/ingest`), the server automatically pauses direct API polling for those symbols (`COLLECTOR_MODE=auto`, `INGEST_PAUSE_SECONDS=180`). Sources are polled **only once** (avoiding rate limits) and the host PC stays in **Standby / Eco** mode.
 
 ```mermaid
 flowchart LR
-  subgraph Sources["Data Sources (Single Fetch)"]
-    Y["Yahoo Finance v8 JSON"]
-    DB["Deutsche Börse JSON"]
-    TV["TradingView Scanner JSON"]
-    PH["Stock Clock One Phone (POST /api/ingest)"]
-  end
-
-  subgraph Backend["Python / Waitress + MariaDB"]
-    COL["Collector (auto / pull / ingest)"]
-    OHLC["1m → 5m → 15m → 1h Candles + candle_uid"]
-    RET["Retention Policy + Backfill"]
-  end
-
-  subgraph UI["Web Dashboard (PL / EN / DE)"]
-    BAR["Sticky Live Ticker & Terminal Drawer"]
-    HOME["Home Overview + Market Filters"]
-    DET["Session Charts + Filters + Hourly Heatmap"]
-    STATS["Statistics: Day / Week / Month"]
-    CMP["Multi-Source Spread Compare"]
-  end
-
-  Y & DB & TV --> COL
-  PH -->|"Auto-pauses direct pull (180s)"| COL
-  COL --> OHLC --> RET
-  OHLC --> BAR & HOME & DET & STATS & CMP
+  PH["📱 Stock Clock One\n(Samsung Galaxy S20 FE)"] -->|"LAN POST /api/ingest\n(Auto-pauses API pull 180s)"| DB["🗄️ MariaDB · Synology NAS\n(Waitress WSGI + Flask)"]
+  API["🌐 Yahoo Finance · Deutsche Börse · TradingView"] -->|"Fallback HTTP Pull\n(Only when phone idle)"| DB
+  DB --> UI["💻 Web Dashboard (PL / EN / DE)\n1/2/3 Cols · Donuts · Spotlight · Synology Hub"]
 ```
 
-### Unique Deterministic Candle Signature (`candle_uid`)
+---
 
-Every candle stored in MariaDB receives a human-readable, duplicate-proof identifier:
+## Database Schema (MariaDB)
+
+```mermaid
+erDiagram
+  instruments ||--o{ candles : "has OHLCV bars"
+  instruments {
+    int id PK
+    varchar name
+    varchar symbol
+    varchar isin
+    varchar mic
+    varchar exchange
+    varchar source
+    varchar currency
+    int active
+    int main_view
+    int sort_order
+    datetime last_ingest_at
+    datetime created_at
+    datetime updated_at
+    datetime deleted_at
+  }
+  candles {
+    int id PK
+    varchar candle_uid UK "YYYYMMDD-HHMM-MIC-SYMBOL-TF"
+    int instrument_id FK
+    varchar source
+    varchar symbol
+    varchar timeframe "1m | 5m | 15m | 1h"
+    datetime bucket_start "UTC naive"
+    float open
+    float high
+    float low
+    float close
+    float volume "NULL if unavailable"
+    float cum_volume
+    float prev_close
+    float day_low
+    float day_high
+    int direction "2=up, 1=down, 0=flat"
+    float change_abs
+    float change_pct
+    varchar session_tag
+    varchar currency
+    varchar ingest_origin "pull | stockclockone"
+    varchar status
+    datetime updated_at
+  }
+  logs {
+    int id PK
+    int log_no_day
+    datetime occurred_at "UTC naive"
+    varchar session_id
+    varchar source
+    text description
+    text info
+    varchar status
+    varchar tone
+  }
+```
+
+### Key Tables & Indexes
+
+| Table | Purpose | Key Constraint / Index |
+| --- | --- | --- |
+| `instruments` | Active watchlist, custom display order (`sort_order`), source metadata, last phone sync timestamp | Primary key `id`; ordered by `sort_order ASC, name ASC` |
+| `candles` | Deduplicated OHLCV bars across `1m`, `5m`, `15m`, `1h` with readable `candle_uid` signature | Unique `(instrument_id, timeframe, bucket_start)` + `ix_candle_uid` |
+| `logs` | Structured daily telemetry streamed to the pinned live terminal drawer | Ordered by `occurred_at DESC` |
+
+### Unique Deterministic Candle Signature (`candle_uid`)
 
 ```text
 20261229-1530-XNAS-AAPL-1m
 └─ UTC Date ─┘ └Time┘ └MIC┘ └Ticker┘ └TF┘
 ```
 
-This prevents duplicates when both the server and an optional phone feed update the same minute bucket, and makes CSV/Excel exports easy to join.
+This prevents duplicates across PC, Synology NAS, and phone feeds while making CSV/Excel exports straightforward to join.
 
 ---
 
-## Key Features
+## Key Features (v5)
 
-- **Silent Windows Launch + In-Browser Live Terminal:** `start.bat` launches `start_silent.vbs` (`pythonw.exe`, zero black console window). A glowing live status ticker & expandable terminal drawer stay pinned at the top of every page.
-- **Session Mode (Default) vs Rolling Window Mode:**
-  - *Current Session* shows the entire exchange trading day (including **PRE-MARKET** and **AFTER-HOURS** for US tickers).
-  - *Rolling Window* tracks the last `N` candles (e.g. `60×1m` = last hour) and archives older candles below.
-- **Statistics & Knowledge Base (`/stats`):** Previous trading day, 7-day week, and 30-day month summaries with daily return bars, daily volume bars, Warsaw hourly rhythm chart, and a visual pipeline diagram.
-- **Benchmark Index & Relative Strength:** Cached index quotes (`^IXIC`, `^GSPC`, `^GDAXI`, `WIG20.WA`) with relative outperformance in percentage points (`pp`).
-- **Behavioral Hourly Heatmap (`Europe/Warsaw`, `00:00–23:00`):** Tracks up/down/flat %, avg gain when up, avg drop when down, net avg %, and volume across Today / 7d / 30d / All.
-- **Multi-Source Compare (`/compare`) & CSV Export:** Side-by-side price spread comparison (same currency only) and one-click CSV download including `candle_uid`.
-- **Single-Fetch Phone Sync (`POST /api/ingest`):** Optional integration for an always-on Android desk device (*Stock Clock One*). In `COLLECTOR_MODE=auto`, freshly pushed instruments automatically pause direct API polling for `INGEST_PAUSE_SECONDS` (180 s).
-- **Preloaded Public Watchlist (30 stocks):**
-  - **20 largest US stocks (NYSE / NASDAQ):** `AAPL`, `MSFT`, `NVDA`, `AMZN`, `GOOGL`, `META`, `AVGO`, `TSLA`, `BRK-B`, `LLY`, `JPM`, `WMT`, `V`, `XOM`, `MA`, `ORCL`, `COST`, `HD`, `NFLX`, `JNJ`
-  - **10 largest Warsaw GPW stocks:** `PKO.WA`, `PKN.WA`, `PEO.WA`, `PZU.WA`, `SPL.WA`, `KGH.WA`, `LPP.WA`, `DNP.WA`, `ALE.WA`, `CDR.WA`
-- **PWA + Production WSGI (`waitress`) + Synology Docker:** Ready to run on Windows, Linux, or Synology NAS 24/7.
+- **EV-Style Data & Energy Flow Strip** on both the **Web App (`/home`)** and **Android Stock Clock One**: live animated flow showing `Phone Feeding (PC Standby)` vs `Hybrid` vs `Server Polling`.
+- **Flexible `/home` Dashboard Controls:**
+  - **Column switcher:** `1 col` | `2 col` | `3 col` (1-col & 2-col expand rich metrics: `Prev Close`, `Day Low / High`, `Win Δ%`, `Avg ▲ / ▼`, taller sparklines).
+  - **Sparklines with `MAX` / `MIN` labels** and dashed reference lines directly on every card.
+  - **Timeframe chart style switcher (`1m / 5m / 15m / 1h`):** `Bars` (stacked horizontal) | `Donuts` (SVG rings) | `Columns` (vertical bars).
+  - **Sort modes:** `Custom order (/sources)`, `A–Z`, `Biggest Session %`, `Biggest 1h %`, `Biggest 5m %`, `Biggest 1m %`.
+  - **Sticky Spotlight Top Mover card** pinned above the grid (toggleable) so the #1 mover stays visible without making cards jump under your cursor.
+- **Custom Watchlist Ordering (`/sources`):** Drag-and-drop rows (`⠿`) or use `↑ / ↓` buttons; saved directly to MariaDB (`POST /api/instruments/reorder`).
+- **Synology NAS & MariaDB Hub (`/synology`):** Inspect DB engine, table row counts, disk size, date span, safe `logs/` & `backups/` file browser, and **3 one-click exports** (no secrets ever included):
+  - **CSV Archive (`.zip`)** — `instruments.csv`, `candles_{tf}.csv`, `manifest.json`
+  - **MariaDB SQL Dump (`.sql`)** — batched `REPLACE INTO` dump (no `mysqldump` required)
+  - **Synology Docker Pack (`.zip`)** — Container Manager bundle (never includes `.env`)
+- **Preloaded Public Watchlist (50 stocks):**
+  - **20 US (NYSE / NASDAQ):** `AAPL`, `MSFT`, `NVDA`, `AMZN`, `GOOGL`, `META`, `AVGO`, `TSLA`, `BRK-B`, `LLY`, `JPM`, `WMT`, `V`, `XOM`, `MA`, `ORCL`, `COST`, `HD`, `NFLX`, `JNJ`
+  - **20 Germany (DAX 40 / XETRA):** `SAP.DE`, `SIE.DE`, `ALV.DE`, `DTE.DE`, `AIR.DE`, `MBG.DE`, `BMW.DE`, `VOW3.DE`, `MUV2.DE`, `DB1.DE`, `BAS.DE`, `BAYN.DE`, `IFX.DE`, `ADS.DE`, `DHL.DE`, `EOAN.DE`, `RWE.DE`, `RHM.DE`, `MRK.DE`, `BEI.DE`
+  - **10 Poland (GPW Warsaw):** `PKO.WA`, `PKN.WA`, `PEO.WA`, `PZU.WA`, `SPL.WA`, `KGH.WA`, `LPP.WA`, `DNP.WA`, `ALE.WA`, `CDR.WA`
+- **Quant Modules, Calendar & Guide:** `/details` (candlesticks, ORB 30m, Data Gate / IBS / ATR(20) / SMA, Warsaw hourly heatmap), `/calendar` (exchange session dates, OpEx & settlement markers), `/strategies` (after-cost paper backtester + scanner), `/stats` (Day / Week / Month), `/compare`, `/guide`.
+- **Fast Stale-While-Revalidate Caching:** `/api/overview` serves 50 stocks in **~43 ms** from warm cache while refreshing asynchronously in the background.
+
+---
+
+## Test Environment
+
+| Component | Configuration |
+| --- | --- |
+| **Host PC** | Windows workstation running Waitress WSGI (`pythonw.exe` silent launcher) on port `5050` |
+| **Database** | MariaDB `13.1.2-MariaDB` (53,750+ stored candles, ~14.6 MB tested) |
+| **Companion Phone** | **Samsung Galaxy S20 FE** (`SM-G781B`) running **Stock Clock One** (Jetpack Compose + Kotlin `TrackerSyncClient`) |
+| **Network Sync** | Local Wi-Fi LAN (`POST /api/ingest`) or USB `adb reverse tcp:5050 tcp:5050` for testing |
+| **NAS Target** | Synology Container Manager (`docker-compose.yml`, MariaDB persistent volume) |
+
+> **Windows Firewall note (LAN Wi-Fi):** If your phone on the same Wi-Fi cannot reach port `5050`, allow inbound TCP `5050` on the **Private** network profile in Windows Defender Firewall.
 
 ---
 
@@ -89,7 +169,7 @@ Open `http://<host-ip>:5050` in your browser. See [SYNology.md](SYNology.md) for
    ```powershell
    pip install -r requirements.txt
    ```
-3. Double-click `start.bat` (starts MariaDB if needed + `pythonw.exe` silently, opens browser).
+3. Double-click `start.bat` (starts MariaDB + `pythonw.exe` silently, opens browser).
    - Use `start.bat --console` for debug output in a terminal window.
    - Use `stop.bat` to stop the background server on port `5050`.
 
@@ -105,20 +185,15 @@ python tests/smoke_test.py
 
 | Route | Purpose |
 | --- | --- |
-| `/home` | Market overview with index strip, market filters (`US` / `GPW` / `DE`), search, sparklines |
-| `/details` | Candlestick + volume chart, ORB 30m box, Data Gate / IBS / ATR(20) / SMA regime strip, phase dates & ranges, Warsaw hourly heatmap with calendar filters |
-| `/calendar` | Exchange session calendar (`US` / `GPW` / `DE`) with settlement/month-end/OpEx markers and clickable historical day drill-down |
-| `/strategies` | Strategy Lab: Claude-style hourly paper tester with after-cost Safety Switch, risk metrics (`Max DD`, `Calmar`, `Sharpe`, `Sortino`), and daily IBS/ATR/SMA scanner |
-| `/stats` | Knowledge base: Previous Day, Week (7d), Month (30d), charts, and how-it-works infographic |
-| `/compare` | Multi-source price spread comparison across feeds (same currency) |
-| `/sources` | Yahoo Finance quick search, add source by URL, edit/hide/purge instruments |
-| `/guide` | Complete user guide explaining live telemetry (`Cycle #N`), exchange candle counts (390 US vs ~470 GPW vs ~510 DE), and all 4 quantitative modules |
-
----
-
-## Credits
-
-Built with **Antigravity (Google DeepMind)** · Quantitative analytics concepts inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).
+| `/home` | Live overview: EV flow strip, benchmarks, Spotlight Top Mover, 1/2/3 cols, MAX/MIN sparklines, Bars/Donuts/Columns charts |
+| `/details` | Candlestick + volume chart, ORB 30m box, Data Gate / IBS / ATR(20) / SMA strip, phase ranges, Warsaw hourly heatmap |
+| `/calendar` | Exchange session calendar (`US` / `GPW` / `DE`) with settlement/month-end/OpEx markers and day drill-down |
+| `/strategies` | Strategy Lab: hourly paper tester with after-cost Safety Switch, risk metrics, daily IBS/ATR/SMA scanner |
+| `/stats` | Knowledge base: Previous Day, Week (7d), Month (30d), charts & infographic |
+| `/compare` | Multi-source price spread comparison (same currency) |
+| `/sources` | Yahoo Finance search, add by URL, **drag-and-drop & `↑/↓` custom ordering**, edit/hide/purge |
+| `/synology` | Synology NAS & MariaDB Hub: DB stats, safe file browser, CSV ZIP / SQL Dump / Docker ZIP exports |
+| `/guide` | Complete user guide explaining live telemetry (`Cycle #N`), exchange candle counts, and all modules |
 
 ---
 
@@ -135,6 +210,10 @@ Built with **Antigravity (Google DeepMind)** · Quantitative analytics concepts 
 | `RETENTION_DAYS_1M` / `5M` / `15M` / `1H` | `30` / `90` / `180` / `0` | Candle retention (`0` = keep forever) |
 
 ---
+
+## Credits
+
+Built with **Antigravity (Google DeepMind)** · Quantitative analytics concepts inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).
 
 ## Disclaimer
 

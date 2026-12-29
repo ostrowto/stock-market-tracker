@@ -48,6 +48,7 @@ class Instrument(Base):
     currency = Column(String(10))
     active = Column(Integer, default=1, nullable=False)
     main_view = Column(Integer, default=1, nullable=False)
+    sort_order = Column(Integer, default=0, nullable=False)
     last_ingest_at = Column(DateTime)  # Last push received from Stock Clock One
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
@@ -82,6 +83,7 @@ class Instrument(Base):
             "currency": self.currency,
             "active": bool(self.active),
             "main_view": bool(self.main_view),
+            "sort_order": int(self.sort_order or 0),
             "last_ingest_at": self.last_ingest_at.isoformat(timespec="seconds") + "Z" if self.last_ingest_at else None,
             "created_at": self.created_at.isoformat(timespec="seconds") + "Z" if self.created_at else None,
             "updated_at": self.updated_at.isoformat(timespec="seconds") + "Z" if self.updated_at else None,
@@ -184,6 +186,27 @@ DEFAULT_INSTRUMENTS = [
     _yahoo_entry("Dino Polska S.A.", "DNP.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("Allegro.eu S.A.", "ALE.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("CD PROJEKT S.A.", "CDR.WA", "XWAR", "GPW", "PLN"),
+    # 20 largest German DAX 40 stocks (XETRA)
+    _yahoo_entry("SAP SE", "SAP.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Siemens AG", "SIE.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Allianz SE", "ALV.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Deutsche Telekom AG", "DTE.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Airbus SE", "AIR.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Mercedes-Benz Group AG", "MBG.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("BMW AG", "BMW.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Volkswagen AG Vz.", "VOW3.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Munich Re", "MUV2.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Deutsche Börse AG", "DB1.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("BASF SE", "BAS.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Bayer AG", "BAYN.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Infineon Technologies AG", "IFX.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("adidas AG", "ADS.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("DHL Group", "DHL.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("E.ON SE", "EOAN.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("RWE AG", "RWE.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Rheinmetall AG", "RHM.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Merck KGaA", "MRK.DE", "XETR", "XETRA", "EUR"),
+    _yahoo_entry("Beiersdorf AG", "BEI.DE", "XETR", "XETRA", "EUR"),
 ]
 
 
@@ -210,6 +233,7 @@ def init_database(seed_defaults=True):
         _ensure_column(conn, "instruments", "exchange", "exchange VARCHAR(40) NULL")
         _ensure_column(conn, "instruments", "url", "url VARCHAR(500) NULL")
         _ensure_column(conn, "instruments", "main_view", "main_view TINYINT NOT NULL DEFAULT 1")
+        _ensure_column(conn, "instruments", "sort_order", "sort_order INT NOT NULL DEFAULT 0")
         _ensure_column(conn, "instruments", "last_ingest_at", "last_ingest_at DATETIME NULL")
         _ensure_column(conn, "instruments", "created_at", "created_at DATETIME NULL")
         _ensure_column(conn, "instruments", "updated_at", "updated_at DATETIME NULL")
@@ -281,23 +305,33 @@ def seed_default_instruments():
     db = SessionLocal()
     try:
         now = utc_now_naive()
-        for item in DEFAULT_INSTRUMENTS:
+        max_order = db.query(Instrument).count()
+        for idx, item in enumerate(DEFAULT_INSTRUMENTS):
             existing = db.query(Instrument).filter(
                 Instrument.source == item["source"],
                 Instrument.symbol == item["symbol"],
                 Instrument.mic == item["mic"],
             ).first()
             if not existing:
+                max_order += 1
                 db.add(
                     Instrument(
                         **item,
                         active=1,
                         main_view=1,
+                        sort_order=max_order,
                         created_at=now,
                         updated_at=now,
                     )
                 )
         db.commit()
+        # Ensure any pre-existing rows with sort_order == 0 get deterministic order
+        zeros = db.query(Instrument).filter(Instrument.sort_order == 0).order_by(Instrument.name.asc()).all()
+        if zeros:
+            current_max = max((r.sort_order or 0) for r in db.query(Instrument).all()) if zeros else 0
+            for i, inst in enumerate(zeros, start=current_max + 1):
+                inst.sort_order = i
+            db.commit()
     finally:
         db.close()
 

@@ -422,11 +422,25 @@ def build_instrument_summary(instrument, candles_by_tf, window_size=WINDOW_SIZE,
             "avg_up_pct": stats["avg_up_pct"],
             "avg_down_pct": stats["avg_down_pct"],
             "window_change_pct": stats["window_change_pct"],
+            "last_candle_pct": last.get("body_change_pct") if last else None,
+            "last_step_pct": last.get("step_change_pct") if last else None,
             "total_volume": stats["total_volume"],
         }
 
-    spark_rows = candles_by_tf.get("1m") or candles_by_tf.get("5m") or []
-    sparkline = [c.close for c in spark_rows[-30:] if c.status == "ok" and c.close is not None]
+    spark_rows = [c for c in (candles_by_tf.get("1m") or candles_by_tf.get("5m") or []) if c.status == "ok" and c.close is not None][-40:]
+    sparkline = [c.close for c in spark_rows]
+    sparkline_timestamps = [to_iso_utc(c.bucket_start) for c in spark_rows]
+    sparkline_min = min(sparkline) if sparkline else None
+    sparkline_max = max(sparkline) if sparkline else None
+    sparkline_min_idx = sparkline.index(sparkline_min) if sparkline else None
+    sparkline_max_idx = sparkline.index(sparkline_max) if sparkline else None
+
+    def _tf_latest_move(tf_key):
+        s = tf_summaries.get(tf_key) or {}
+        val = s.get("last_step_pct")
+        if val is None:
+            val = s.get("last_candle_pct")
+        return round(float(val), 4) if val is not None else None
 
     session_change_pct = None
     if latest_candle and latest_candle.get("close") is not None:
@@ -436,6 +450,7 @@ def build_instrument_summary(instrument, candles_by_tf, window_size=WINDOW_SIZE,
 
     return {
         "instrument": instrument.to_dict(),
+        "sort_order": int(getattr(instrument, "sort_order", 0) or 0),
         "market": {
             "code": profile["market"],
             "label": profile["label"],
@@ -444,8 +459,17 @@ def build_instrument_summary(instrument, candles_by_tf, window_size=WINDOW_SIZE,
         },
         "latest": latest_candle,
         "session_change_pct": session_change_pct,
+        "change_1m_pct": _tf_latest_move("1m"),
+        "change_5m_pct": _tf_latest_move("5m"),
+        "change_15m_pct": _tf_latest_move("15m"),
+        "change_1h_pct": _tf_latest_move("1h"),
         "timeframes": tf_summaries,
         "sparkline": sparkline,
+        "sparkline_timestamps": sparkline_timestamps,
+        "sparkline_min": sparkline_min,
+        "sparkline_max": sparkline_max,
+        "sparkline_min_idx": sparkline_min_idx,
+        "sparkline_max_idx": sparkline_max_idx,
     }
 
 

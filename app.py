@@ -1,13 +1,16 @@
 import csv
 import io
+import json
 import sys
 import threading
+import zipfile
 import calendar as py_calendar
 from collections import defaultdict
 from datetime import date as py_date, datetime, timezone
+from pathlib import Path
 
-from flask import Flask, Response, jsonify, redirect, render_template, request
-from sqlalchemy import func
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_file
+from sqlalchemy import func, text
 
 from analytics import (
     build_instrument_summary,
@@ -193,7 +196,12 @@ def compare_page():
 def sources_page():
     db = SessionLocal()
     try:
-        instruments = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name.asc()).all()
+        instruments = (
+            db.query(Instrument)
+            .filter(Instrument.active == 1)
+            .order_by(Instrument.sort_order.asc(), Instrument.name.asc())
+            .all()
+        )
         counts = dict(
             db.query(Candle.instrument_id, func.count(Candle.id))
             .group_by(Candle.instrument_id)
@@ -209,13 +217,26 @@ def sources_page():
         db.close()
 
 
+@app.route("/synology")
+def synology_page():
+    return render_template("synology.html", active_page="synology")
+
+
 # ---------------------------------------------------------------------------
 # JSON APIs
 # ---------------------------------------------------------------------------
 
 @app.route("/api/status")
 def api_status():
-    return jsonify(get_collector_status())
+    status = get_collector_status()
+    db = SessionLocal()
+    try:
+        status["active_instruments"] = db.query(Instrument).filter(Instrument.active == 1).count()
+    except Exception:
+        status["active_instruments"] = 0
+    finally:
+        db.close()
+    return jsonify(status)
 
 
 @app.route("/api/refresh", methods=["POST"])
@@ -239,19 +260,109 @@ def api_ingest():
     return jsonify(status="ok", **result)
 
 
+_overview_cache = {}
+_overview_cache_lock = threading.Lock()
+_overview_refreshing = set()
+
+
 @app.route("/api/overview")
 def api_overview():
     mode = request.args.get("mode", "session").lower()
     if mode not in ("session", "rolling"):
         mode = "session"
     window_size = min(max(request.args.get("window", WINDOW_SIZE, type=int), 5), 240)
+    cache_key = (mode, window_size)
+    now_ts = datetime.now(timezone.utc).timestamp()
+
+    with _overview_cache_lock:
+        hit = _overview_cache.get(cache_key)
+        if hit:
+            age = now_ts - hit[0]
+            if age < 60.0:
+                if age >= 20.0 and cache_key not in _overview_refreshing:
+                    _overview_refreshing.add(cache_key)
+                    threading.Thread(
+                        target=_refresh_overview_cache,
+                        args=(mode, window_size),
+                        daemon=True,
+                    ).start()
+                payload = dict(hit[1])
+                payload["collector"] = get_collector_status()
+                return jsonify(payload)
+
+    payload = _build_overview_payload(mode, window_size)
+    with _overview_cache_lock:
+        _overview_cache[cache_key] = (datetime.now(timezone.utc).timestamp(), payload)
+    return jsonify(payload)
+
+
+def _refresh_overview_cache(mode, window_size):
+    cache_key = (mode, window_size)
+    try:
+        payload = _build_overview_payload(mode, window_size)
+        with _overview_cache_lock:
+            _overview_cache[cache_key] = (datetime.now(timezone.utc).timestamp(), payload)
+    finally:
+        with _overview_cache_lock:
+            _overview_refreshing.discard(cache_key)
+
+
+def _build_overview_payload(mode, window_size):
     db = SessionLocal()
     try:
-        instruments = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name.asc()).all()
+        instruments = (
+            db.query(Instrument)
+            .filter(Instrument.active == 1)
+            .order_by(Instrument.sort_order.asc(), Instrument.name.asc())
+            .all()
+        )
+        inst_ids = [i.id for i in instruments]
+        # Fast bulk load recent candles using raw SQL tuples (10x faster than full ORM objects)
+        from types import SimpleNamespace
+        from datetime import timedelta
+        candles_map = {i.id: {tf: [] for tf in TIMEFRAMES} for i in instruments}
+        if inst_ids:
+            now_utc = utc_now_naive()
+            id_csv = ",".join(str(int(x)) for x in inst_ids)
+            for tf in TIMEFRAMES:
+                days_back = 20 if tf == "1h" else (10 if tf == "15m" else (5 if tf == "5m" else 2))
+                cutoff = now_utc - timedelta(days=days_back)
+                bulk_rows = db.execute(
+                    text(
+                        f"SELECT id, candle_uid, instrument_id, source, symbol, timeframe, "
+                        f"bucket_start, open, high, low, close, volume, cum_volume, "
+                        f"prev_close, day_low, day_high, direction, change_abs, change_pct, "
+                        f"session_tag, currency, ingest_origin, status, updated_at "
+                        f"FROM candles WHERE timeframe = :tf AND bucket_start >= :cutoff "
+                        f"AND instrument_id IN ({id_csv}) "
+                        f"ORDER BY instrument_id ASC, bucket_start ASC"
+                    ),
+                    {"tf": tf, "cutoff": cutoff},
+                ).fetchall()
+                for r in bulk_rows:
+                    candles_map[r[2]][tf].append(
+                        SimpleNamespace(
+                            id=r[0], candle_uid=r[1], instrument_id=r[2], source=r[3],
+                            symbol=r[4], timeframe=r[5], bucket_start=r[6],
+                            open=r[7], high=r[8], low=r[9], close=r[10],
+                            volume=r[11], cum_volume=r[12], prev_close=r[13],
+                            day_low=r[14], day_high=r[15], direction=r[16],
+                            change_abs=r[17], change_pct=r[18], session_tag=r[19],
+                            currency=r[20], ingest_origin=r[21], status=r[22],
+                            updated_at=r[23],
+                        )
+                    )
+
         rows = []
         for inst in instruments:
-            candles_by_tf = _load_candles_by_tf(db, inst.id, max_rows=1000)
-            rows.append(build_instrument_summary(inst, candles_by_tf, window_size=window_size, mode=mode))
+            rows.append(
+                build_instrument_summary(
+                    inst,
+                    candles_map[inst.id],
+                    window_size=window_size,
+                    mode=mode,
+                )
+            )
 
         # Shared benchmark strip (1 cached request per index!)
         benchmarks = {
@@ -259,13 +370,14 @@ def api_overview():
             "^GSPC": fetch_benchmark_index("^GSPC", "S&P 500"),
             "^GDAXI": fetch_benchmark_index("^GDAXI", "DAX"),
         }
-        return jsonify({
+        payload = {
             "collector": get_collector_status(),
             "mode": mode,
             "window_size": window_size,
             "benchmarks": benchmarks,
             "items": rows,
-        })
+        }
+        return payload
     finally:
         db.close()
 
@@ -329,8 +441,61 @@ def api_compare():
 def api_list_instruments():
     db = SessionLocal()
     try:
-        rows = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.name.asc()).all()
+        rows = (
+            db.query(Instrument)
+            .filter(Instrument.active == 1)
+            .order_by(Instrument.sort_order.asc(), Instrument.name.asc())
+            .all()
+        )
         return jsonify([r.to_dict() for r in rows])
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/reorder", methods=["POST"])
+def api_reorder_instruments():
+    payload = request.get_json(silent=True) or {}
+    ids = payload.get("ids") or []
+    if not isinstance(ids, list) or not ids:
+        return jsonify(error="Podaj listę 'ids'."), 400
+    db = SessionLocal()
+    try:
+        clean_ids = []
+        for raw_id in ids:
+            try:
+                clean_ids.append(int(raw_id))
+            except (TypeError, ValueError):
+                continue
+        if not clean_ids:
+            return jsonify(error="Brak poprawnych identyfikatorów."), 400
+
+        inst_map = {
+            r.id: r
+            for r in db.query(Instrument).filter(Instrument.active == 1).all()
+        }
+        now = utc_now_naive()
+        order = 1
+        seen = set()
+        for iid in clean_ids:
+            inst = inst_map.get(iid)
+            if inst and iid not in seen:
+                inst.sort_order = order
+                inst.updated_at = now
+                order += 1
+                seen.add(iid)
+        # Append any remaining active instruments preserving relative order
+        remaining = sorted(
+            (r for r in inst_map.values() if r.id not in seen),
+            key=lambda x: (x.sort_order or 0, x.name or ""),
+        )
+        for inst in remaining:
+            inst.sort_order = order
+            order += 1
+        db.commit()
+        with _overview_cache_lock:
+            _overview_cache.clear()
+        add_log("UI", f"Zapisano nową kolejność {len(seen)} spółek", "OK", "ok")
+        return jsonify(status="ok", reordered=len(seen))
     finally:
         db.close()
 
@@ -1136,6 +1301,289 @@ def api_calendar_day():
         })
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# Synology NAS / MariaDB Hub & One-Click Export APIs
+# ---------------------------------------------------------------------------
+
+def _safe_export_files():
+    """Return safe downloadable files inside logs/ and backups/ only (never .env or secrets)."""
+    out = []
+    for folder_name in ("logs", "backups"):
+        root = (BASE_DIR / folder_name).resolve()
+        if not root.exists():
+            continue
+        for fp in sorted(root.rglob("*"), reverse=True):
+            if not fp.is_file():
+                continue
+            try:
+                rel = fp.relative_to(BASE_DIR.resolve()).as_posix()
+                st = fp.stat()
+            except Exception:
+                continue
+            out.append({
+                "path": rel,
+                "name": fp.name,
+                "folder": folder_name,
+                "size_bytes": st.st_size,
+                "modified_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            })
+            if len(out) >= 120:
+                return out
+    return out
+
+
+def _sql_literal(val):
+    if val is None:
+        return "NULL"
+    if isinstance(val, bool):
+        return "1" if val else "0"
+    if isinstance(val, (int, float)):
+        return str(val)
+    if isinstance(val, datetime):
+        return "'" + val.strftime("%Y-%m-%d %H:%M:%S") + "'"
+    s = str(val).replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r")
+    return f"'{s}'"
+
+
+@app.route("/api/synology/status")
+def api_synology_status():
+    db = SessionLocal()
+    try:
+        db_name = db.execute(text("SELECT DATABASE()")).scalar() or "unknown"
+        db_ver = db.execute(text("SELECT VERSION()")).scalar() or "unknown"
+
+        size_rows = db.execute(
+            text(
+                "SELECT table_name, table_rows, "
+                "ROUND((data_length + index_length) / 1024 / 1024, 3) AS size_mb "
+                "FROM information_schema.tables "
+                "WHERE table_schema = DATABASE() "
+                "ORDER BY table_name"
+            )
+        ).fetchall()
+
+        tables = []
+        total_mb = 0.0
+        for row in size_rows:
+            mb = float(row[2] or 0.0)
+            total_mb += mb
+            tables.append({
+                "name": row[0],
+                "approx_rows": int(row[1] or 0),
+                "size_mb": round(mb, 3),
+            })
+
+        inst_count = db.query(Instrument).filter(Instrument.active == 1).count()
+        candle_count = db.query(Candle).count()
+        log_count = db.query(Log).count()
+        phone_candles = db.query(Candle).filter(Candle.ingest_origin == "stockclockone").count()
+        date_span = db.query(func.min(Candle.bucket_start), func.max(Candle.bucket_start)).first()
+        tf_counts = dict(
+            db.query(Candle.timeframe, func.count(Candle.id)).group_by(Candle.timeframe).all()
+        )
+
+        # Keep table counts accurate with exact counts
+        exact_map = {"instruments": inst_count, "candles": candle_count, "logs": log_count}
+        for t in tables:
+            if t["name"] in exact_map:
+                t["exact_rows"] = exact_map[t["name"]]
+
+        return jsonify({
+            "database": {
+                "name": db_name,
+                "version": db_ver,
+                "total_size_mb": round(total_mb, 3),
+                "instruments_active": inst_count,
+                "candles_total": candle_count,
+                "candles_from_phone": phone_candles,
+                "logs_total": log_count,
+                "first_candle_utc": to_iso_utc(date_span[0]) if date_span and date_span[0] else None,
+                "last_candle_utc": to_iso_utc(date_span[1]) if date_span and date_span[1] else None,
+                "timeframes": {tf: int(tf_counts.get(tf, 0)) for tf in TIMEFRAMES},
+                "tables": tables,
+            },
+            "collector": get_collector_status(),
+            "files": _safe_export_files(),
+            "storage_note": "Synology NAS / MariaDB ready — zero credentials exposed in UI.",
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/synology/download")
+def api_synology_download():
+    rel = (request.args.get("path") or "").replace("\\", "/").lstrip("/")
+    if not rel or ".." in rel.split("/"):
+        return jsonify(error="Invalid path"), 400
+    top = rel.split("/", 1)[0]
+    if top not in ("logs", "backups"):
+        return jsonify(error="Access restricted to logs/ and backups/"), 403
+    target = (BASE_DIR / rel).resolve()
+    allowed_root = (BASE_DIR / top).resolve()
+    if not str(target).startswith(str(allowed_root)) or not target.is_file():
+        return jsonify(error="File not found"), 404
+    return send_file(target, as_attachment=True, download_name=target.name)
+
+
+@app.route("/api/synology/export/csv-zip")
+def api_synology_export_csv_zip():
+    db = SessionLocal()
+    try:
+        buf = io.BytesIO()
+        ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            # Instruments CSV
+            inst_rows = db.query(Instrument).order_by(Instrument.sort_order.asc(), Instrument.name.asc()).all()
+            sio = io.StringIO()
+            w = csv.writer(sio)
+            w.writerow(["id", "sort_order", "name", "symbol", "isin", "mic", "exchange", "source", "currency", "active", "last_ingest_at"])
+            for r in inst_rows:
+                w.writerow([
+                    r.id, r.sort_order, r.name, r.symbol, r.isin or "", r.mic or "",
+                    r.exchange or "", r.source, r.currency or "", r.active,
+                    to_iso_utc(r.last_ingest_at) or "",
+                ])
+            zf.writestr("instruments.csv", sio.getvalue().encode("utf-8-sig"))
+
+            counts = {}
+            for tf in TIMEFRAMES:
+                rows = db.execute(
+                    text(
+                        "SELECT candle_uid, instrument_id, symbol, source, timeframe, "
+                        "bucket_start, open, high, low, close, volume, cum_volume, "
+                        "prev_close, direction, change_pct, session_tag, currency, ingest_origin "
+                        "FROM candles WHERE timeframe = :tf "
+                        "ORDER BY instrument_id ASC, bucket_start ASC"
+                    ),
+                    {"tf": tf},
+                ).fetchall()
+                counts[tf] = len(rows)
+                csio = io.StringIO()
+                cw = csv.writer(csio)
+                cw.writerow([
+                    "candle_uid", "instrument_id", "symbol", "source", "timeframe",
+                    "bucket_start_utc", "open", "high", "low", "close",
+                    "volume", "cum_volume", "prev_close", "direction",
+                    "change_pct", "session_tag", "currency", "ingest_origin",
+                ])
+                for c in rows:
+                    cw.writerow([
+                        c[0] or "", c[1], c[2], c[3], c[4],
+                        to_iso_utc(c[5]) or "", c[6], c[7], c[8], c[9],
+                        c[10], c[11], c[12], c[13],
+                        c[14], c[15] or "", c[16] or "", c[17] or "pull",
+                    ])
+                zf.writestr(f"candles_{tf}.csv", csio.getvalue().encode("utf-8-sig"))
+
+            manifest = {
+                "exported_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "instruments": len(inst_rows),
+                "candles_by_timeframe": counts,
+                "format": "stock-market-tracker-csv-bundle-v5",
+            }
+            zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+
+        buf.seek(0)
+        return send_file(
+            buf,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=f"stock_tracker_csv_export_{ts_tag}.zip",
+        )
+    finally:
+        db.close()
+
+
+@app.route("/api/synology/export/sql")
+def api_synology_export_sql():
+    db = SessionLocal()
+    try:
+        ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
+        lines = [
+            "-- Stock Market Tracker MariaDB Export (v5)",
+            f"-- Generated UTC: {datetime.now(timezone.utc).isoformat(timespec='seconds')}Z",
+            "SET NAMES utf8mb4;",
+            "SET FOREIGN_KEY_CHECKS = 0;",
+            "",
+        ]
+        inst_rows = db.execute(
+            text(
+                "SELECT id, name, symbol, isin, url, mic, exchange, source, currency, "
+                "active, main_view, sort_order, last_ingest_at, created_at, updated_at, deleted_at "
+                "FROM instruments ORDER BY id ASC"
+            )
+        ).fetchall()
+        if inst_rows:
+            lines.append("-- instruments")
+            cols = "id, name, symbol, isin, url, mic, exchange, source, currency, active, main_view, sort_order, last_ingest_at, created_at, updated_at, deleted_at"
+            for r in inst_rows:
+                vstr = ", ".join(_sql_literal(v) for v in r)
+                lines.append(f"REPLACE INTO `instruments` ({cols}) VALUES ({vstr});")
+            lines.append("")
+
+        c_rows = db.execute(
+            text(
+                "SELECT id, candle_uid, instrument_id, source, symbol, timeframe, bucket_start, "
+                "open, high, low, close, volume, cum_volume, prev_close, day_low, day_high, "
+                "direction, change_abs, change_pct, session_tag, currency, ingest_origin, "
+                "status, google_ref_at, updated_at FROM candles ORDER BY id ASC"
+            )
+        ).fetchall()
+        if c_rows:
+            lines.append(f"-- candles ({len(c_rows)} rows, batched)")
+            cols = "id, candle_uid, instrument_id, source, symbol, timeframe, bucket_start, open, high, low, close, volume, cum_volume, prev_close, day_low, day_high, direction, change_abs, change_pct, session_tag, currency, ingest_origin, status, google_ref_at, updated_at"
+            batch_size = 200
+            for i in range(0, len(c_rows), batch_size):
+                chunk = c_rows[i:i + batch_size]
+                tuples = ",\n  ".join(
+                    "(" + ", ".join(_sql_literal(v) for v in c) + ")" for c in chunk
+                )
+                lines.append(f"REPLACE INTO `candles` ({cols}) VALUES\n  {tuples};")
+            lines.append("")
+
+        lines.append("SET FOREIGN_KEY_CHECKS = 1;")
+        sql_bytes = ("\n".join(lines) + "\n").encode("utf-8")
+        return Response(
+            sql_bytes,
+            mimetype="application/sql",
+            headers={"Content-Disposition": f'attachment; filename="stock_tracker_mariadb_{ts_tag}.sql"'},
+        )
+    finally:
+        db.close()
+
+
+@app.route("/api/synology/export/docker-zip")
+def api_synology_export_docker_zip():
+    """Bundle clean Synology Container Manager deployment package (NEVER includes .env or logs/)."""
+    include_files = (
+        "app.py", "config.py", "models.py", "analytics.py", "collector.py",
+        "market_data.py", "strategies.py", "time_reference.py",
+        "requirements.txt", "Dockerfile", "docker-compose.yml",
+        ".env.example", "SYNology.md",
+    )
+    buf = io.BytesIO()
+    ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for fname in include_files:
+            fp = BASE_DIR / fname
+            if fp.is_file():
+                zf.write(fp, arcname=f"stock-market-tracker/{fname}")
+        for folder in ("templates", "static"):
+            froot = BASE_DIR / folder
+            if froot.is_dir():
+                for fp in sorted(froot.rglob("*")):
+                    if fp.is_file():
+                        rel = fp.relative_to(BASE_DIR).as_posix()
+                        zf.write(fp, arcname=f"stock-market-tracker/{rel}")
+    buf.seek(0)
+    return send_file(
+        buf,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=f"stock_tracker_synology_docker_{ts_tag}.zip",
+    )
 
 
 def _ensure_safe_stdio():

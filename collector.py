@@ -30,6 +30,10 @@ collector_status = {
     "next_cycle_at": None,
     "last_ingest_at": None,
     "ingest_count": 0,
+    "ingest_pause_seconds": INGEST_PAUSE_SECONDS,
+    "phone_active": False,
+    "phone_active_symbols": [],
+    "energy_mode": "server_pull",
     "refresh_seconds": REFRESH_SECONDS,
     "cycle_count": 0,
 }
@@ -762,8 +766,49 @@ def invalidate_backfill(instrument_id):
 
 
 def get_collector_status():
+    now_utc = utc_now_naive()
+    active_phone_syms = []
+    db = SessionLocal()
+    try:
+        cutoff = now_utc - timedelta(seconds=INGEST_PAUSE_SECONDS)
+        rows = (
+            db.query(Instrument.symbol)
+            .filter(Instrument.active == 1, Instrument.last_ingest_at >= cutoff)
+            .all()
+        )
+        active_phone_syms = sorted({r[0] for r in rows if r[0]})
+    except Exception:
+        active_phone_syms = []
+    finally:
+        db.close()
+
     with _status_lock:
-        return dict(collector_status)
+        snap = dict(collector_status)
+
+    last_ing = snap.get("last_ingest_at")
+    sec_since = None
+    if last_ing:
+        try:
+            dt = datetime.fromisoformat(last_ing.replace("Z", "")).replace(tzinfo=None)
+            sec_since = max(0, int((now_utc - dt).total_seconds()))
+        except Exception:
+            sec_since = None
+
+    phone_active = bool(active_phone_syms) or (sec_since is not None and sec_since <= INGEST_PAUSE_SECONDS)
+    if phone_active and snap.get("mode") == "auto":
+        energy_mode = "phone_feeding"
+    elif phone_active:
+        energy_mode = "hybrid"
+    else:
+        energy_mode = "server_pull"
+
+    snap["seconds_since_phone_push"] = sec_since
+    snap["phone_active"] = phone_active
+    snap["phone_active_symbols"] = active_phone_syms
+    snap["phone_active_count"] = len(active_phone_syms)
+    snap["energy_mode"] = energy_mode
+    snap["ingest_pause_seconds"] = INGEST_PAUSE_SECONDS
+    return snap
 
 
 def collector_loop():

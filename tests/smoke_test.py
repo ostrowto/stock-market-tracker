@@ -42,10 +42,11 @@ def _make_candle(idx, open_p, close_p, volume=100.0, start=None, session_tag="RE
 
 
 def test_default_public_watchlist():
-    assert len(DEFAULT_INSTRUMENTS) == 30
+    assert len(DEFAULT_INSTRUMENTS) == 50
     us = [i for i in DEFAULT_INSTRUMENTS if i["currency"] == "USD"]
     pl = [i for i in DEFAULT_INSTRUMENTS if i["currency"] == "PLN"]
-    assert len(us) == 20 and len(pl) == 10
+    de = [i for i in DEFAULT_INSTRUMENTS if i["currency"] == "EUR"]
+    assert len(us) == 20 and len(pl) == 10 and len(de) == 20
 
 
 def test_rolling_window_60_30_20_10():
