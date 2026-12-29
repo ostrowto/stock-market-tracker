@@ -115,6 +115,22 @@
     .phase-strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px; margin-bottom:12px; }
     .phase-card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 11px; font-size:.8rem; }
     .phase-card strong { display:block; font-size:.78rem; text-transform:uppercase; color:var(--ink); margin-bottom:2px; }
+    .phase-date { font-size:.72rem; color:var(--muted); margin-bottom:3px; font-variant-numeric:tabular-nums; }
+    .sig-strip {
+      display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:8px; margin-bottom:12px;
+    }
+    .sig-card {
+      background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 11px; font-size:.79rem;
+      display:flex; flex-direction:column; gap:2px;
+    }
+    .sig-card .slbl { font-size:.69rem; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; display:flex; justify-content:space-between; align-items:center; }
+    .sig-card .sval { font-size:.98rem; font-weight:800; }
+    .sig-card .ssub { font-size:.72rem; color:var(--muted); }
+    .sig-badge { font-size:.66rem; font-weight:800; padding:1px 6px; border-radius:999px; }
+    .sig-ok { background:var(--up-bg); color:var(--up); }
+    .sig-warn { background:#f7ebd1; color:#8f5e00; }
+    .sig-err { background:var(--down-bg); color:var(--down); }
+    .sig-neutral { background:var(--flat-bg); color:var(--flat); }
 
     .dist-bar { display:flex; height:26px; border-radius:10px; overflow:hidden; background:#ddd2ba; margin-bottom:12px; font-size:.78rem; font-weight:700; color:#fff; }
     .dist-bar div { display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; transition:width .3s ease; }
@@ -228,9 +244,18 @@
         <button class="help-icon" type="button" onclick="showHelp('modes')">i</button>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <a class="btn" id="lab-link" href="/strategies">🧪 <span data-i18n="nav_strategies">Lab</span></a>
         <a class="btn" id="csv-link" href="#">⬇ <span data-i18n="btn_export_csv">CSV</span></a>
         <button class="btn" type="button" onclick="showHelp('signature')">ⓘ UID</button>
       </div>
+    </div>
+
+    <div class="sig-strip" id="sig-strip">
+      <div class="sig-card"><div class="slbl"><span data-i18n="sig_dq">Data Gate (Claude)</span><span class="sig-badge sig-neutral" id="sig-dq-b">—</span></div><div class="sval" id="sig-dq-v">—</div><div class="ssub" id="sig-dq-s">—</div></div>
+      <div class="sig-card"><div class="slbl"><span data-i18n="sig_orb">ORB 30m (ChatGPT)</span><span class="sig-badge sig-neutral" id="sig-orb-b">—</span></div><div class="sval" id="sig-orb-v">—</div><div class="ssub" id="sig-orb-s">—</div></div>
+      <div class="sig-card"><div class="slbl"><span data-i18n="sig_ibs">IBS Daily (Gemini)</span><span class="sig-badge sig-neutral" id="sig-ibs-b">—</span></div><div class="sval" id="sig-ibs-v">—</div><div class="ssub" id="sig-ibs-s">—</div></div>
+      <div class="sig-card"><div class="slbl"><span data-i18n="sig_atr">ATR(20) / Stop</span><span class="sig-badge sig-warn" title="Gap-down caveat: size using open risk, not close">GAP!</span></div><div class="sval" id="sig-atr-v">—</div><div class="ssub" id="sig-atr-s">—</div></div>
+      <div class="sig-card"><div class="slbl"><span data-i18n="sig_sma">Regime SMA (Grok)</span><span class="sig-badge sig-neutral" id="sig-sma-b">—</span></div><div class="sval" id="sig-sma-v">—</div><div class="ssub" id="sig-sma-s">—</div></div>
     </div>
 
     <div class="tf-bar">
@@ -344,11 +369,28 @@
         <strong style="font-size:1.05rem"><span data-i18n="det_hm_title">Hourly Distribution (Warsaw)</span> <button class="help-icon" type="button" onclick="showHelp('heatmap')">i</button></strong>
         <div class="sub" data-i18n="det_hm_sub">Which hours a stock tends to rise, drop, and trade heaviest volume</div>
       </div>
-      <div style="display:flex;gap:5px;flex-wrap:wrap" id="hm-days">
-        <button class="btn" data-days="1" data-i18n="det_d1">Today</button>
-        <button class="btn active" data-days="7" data-i18n="det_d7">7 days</button>
-        <button class="btn" data-days="30" data-i18n="det_d30">30 days</button>
-        <button class="btn" data-days="0" data-i18n="det_dall">All</button>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+        <select id="hm-weekday" onchange="loadHeatmap()" title="Day of week">
+          <option value="">Pn–Pt (All)</option>
+          <option value="0">Pon / Mon</option>
+          <option value="1">Wt / Tue</option>
+          <option value="2">Śr / Wed</option>
+          <option value="3">Cz / Thu</option>
+          <option value="4">Pt / Fri</option>
+        </select>
+        <select id="hm-day-filter" onchange="loadHeatmap()" title="Calendar day type">
+          <option value="all">Wszystkie dni / All</option>
+          <option value="settlement">Rozliczeniowe (5/10/15/20/25/30)</option>
+          <option value="month_end">Koniec miesiąca (2 ost. dni)</option>
+          <option value="opex">3. piątek (OpEx)</option>
+          <option value="normal">Zwykłe dni</option>
+        </select>
+        <div style="display:flex;gap:5px;flex-wrap:wrap" id="hm-days">
+          <button class="btn" data-days="1" data-i18n="det_d1">Today</button>
+          <button class="btn active" data-days="7" data-i18n="det_d7">7 days</button>
+          <button class="btn" data-days="30" data-i18n="det_d30">30 days</button>
+          <button class="btn" data-days="0" data-i18n="det_dall">All</button>
+        </div>
       </div>
     </div>
     <div class="insights-row" id="hm-insights"></div>
@@ -407,9 +449,16 @@ let chartMode = 'candles';
 let hmDays = 7;
 let instruments = [];
 let lastReport = null;
+let lastOrb = null;
 let lastCurrency = '';
 let nextCycleMs = null;
 let hoverIdx = -1;
+
+const urlDateParam = new URLSearchParams(window.location.search).get('date');
+if (urlDateParam) {
+  const dfEl = document.getElementById('date-filter');
+  if (dfEl) { dfEl.value = urlDateParam; document.getElementById('clear-date').style.display = ''; }
+}
 
 const DEFAULT_WIN = {'1m':60, '5m':60, '15m':32, '1h':16};
 
@@ -438,8 +487,12 @@ function esc(t) { const d = document.createElement('div'); d.textContent = t || 
 
 function syncUrl() {
   if (!currentId) return;
-  history.replaceState(null, '', `/instrument/${currentId}?tf=${currentTf}&mode=${currentMode}`);
+  const dateVal = document.getElementById('date-filter').value;
+  const dPart = dateVal ? `&date=${encodeURIComponent(dateVal)}` : '';
+  history.replaceState(null, '', `/instrument/${currentId}?tf=${currentTf}&mode=${currentMode}${dPart}`);
   document.getElementById('csv-link').href = `/api/instruments/${currentId}/export.csv?tf=${currentTf}`;
+  const labLink = document.getElementById('lab-link');
+  if (labLink) labLink.href = `/strategies?id=${currentId}`;
 }
 
 async function loadInstruments() {
@@ -447,7 +500,7 @@ async function loadInstruments() {
   instruments = await res.json();
   if (!currentId && instruments.length) currentId = instruments[0].id;
   renderTabs();
-  if (currentId) { syncUrl(); await Promise.all([loadReport(), loadHeatmap()]); }
+  if (currentId) { syncUrl(); await Promise.all([loadReport(), loadHeatmap(), loadDailySignals()]); }
 }
 
 let selectedLetter = null;
@@ -501,7 +554,7 @@ function renderTabs() {
       const inGroup = groups[l].some(x => x.id === currentId);
       if (!inGroup) {
         currentId = groups[l][0].id;
-        syncUrl(); loadReport(); loadHeatmap();
+        syncUrl(); loadReport(); loadHeatmap(); loadDailySignals();
       }
       renderTabs();
     };
@@ -509,7 +562,7 @@ function renderTabs() {
   wrap.querySelectorAll('.tab').forEach(btn => {
     btn.onclick = () => {
       currentId = Number(btn.dataset.id);
-      syncUrl(); renderTabs(); loadReport(); loadHeatmap();
+      syncUrl(); renderTabs(); loadReport(); loadHeatmap(); loadDailySignals();
     };
   });
 }
@@ -524,11 +577,38 @@ async function loadReport() {
   if (!res.ok) return;
   const data = await res.json();
   lastReport = data.report;
+  lastOrb = data.orb || null;
   const inst = data.instrument;
   const col = data.collector || {};
   const mkt = data.market || {};
   const bm = data.benchmark || {};
   lastCurrency = inst.currency || '';
+
+  // Update Data Quality Gate & ORB 30m cards
+  const dq = data.data_quality || {};
+  const dqB = document.getElementById('sig-dq-b');
+  if (dqB) {
+    dqB.textContent = dq.status || '—';
+    dqB.className = 'sig-badge ' + (dq.ready ? 'sig-ok' : (dq.status === 'GAPS' ? 'sig-err' : 'sig-warn'));
+    document.getElementById('sig-dq-v').textContent = `${dq.recent_ok ?? 0}/${dq.recent_expected ?? 12} OK`;
+    document.getElementById('sig-dq-s').textContent = `Baza: ${dq.total_bars ?? 0} · luki: ${dq.gaps_in_recent ?? 0}`;
+  }
+  const orbB = document.getElementById('sig-orb-b');
+  if (orbB) {
+    if (lastOrb && lastOrb.available) {
+      const bo = lastOrb.breakout;
+      orbB.textContent = bo ? (bo.direction === 'UP' ? '▲ BREAK' : '▼ BREAK') : (lastOrb.is_active_range ? 'ACTIVE' : 'RANGE');
+      orbB.className = 'sig-badge ' + (bo ? (bo.direction === 'UP' ? 'sig-ok' : 'sig-err') : (lastOrb.is_active_range ? 'sig-warn' : 'sig-neutral'));
+      document.getElementById('sig-orb-v').textContent = `${fmtNum(lastOrb.orb_low)} – ${fmtNum(lastOrb.orb_high)}`;
+      const medTxt = lastOrb.ratio_vs_median !== null ? ` · ${lastOrb.ratio_vs_median}× med20` : '';
+      document.getElementById('sig-orb-s').textContent = `${lastOrb.width_pct}%${medTxt}${bo ? ' · ' + bo.body_ratio_pct + '% body' : ''}`;
+    } else {
+      orbB.textContent = (lastOrb && lastOrb.reason === 'timeframe_unsupported') ? '1m/5m/15m' : '—';
+      orbB.className = 'sig-badge sig-neutral';
+      document.getElementById('sig-orb-v').textContent = '—';
+      document.getElementById('sig-orb-s').textContent = (lastOrb && lastOrb.reason === 'forming') ? `${lastOrb.bars_have}/${lastOrb.bars_needed}` : '—';
+    }
+  }
 
   const cmEl = document.getElementById('collector-msg');
   if (cmEl) cmEl.textContent = col.message || '—';
@@ -603,16 +683,22 @@ async function loadReport() {
     `<span class="flat"><strong>${r.flat_count}</strong> stabilnie</span>. ` +
     (r.archived_count > 0 ? `Starsze <strong>${r.archived_count}</strong> świec jest w archiwum poniżej.` : '');
 
-  // Phase breakdown cards (PRE-MARKET / REGULAR / AFTER-HOURS)
+  // Phase breakdown cards (PRE-MARKET / REGULAR / AFTER-HOURS) WITH exact session date & time range
   const pWrap = document.getElementById('phase-strip');
-  pWrap.innerHTML = (r.phases || []).map(p => `
+  pWrap.innerHTML = (r.phases || []).map(p => {
+    const dRange = p.date_from ? (p.date_from === p.date_to ? p.date_from : `${p.date_from} → ${p.date_to}`) : (r.session_date || '—');
+    const tLoc = (p.start_local && p.end_local) ? `${p.start_local}–${p.end_local} ${p.tz_abbr || ''}` : '';
+    const tWar = (p.start_warsaw && p.end_warsaw && p.start_warsaw !== p.start_local) ? ` (${p.start_warsaw}–${p.end_warsaw} PL)` : '';
+    return `
     <div class="phase-card">
       <strong>${p.phase} (${p.count} świec)</strong>
+      <div class="phase-date">📅 ${dRange}${tLoc ? ' · ' + tLoc : ''}${tWar}</div>
       <span class="up">▲ ${p.up} (${p.up_pct}%)${p.avg_up_pct!==null?' +'+p.avg_up_pct.toFixed(2)+'%':''}</span> ·
       <span class="down">▼ ${p.down} (${p.down_pct}%)${p.avg_down_pct!==null?' '+p.avg_down_pct.toFixed(2)+'%':''}</span> ·
       <span class="flat">— ${p.flat}</span>
       <div style="color:var(--muted);margin-top:2px">Wolumen: ${fmtVol(p.volume)}</div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   document.getElementById('bar-up').style.width = `${r.up_pct}%`;
   document.getElementById('bar-up').textContent = r.up_pct >= 10 ? `▲ ${r.up_count} (${r.up_pct}%)` : '';
@@ -711,9 +797,57 @@ function renderTable(tbodyId, rows, isArchive) {
   }).join('');
 }
 
+async function loadDailySignals() {
+  if (!currentId) return;
+  try {
+    const res = await fetch(`/api/instruments/${currentId}/signals?tf=${currentTf}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const d = data.daily || {};
+    const ibsB = document.getElementById('sig-ibs-b');
+    if (!d.available) {
+      if (ibsB) { ibsB.textContent = 'N/A'; ibsB.className = 'sig-badge sig-neutral'; }
+      document.getElementById('sig-ibs-v').textContent = '—';
+      document.getElementById('sig-ibs-s').textContent = 'Yahoo daily N/A';
+      document.getElementById('sig-atr-v').textContent = '—';
+      document.getElementById('sig-atr-s').textContent = '—';
+      document.getElementById('sig-sma-v').textContent = '—';
+      document.getElementById('sig-sma-s').textContent = '—';
+      return;
+    }
+    const sigMap = {
+      dip_reversion: ['DIP <0.20', 'sig-ok'],
+      strong_momentum: ['HIGH >0.80', 'sig-warn'],
+      upper_half: ['UPPER', 'sig-neutral'],
+      lower_half: ['LOWER', 'sig-neutral'],
+      neutral: ['NEUTRAL', 'sig-neutral']
+    };
+    const [lbl, cls] = sigMap[d.ibs_signal] || ['—', 'sig-neutral'];
+    ibsB.textContent = lbl; ibsB.className = 'sig-badge ' + cls;
+    document.getElementById('sig-ibs-v').textContent = d.ibs !== null ? d.ibs.toFixed(3) : '—';
+    document.getElementById('sig-ibs-s').textContent = `5d śr.: ${d.ibs_5d_avg ?? '—'} (${d.as_of_date || ''})`;
+
+    document.getElementById('sig-atr-v').textContent = d.atr20_pct !== null ? `${d.atr20_pct.toFixed(2)}%` : '—';
+    document.getElementById('sig-atr-s').textContent = d.stop_2_5_atr_price !== null
+      ? `2.5×ATR: ${fmtNum(d.stop_2_5_atr_price)} (-${d.stop_2_5_atr_pct}%)`
+      : '—';
+
+    const smaB = document.getElementById('sig-sma-b');
+    smaB.textContent = `${d.regime_alloc_pct ?? 0}%`;
+    smaB.className = 'sig-badge ' + (d.regime_score >= 3 ? 'sig-ok' : (d.regime_score >= 2 ? 'sig-warn' : 'sig-err'));
+    document.getElementById('sig-sma-v').textContent = `${d.regime_score}/${d.regime_max} bullish`;
+    const m = (ok) => ok === true ? '✓' : (ok === false ? '✗' : '—');
+    document.getElementById('sig-sma-s').textContent = `50:${m(d.above_sma50)} 150:${m(d.above_sma150)} 200:${m(d.above_sma200)}`;
+  } catch (_) {}
+}
+
 async function loadHeatmap() {
   if (!currentId) return;
-  const res = await fetch(`/api/instruments/${currentId}/hourly-pattern?tf=${currentTf}&days=${hmDays}`);
+  const wd = document.getElementById('hm-weekday')?.value || '';
+  const df = document.getElementById('hm-day-filter')?.value || 'all';
+  const params = new URLSearchParams({tf: currentTf, days: String(hmDays), day_filter: df});
+  if (wd !== '') params.set('weekday', wd);
+  const res = await fetch(`/api/instruments/${currentId}/hourly-pattern?${params}`);
   if (!res.ok) return;
   const data = await res.json();
   const ins = data.insights || {};
@@ -787,6 +921,38 @@ function drawChart() {
       ctx.fillRect(padL + i * stepX, padT, stepX + 0.5, totalH);
     }
   });
+
+  // ORB 30m Opening Range box (ChatGPT strategy)
+  if (lastOrb && lastOrb.available && lastOrb.start_index >= 0 && lastOrb.end_index < candles.length) {
+    const x1 = padL + lastOrb.start_index * stepX;
+    const x2 = padL + (lastOrb.end_index + 1) * stepX;
+    const yHi = yOf(lastOrb.orb_high);
+    const yLo = yOf(lastOrb.orb_low);
+    ctx.save();
+    ctx.fillStyle = 'rgba(218, 165, 32, 0.13)';
+    ctx.fillRect(x1, Math.min(yHi, yLo), Math.max(2, x2 - x1), Math.max(2, Math.abs(yLo - yHi)));
+    ctx.strokeStyle = 'rgba(184, 134, 11, 0.85)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(x1, yHi); ctx.lineTo(W - padR, yHi); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x1, yLo); ctx.lineTo(W - padR, yLo); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#8f6200';
+    ctx.font = 'bold 10px "Segoe UI", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('ORB 30m', x1 + 3, Math.max(padT + 10, Math.min(yHi, yLo) - 3));
+    if (lastOrb.breakout && lastOrb.breakout.index < candles.length) {
+      const bx = padL + lastOrb.breakout.index * stepX + stepX / 2;
+      const by = yOf(lastOrb.breakout.price);
+      const isUp = lastOrb.breakout.direction === 'UP';
+      ctx.fillStyle = isUp ? '#2f7d42' : '#a63d35';
+      ctx.beginPath();
+      if (isUp) { ctx.moveTo(bx, by - 12); ctx.lineTo(bx - 5, by - 4); ctx.lineTo(bx + 5, by - 4); }
+      else { ctx.moveTo(bx, by + 12); ctx.lineTo(bx - 5, by + 4); ctx.lineTo(bx + 5, by + 4); }
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
 
   ctx.strokeStyle = '#e6dac2'; ctx.lineWidth = 1;
   ctx.fillStyle = '#746753'; ctx.font = '11px "Cascadia Mono", Consolas, monospace'; ctx.textAlign = 'left';
@@ -893,8 +1059,8 @@ document.querySelectorAll('#hm-days button').forEach(btn => {
 document.getElementById('window-select').onchange = e => { windowSize = Number(e.target.value); loadReport(); };
 document.getElementById('chart-candles').onclick = () => { chartMode='candles'; document.getElementById('chart-candles').classList.add('active'); document.getElementById('chart-line').classList.remove('active'); drawChart(); };
 document.getElementById('chart-line').onclick = () => { chartMode='line'; document.getElementById('chart-line').classList.add('active'); document.getElementById('chart-candles').classList.remove('active'); drawChart(); };
-document.getElementById('date-filter').onchange = e => { document.getElementById('clear-date').style.display = e.target.value ? '' : 'none'; loadReport(); };
-document.getElementById('clear-date').onclick = () => { document.getElementById('date-filter').value=''; document.getElementById('clear-date').style.display='none'; loadReport(); };
+document.getElementById('date-filter').onchange = e => { document.getElementById('clear-date').style.display = e.target.value ? '' : 'none'; syncUrl(); loadReport(); };
+document.getElementById('clear-date').onclick = () => { document.getElementById('date-filter').value=''; document.getElementById('clear-date').style.display='none'; syncUrl(); loadReport(); };
 
 async function triggerRefresh() { if (window.SMT_SHELL) { window.SMT_SHELL.triggerRefresh(); } setTimeout(() => { loadReport(); loadHeatmap(); }, 2500); }
 async function loadLogs() { if (window.SMT_SHELL) window.SMT_SHELL.refreshNow(); }

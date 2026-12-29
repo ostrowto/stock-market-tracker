@@ -2,14 +2,16 @@ import csv
 import io
 import sys
 import threading
+import calendar as py_calendar
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date as py_date, datetime, timezone
 
 from flask import Flask, Response, jsonify, redirect, render_template, request
 from sqlalchemy import func
 
 from analytics import (
     build_instrument_summary,
+    compute_direction,
     compute_hourly_pattern,
     compute_knowledge_base_stats,
     compute_window_stats,
@@ -37,11 +39,19 @@ from config import (
 )
 from market_data import (
     fetch_benchmark_index,
+    fetch_daily_history,
     parse_instrument_url,
     preview_instrument,
     search_yahoo,
 )
 from models import Candle, Instrument, Log, SessionLocal, init_database
+from strategies import (
+    classify_calendar_tags,
+    compute_daily_indicators,
+    compute_data_quality,
+    compute_orb_30m,
+    run_hourly_paper_backtest,
+)
 from time_reference import get_google_reference
 
 app = Flask(__name__)
@@ -156,6 +166,22 @@ def details_page(instrument_id=None):
 def stats_page():
     inst_id = request.args.get("id", type=int)
     return render_template("stats.html", initial_instrument_id=inst_id, active_page="stats")
+
+
+@app.route("/calendar")
+def calendar_page():
+    return render_template("calendar.html", active_page="calendar")
+
+
+@app.route("/strategies")
+def strategies_page():
+    inst_id = request.args.get("id", type=int)
+    return render_template("strategies.html", initial_instrument_id=inst_id, active_page="strategies")
+
+
+@app.route("/guide")
+def guide_page():
+    return render_template("guide.html", active_page="guide")
 
 
 @app.route("/compare")
@@ -369,6 +395,10 @@ def api_instrument_report(instrument_id):
             for t, s in stats_by_tf.items()
         }
 
+        # Fast local (DB-only) signals: Data Quality Gate + ORB 30m
+        data_quality = compute_data_quality(candles_by_tf[tf], timeframe=tf, expected_recent=12, min_history=60 if tf in ("1m", "5m") else 20)
+        orb = compute_orb_30m(active_rep["window_candles"], candles_by_tf[tf], profile["tz"], timeframe=tf)
+
         return jsonify({
             "instrument": inst.to_dict(),
             "market": {
@@ -388,7 +418,46 @@ def api_instrument_report(instrument_id):
             "date": date_filter,
             "collector": get_collector_status(),
             "overview": tf_overview,
+            "data_quality": data_quality,
+            "orb": orb,
             "report": active_rep,
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/signals")
+def api_instrument_signals(instrument_id):
+    tf = request.args.get("tf", "5m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "5m"
+    db = SessionLocal()
+    try:
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
+        if not inst:
+            return jsonify(error="Instrument nie istnieje."), 404
+        profile = resolve_market_profile(inst.symbol, inst.mic, inst.exchange, inst.currency)
+        rows = (
+            db.query(Candle)
+            .filter(Candle.instrument_id == inst.id, Candle.timeframe == tf, Candle.status == "ok")
+            .order_by(Candle.bucket_start.desc())
+            .limit(1200)
+            .all()
+        )
+        rows.reverse()
+        dq = compute_data_quality(rows, timeframe=tf, expected_recent=12, min_history=60 if tf in ("1m", "5m") else 20)
+
+        # Daily Yahoo bars (30-min cache) for IBS, ATR(20), SMA 50/150/200
+        yahoo_sym = inst.symbol if inst.source == "yahoo" else (f"{inst.symbol}.DE" if profile["market"] == "DE" and ":" not in inst.symbol else None)
+        daily_bars = fetch_daily_history(yahoo_sym, range_str="1y") if yahoo_sym else []
+        daily_ind = compute_daily_indicators(daily_bars)
+
+        return jsonify({
+            "instrument": inst.to_dict(),
+            "market": profile["market"],
+            "timeframe": tf,
+            "data_quality": dq,
+            "daily": daily_ind,
         })
     finally:
         db.close()
@@ -402,6 +471,9 @@ def api_hourly_pattern(instrument_id):
     days = request.args.get("days", 7, type=int)
     if days < 0:
         days = 0
+    wd_raw = request.args.get("weekday", "").strip()
+    weekday = int(wd_raw) if wd_raw.isdigit() and 0 <= int(wd_raw) <= 6 else None
+    day_filter = request.args.get("day_filter", "all").strip().lower() or "all"
     db = SessionLocal()
     try:
         inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
@@ -417,7 +489,7 @@ def api_hourly_pattern(instrument_id):
             "instrument_id": inst.id,
             "symbol": inst.symbol,
             "timeframe": tf,
-            **compute_hourly_pattern(rows, days=days),
+            **compute_hourly_pattern(rows, days=days, weekday=weekday, day_filter=day_filter),
         })
     finally:
         db.close()
@@ -727,6 +799,340 @@ def api_stats():
                 "stats": selected_kb,
             } if selected_inst else None,
             "summary": summary_rows,
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/strategies/backtest")
+def api_strategies_backtest():
+    inst_id = request.args.get("instrument_id", type=int)
+    tf = request.args.get("tf", "5m").lower()
+    if tf not in ("1m", "5m", "15m"):
+        tf = "5m"
+    start_hm = request.args.get("start", "10:00").strip()
+    end_hm = request.args.get("end", "11:30").strip()
+    direction = request.args.get("direction", "long").strip().lower()
+    if direction not in ("long", "short"):
+        direction = "long"
+    wd_str = request.args.get("weekdays", "0,1,2,3,4").strip()
+    weekdays = [int(x) for x in wd_str.split(",") if x.strip().isdigit() and 0 <= int(x) <= 6] or [0, 1, 2, 3, 4]
+    day_filter = request.args.get("day_filter", "all").strip().lower() or "all"
+    cost_bp = request.args.get("cost_bp", 10.0, type=float)
+    stop_loss = request.args.get("stop_loss", 1.0, type=float)
+    switch_window = request.args.get("switch_window", 20, type=int)
+
+    db = SessionLocal()
+    try:
+        if inst_id:
+            inst = db.query(Instrument).filter(Instrument.id == inst_id, Instrument.active == 1).first()
+        else:
+            inst = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.symbol.asc()).first()
+        if not inst:
+            return jsonify(error="Brak aktywnego instrumentu."), 404
+
+        rows = (
+            db.query(Candle)
+            .filter(Candle.instrument_id == inst.id, Candle.timeframe == tf, Candle.status == "ok")
+            .order_by(Candle.bucket_start.asc())
+            .all()
+        )
+        dq = compute_data_quality(rows, timeframe=tf, expected_recent=12, min_history=60)
+        bt = run_hourly_paper_backtest(
+            rows,
+            start_hm=start_hm,
+            end_hm=end_hm,
+            direction=direction,
+            weekdays=weekdays,
+            day_filter=day_filter,
+            cost_bp=cost_bp,
+            stop_loss_pct=stop_loss,
+            switch_window=switch_window,
+        )
+        return jsonify({
+            "instrument": inst.to_dict(),
+            "timeframe": tf,
+            "data_quality": dq,
+            **bt,
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/strategies/scanner")
+def api_strategies_scanner():
+    """
+    Overview scanner across all active instruments:
+      - Data Quality Gate (from local DB 5m candles)
+      - IBS, ATR(20), 2.5xATR stop ref, Grok SMA 50/150/200 trend regime (Yahoo daily, 30-min cache)
+    Pass ?fetch=1 to eagerly populate daily history for all tickers (cached 30 min afterwards).
+    """
+    market_filter = request.args.get("market", "ALL").upper()
+    do_fetch = request.args.get("fetch", "0").lower() in ("1", "true", "yes")
+    db = SessionLocal()
+    try:
+        instruments = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.symbol.asc()).all()
+        out = []
+        for inst in instruments:
+            profile = resolve_market_profile(inst.symbol, inst.mic, inst.exchange, inst.currency)
+            if market_filter != "ALL" and profile["market"] != market_filter:
+                continue
+            rows = (
+                db.query(Candle)
+                .filter(Candle.instrument_id == inst.id, Candle.timeframe == "5m", Candle.status == "ok")
+                .order_by(Candle.bucket_start.desc())
+                .limit(120)
+                .all()
+            )
+            rows.reverse()
+            dq = compute_data_quality(rows, timeframe="5m", expected_recent=12, min_history=30)
+
+            daily_ind = {"available": False}
+            if do_fetch:
+                yahoo_sym = inst.symbol if inst.source == "yahoo" else None
+                if yahoo_sym:
+                    daily_ind = compute_daily_indicators(fetch_daily_history(yahoo_sym, range_str="1y"))
+            else:
+                # Check cache only so initial page load is instant
+                from market_data import _daily_cache, _daily_cache_lock
+                with _daily_cache_lock:
+                    cached = _daily_cache.get((inst.symbol.upper(), "1y"))
+                if cached:
+                    daily_ind = compute_daily_indicators(cached[1])
+
+            out.append({
+                "instrument": inst.to_dict(),
+                "market": profile["market"],
+                "data_quality": dq,
+                "daily": daily_ind,
+            })
+        return jsonify({"market": market_filter, "fetched": do_fetch, "items": out})
+    finally:
+        db.close()
+
+
+def _market_instruments(db, market_code):
+    all_inst = db.query(Instrument).filter(Instrument.active == 1).order_by(Instrument.symbol.asc()).all()
+    selected = []
+    for inst in all_inst:
+        profile = resolve_market_profile(inst.symbol, inst.mic, inst.exchange, inst.currency)
+        if market_code == "ALL" or profile["market"] == market_code:
+            selected.append((inst, profile))
+    return selected
+
+
+@app.route("/api/calendar")
+def api_calendar():
+    market = request.args.get("market", "US").upper()
+    if market not in ("US", "GPW", "DE", "ALL"):
+        market = "US"
+    tf = request.args.get("tf", "1m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "1m"
+    now_w = datetime.now(timezone.utc).astimezone()
+    year = request.args.get("year", now_w.year, type=int)
+    month = request.args.get("month", now_w.month, type=int)
+    if month < 1 or month > 12:
+        month = now_w.month
+
+    first_d = py_date(year, month, 1)
+    last_day_num = py_calendar.monthrange(year, month)[1]
+    last_d = py_date(year, month, last_day_num)
+
+    db = SessionLocal()
+    try:
+        pairs = _market_instruments(db, market)
+        inst_ids = [i.id for (i, _) in pairs]
+        prof_map = {i.id: p for (i, p) in pairs}
+        total_inst = len(inst_ids)
+
+        # Pad query window by ±1 day in UTC to cover exchange TZ shifts
+        utc_start = datetime(year, month, 1) - (datetime(2000, 1, 2) - datetime(2000, 1, 1))
+        utc_end = datetime(year, month, last_day_num, 23, 59, 59) + (datetime(2000, 1, 2) - datetime(2000, 1, 1))
+
+        days_agg = defaultdict(lambda: {
+            "instruments": set(),
+            "candles": 0,
+            "up": 0,
+            "down": 0,
+            "flat": 0,
+            "volume": 0.0,
+            "has_vol": False,
+            "phases": defaultdict(int),
+        })
+
+        if inst_ids:
+            rows = (
+                db.query(
+                    Candle.instrument_id,
+                    Candle.bucket_start,
+                    Candle.open,
+                    Candle.close,
+                    Candle.volume,
+                    Candle.direction,
+                    Candle.session_tag,
+                )
+                .filter(
+                    Candle.instrument_id.in_(inst_ids),
+                    Candle.timeframe == tf,
+                    Candle.status == "ok",
+                    Candle.bucket_start >= utc_start,
+                    Candle.bucket_start <= utc_end,
+                )
+                .all()
+            )
+            for inst_id, b_start, o_p, c_p, vol, direction, s_tag in rows:
+                tz = prof_map[inst_id]["tz"]
+                loc = b_start.replace(tzinfo=timezone.utc).astimezone(tz)
+                if loc.year != year or loc.month != month:
+                    continue
+                d_str = loc.strftime("%Y-%m-%d")
+                b = days_agg[d_str]
+                b["instruments"].add(inst_id)
+                b["candles"] += 1
+                d_val = direction if direction is not None else compute_direction(o_p, c_p)
+                if d_val == 2:
+                    b["up"] += 1
+                elif d_val == 1:
+                    b["down"] += 1
+                else:
+                    b["flat"] += 1
+                if vol is not None and vol >= 0:
+                    b["volume"] += vol
+                    b["has_vol"] = True
+                if s_tag:
+                    b["phases"][s_tag.upper()] += 1
+
+        # Build full month grid metadata (including non-data days with calendar tags)
+        days_list = []
+        for day_num in range(1, last_day_num + 1):
+            d_obj = py_date(year, month, day_num)
+            d_str = d_obj.strftime("%Y-%m-%d")
+            b = days_agg.get(d_str)
+            n = b["candles"] if b else 0
+            days_list.append({
+                "date": d_str,
+                "day": day_num,
+                "weekday": d_obj.weekday(),
+                "is_weekend": d_obj.weekday() >= 5,
+                "tags": classify_calendar_tags(d_obj),
+                "instruments_count": len(b["instruments"]) if b else 0,
+                "total_instruments": total_inst,
+                "candles": n,
+                "up": b["up"] if b else 0,
+                "down": b["down"] if b else 0,
+                "flat": b["flat"] if b else 0,
+                "up_pct": round((b["up"] / n) * 100.0, 1) if (b and n) else 0.0,
+                "volume": round(b["volume"], 2) if (b and b["has_vol"]) else None,
+                "phases": dict(b["phases"]) if b else {},
+            })
+
+        return jsonify({
+            "market": market,
+            "timeframe": tf,
+            "year": year,
+            "month": month,
+            "total_instruments": total_inst,
+            "first_weekday": first_d.weekday(),  # 0=Mon..6=Sun
+            "days": days_list,
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/calendar/day")
+def api_calendar_day():
+    market = request.args.get("market", "US").upper()
+    if market not in ("US", "GPW", "DE", "ALL"):
+        market = "US"
+    date_str = request.args.get("date", "").strip()
+    tf = request.args.get("tf", "1m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "1m"
+    try:
+        d_obj = py_date.fromisoformat(date_str)
+    except Exception:
+        return jsonify(error="Nieprawidłowa data (oczekiwano YYYY-MM-DD)."), 400
+
+    db = SessionLocal()
+    try:
+        pairs = _market_instruments(db, market)
+        utc_start = datetime(d_obj.year, d_obj.month, d_obj.day) - (datetime(2000, 1, 2) - datetime(2000, 1, 1))
+        utc_end = datetime(d_obj.year, d_obj.month, d_obj.day, 23, 59, 59) + (datetime(2000, 1, 2) - datetime(2000, 1, 1))
+
+        items = []
+        for inst, profile in pairs:
+            rows = (
+                db.query(Candle)
+                .filter(
+                    Candle.instrument_id == inst.id,
+                    Candle.timeframe == tf,
+                    Candle.status == "ok",
+                    Candle.bucket_start >= utc_start,
+                    Candle.bucket_start <= utc_end,
+                )
+                .order_by(Candle.bucket_start.asc())
+                .all()
+            )
+            day_rows = [
+                r for r in rows
+                if r.bucket_start.replace(tzinfo=timezone.utc).astimezone(profile["tz"]).strftime("%Y-%m-%d") == date_str
+            ]
+            if not day_rows:
+                continue
+            o = day_rows[0].open if day_rows[0].open is not None else day_rows[0].close
+            c = day_rows[-1].close
+            h = max(r.high if r.high is not None else r.close for r in day_rows)
+            l = min(r.low if r.low is not None else r.close for r in day_rows)
+            up = down = flat = 0
+            vols = []
+            phases = defaultdict(int)
+            for r in day_rows:
+                d_val = r.direction if r.direction is not None else compute_direction(r.open, r.close)
+                if d_val == 2:
+                    up += 1
+                elif d_val == 1:
+                    down += 1
+                else:
+                    flat += 1
+                if r.volume is not None and r.volume >= 0:
+                    vols.append(r.volume)
+                phases[(r.session_tag or "REGULAR").upper()] += 1
+            n = len(day_rows)
+            chg = round(((c - o) / o) * 100.0, 2) if (o and o > 0) else None
+            ibs = round((c - l) / (h - l), 3) if (h is not None and l is not None and h > l) else 0.5
+            t0_w = to_warsaw(day_rows[0].bucket_start).strftime("%H:%M")
+            t1_w = to_warsaw(day_rows[-1].bucket_start).strftime("%H:%M")
+            t0_l = day_rows[0].bucket_start.replace(tzinfo=timezone.utc).astimezone(profile["tz"]).strftime("%H:%M")
+            t1_l = day_rows[-1].bucket_start.replace(tzinfo=timezone.utc).astimezone(profile["tz"]).strftime("%H:%M")
+
+            items.append({
+                "instrument": inst.to_dict(),
+                "market": profile["market"],
+                "tz_name": profile["tz_name"],
+                "open": o,
+                "high": h,
+                "low": l,
+                "close": c,
+                "change_pct": chg,
+                "ibs": ibs,
+                "candles": n,
+                "up": up,
+                "down": down,
+                "flat": flat,
+                "up_pct": round((up / n) * 100.0, 1) if n else 0.0,
+                "volume": round(sum(vols), 2) if vols else None,
+                "phases": dict(phases),
+                "range_local": f"{t0_l}–{t1_l}",
+                "range_warsaw": f"{t0_w}–{t1_w}",
+            })
+
+        return jsonify({
+            "market": market,
+            "date": date_str,
+            "timeframe": tf,
+            "tags": classify_calendar_tags(d_obj),
+            "items": items,
         })
     finally:
         db.close()

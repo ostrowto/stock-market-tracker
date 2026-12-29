@@ -76,8 +76,15 @@ def _serialize_candle(row, seq_no, in_window, prev_close_price=None):
     }
 
 
-def _aggregate_phase_stats(rows):
-    buckets = defaultdict(lambda: {"up": 0, "down": 0, "flat": 0, "up_pcts": [], "down_pcts": [], "vol": 0.0, "has_vol": False})
+def _aggregate_phase_stats(rows, market_tz=None):
+    tz = market_tz or WARSAW_TZ
+    buckets = defaultdict(lambda: {
+        "up": 0, "down": 0, "flat": 0,
+        "up_pcts": [], "down_pcts": [],
+        "vol": 0.0, "has_vol": False,
+        "times_local": [], "dates_local": set(),
+        "times_warsaw": [],
+    })
     for c in rows:
         tag = (c.session_tag or "REGULAR").upper()
         b = buckets[tag]
@@ -96,6 +103,13 @@ def _aggregate_phase_stats(rows):
         if c.volume is not None and c.volume >= 0:
             b["vol"] += c.volume
             b["has_vol"] = True
+        if c.bucket_start is not None:
+            loc = c.bucket_start.replace(tzinfo=timezone.utc).astimezone(tz)
+            w = to_warsaw(c.bucket_start)
+            b["times_local"].append(loc)
+            b["dates_local"].add(loc.strftime("%Y-%m-%d"))
+            if w is not None:
+                b["times_warsaw"].append(w)
 
     order = ("PRE-MARKET", "REGULAR", "XETRA", "FRANKFURT", "RETAIL EXT", "TV LIVE", "TV LAST", "AFTER-HOURS")
     keys = sorted(buckets.keys(), key=lambda k: (order.index(k) if k in order else 99, k))
@@ -103,6 +117,9 @@ def _aggregate_phase_stats(rows):
     for k in keys:
         b = buckets[k]
         n = b["up"] + b["down"] + b["flat"]
+        dates_sorted = sorted(b["dates_local"])
+        t_loc = sorted(b["times_local"])
+        t_war = sorted(b["times_warsaw"])
         out.append({
             "phase": k,
             "count": n,
@@ -114,6 +131,13 @@ def _aggregate_phase_stats(rows):
             "avg_up_pct": round(sum(b["up_pcts"]) / len(b["up_pcts"]), 3) if b["up_pcts"] else None,
             "avg_down_pct": round(sum(b["down_pcts"]) / len(b["down_pcts"]), 3) if b["down_pcts"] else None,
             "volume": round(b["vol"], 2) if b["has_vol"] else None,
+            "date_from": dates_sorted[0] if dates_sorted else None,
+            "date_to": dates_sorted[-1] if dates_sorted else None,
+            "start_local": t_loc[0].strftime("%H:%M") if t_loc else None,
+            "end_local": t_loc[-1].strftime("%H:%M") if t_loc else None,
+            "tz_abbr": t_loc[-1].strftime("%Z") if t_loc else None,
+            "start_warsaw": t_war[0].strftime("%H:%M") if t_war else None,
+            "end_warsaw": t_war[-1].strftime("%H:%M") if t_war else None,
         })
     return out
 
@@ -258,7 +282,7 @@ def compute_window_stats(
         "volume_bars": len(volumes),
         "streak_direction": streak_dir,
         "streak_length": streak_len,
-        "phases": _aggregate_phase_stats(window_rows),
+        "phases": _aggregate_phase_stats(window_rows, market_tz=tz),
         "window_start": serialized_window[0]["bucket_start"] if serialized_window else None,
         "window_end": serialized_window[-1]["bucket_start"] if serialized_window else None,
         "window_candles": serialized_window,
@@ -266,11 +290,15 @@ def compute_window_stats(
     }
 
 
-def compute_hourly_pattern(candles_asc, days=7):
+def compute_hourly_pattern(candles_asc, days=7, weekday=None, day_filter="all"):
     """
     Group candles by hour of day in Europe/Warsaw time (00..23) over the last `days` days (0 = all).
-    Reveals repeating intraday behaviors (e.g. "RHM rises around 10:00 CET, dips 15:00 CET").
+    Supports optional calendar filtering:
+      - weekday: None (all) or 0..4 (Mon..Fri)
+      - day_filter: 'all' | 'settlement' (5/10/15/20/25/30) | 'month_end' | 'opex' | 'normal'
     """
+    from strategies import matches_day_filter
+
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     cutoff = (now_utc - timedelta(days=days)) if days and days > 0 else None
 
@@ -296,6 +324,10 @@ def compute_hourly_pattern(candles_asc, days=7):
         if cutoff and c.bucket_start < cutoff:
             continue
         w = to_warsaw(c.bucket_start)
+        if weekday is not None and w.weekday() != weekday:
+            continue
+        if day_filter and day_filter != "all" and not matches_day_filter(w.date(), day_filter):
+            continue
         b = hours[w.hour]
         b["days"].add(w.strftime("%Y-%m-%d"))
         d = c.direction if c.direction is not None else compute_direction(c.open, c.close)
@@ -348,6 +380,8 @@ def compute_hourly_pattern(candles_asc, days=7):
 
     return {
         "days": days,
+        "weekday": weekday,
+        "day_filter": day_filter,
         "timezone": "Europe/Warsaw",
         "hours": rows,
         "insights": {

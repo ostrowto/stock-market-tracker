@@ -32,6 +32,9 @@ Każda świeca ma jednoznaczne ID: `20261229-1530-XNAS-AAPL-1m` (`DATA-GODZINA_U
 - **Domyślna publiczna lista 30 spółek:**
   - **20 największych z USA (NYSE / NASDAQ):** `AAPL`, `MSFT`, `NVDA`, `AMZN`, `GOOGL`, `META`, `AVGO`, `TSLA`, `BRK-B`, `LLY`, `JPM`, `WMT`, `V`, `XOM`, `MA`, `ORCL`, `COST`, `HD`, `NFLX`, `JNJ`
   - **10 największych z Warszawy (GPW):** `PKO.WA`, `PKN.WA`, `PEO.WA`, `PZU.WA`, `SPL.WA`, `KGH.WA`, `LPP.WA`, `DNP.WA`, `ALE.WA`, `CDR.WA`
+- **Kalendarz sesji (`/calendar`):** widok miesięczny dla giełd `US` / `GPW` / `DE` z dniami rozliczeniowymi (5/10/15/20/25/30), końcem miesiąca i OpEx — kliknięcie daty otwiera pełną tabelę historyczną i link do wykresu.
+- **Laboratorium strategii A–D (`/strategies`):** tester reguł godzinowych „na papierze” z wyłącznikiem bezpieczeństwa Claude’a (po kosztach w bp), skaner dzienny **IBS + ATR(20)** (Gemini) oraz reżim **SMA 50/150/200** (Groka), plus **ORB 30 min** (ChatGPT) i bramka jakości danych na `/details`.
+- **Strona informacyjna (`/guide`):** pełny opis działania paska na żywo (`Cykl #N`), różnic w liczbie świec (`390` USA vs `~470` GPW vs `~510` Niemcy) oraz wszystkich modułów analitycznych.
 - **Jedno pobranie z telefonu (`POST /api/ingest`):** tryb `COLLECTOR_MODE=auto` automatycznie pauzuje własne odpytywanie spółek zasilonych przez telefon.
 
 ## Uruchomienie
@@ -39,5 +42,9 @@ Każda świeca ma jednoznaczne ID: `20261229-1530-XNAS-AAPL-1m` (`DATA-GODZINA_U
 - **Windows (cicho w tle):** kliknij `start.bat` (zatrzymanie: `stop.bat`; tryb z konsolą: `start.bat --console`).
 - **Synology / Docker 24/7:** skopiuj `.env.example` do `.env`, ustaw hasło MariaDB i uruchom `docker compose up -d --build`.
 - **Testy:** `python tests/smoke_test.py`
+
+## Autorstwo
+
+Tworzone we współpracy z **Antigravity (Google DeepMind)** · Pomysły analityczne inspirowane [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).
 
 > Wyłącznie do celów edukacyjnych i własnej obserwacji rynku. Nie stanowi porady inwestycyjnej.

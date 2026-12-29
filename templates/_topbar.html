@@ -4,7 +4,7 @@
     <span class="smt-chip live" id="smt-state-chip" data-i18n="live_alive">LIVE</span>
     <div class="smt-ticker-msg" id="smt-ticker-msg" onclick="SMT_SHELL.toggleDrawer()" data-i18n="live_waiting">Initializing collector…</div>
     <div class="smt-pills">
-      <span class="smt-chip hide-sm" id="smt-cycle-chip">Cycle #0</span>
+      <a class="smt-chip hide-sm" id="smt-cycle-chip" href="/guide#cycle" style="text-decoration:none" title="What is Cycle #N? Open Guide">Cycle #0</a>
       <span class="smt-chip phone hide-sm" id="smt-phone-chip" style="display:none"></span>
       <span class="smt-chip" id="smt-cd-chip">--s</span>
       <button class="smt-bar-btn" type="button" id="smt-refresh-btn" onclick="SMT_SHELL.triggerRefresh()" title="Refresh">
@@ -54,6 +54,14 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
           <span data-i18n="nav_details">Charts</span>
         </a>
+        <a class="smt-tab {% if active_page == 'calendar' %}active{% endif %}" href="/calendar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <span data-i18n="nav_calendar">Calendar</span>
+        </a>
+        <a class="smt-tab {% if active_page == 'strategies' %}active{% endif %}" href="/strategies">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"/><path d="M8 14h8"/></svg>
+          <span data-i18n="nav_strategies">Lab</span>
+        </a>
         <a class="smt-tab {% if active_page == 'stats' %}active{% endif %}" href="/stats">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg>
           <span data-i18n="nav_stats">Statistics</span>
@@ -66,6 +74,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span data-i18n="nav_sources">Sources</span>
         </a>
+        <a class="smt-tab {% if active_page == 'guide' %}active{% endif %}" href="/guide">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <span data-i18n="nav_guide">Guide</span>
+        </a>
       </div>
     </div>
 
@@ -75,7 +87,7 @@
         <button type="button" data-lang="en" onclick="SMT_I18N.setLang('en')">EN</button>
         <button type="button" data-lang="de" onclick="SMT_I18N.setLang('de')">DE</button>
       </div>
-      <button class="help-icon" type="button" onclick="SMT_SHELL.showHelpKey('overview')" title="Help">i</button>
+      <a class="help-icon" href="/guide" style="text-decoration:none" title="Full Guide & Documentation">i</a>
     </div>
   </nav>
 </div>

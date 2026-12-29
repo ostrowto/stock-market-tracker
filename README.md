@@ -106,10 +106,19 @@ python tests/smoke_test.py
 | Route | Purpose |
 | --- | --- |
 | `/home` | Market overview with index strip, market filters (`US` / `GPW` / `DE`), search, sparklines |
-| `/details` | Candlestick + volume chart, session/rolling toggle, phase breakdown, filterable active/archive table, Warsaw hourly heatmap |
+| `/details` | Candlestick + volume chart, ORB 30m box, Data Gate / IBS / ATR(20) / SMA regime strip, phase dates & ranges, Warsaw hourly heatmap with calendar filters |
+| `/calendar` | Exchange session calendar (`US` / `GPW` / `DE`) with settlement/month-end/OpEx markers and clickable historical day drill-down |
+| `/strategies` | Strategy Lab: Claude-style hourly paper tester with after-cost Safety Switch, risk metrics (`Max DD`, `Calmar`, `Sharpe`, `Sortino`), and daily IBS/ATR/SMA scanner |
 | `/stats` | Knowledge base: Previous Day, Week (7d), Month (30d), charts, and how-it-works infographic |
 | `/compare` | Multi-source price spread comparison across feeds (same currency) |
 | `/sources` | Yahoo Finance quick search, add source by URL, edit/hide/purge instruments |
+| `/guide` | Complete user guide explaining live telemetry (`Cycle #N`), exchange candle counts (390 US vs ~470 GPW vs ~510 DE), and all 4 quantitative modules |
+
+---
+
+## Credits
+
+Built with **Antigravity (Google DeepMind)** · Quantitative analytics concepts inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).
 
 ---
 

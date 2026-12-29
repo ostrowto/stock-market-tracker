@@ -31,6 +31,9 @@ Jede Kerze erhält eine deterministische ID: `20261229-1530-XNAS-AAPL-1m` (`DATU
 - **Öffentliche Standardliste (30 Werte):**
   - **20 größte US-Aktien (NYSE / NASDAQ):** `AAPL`, `MSFT`, `NVDA`, `AMZN`, `GOOGL`, `META`, `AVGO`, `TSLA`, `BRK-B`, `LLY`, `JPM`, `WMT`, `V`, `XOM`, `MA`, `ORCL`, `COST`, `HD`, `NFLX`, `JNJ`
   - **10 größte Warschauer Aktien (GPW):** `PKO.WA`, `PKN.WA`, `PEO.WA`, `PZU.WA`, `SPL.WA`, `KGH.WA`, `LPP.WA`, `DNP.WA`, `ALE.WA`, `CDR.WA`
+- **Sitzungskalender (`/calendar`):** Monatsansicht je Börse (`US` / `GPW` / `DE`) mit Abrechnungstagen, Monatsende und OpEx sowie Klick-Drilldown in historische Sitzungen.
+- **Strategie-Labor A–D (`/strategies`):** Papier-Tester für Stundenregeln mit Claude-Schutzschalter (nach Kosten in bp), Tages-Scanner **IBS + ATR(20)** (Gemini) & **SMA 50/150/200**-Regime (Grok) sowie **ORB 30m** (ChatGPT) und Datenqualitäts-Gate in `/details`.
+- **Benutzerhandbuch (`/guide`):** Erklärt die Live-Leiste (`Zyklus #N`), Kerzenzahlen je Börse (`390` USA vs. `~470` GPW vs. `~510` DE) und alle 4 Module.
 - **Einmalabruf mit Handy-Sync (`POST /api/ingest`):** Im Modus `COLLECTOR_MODE=auto` pausiert der Server den eigenen Abruf für frisch gepushte Werte automatisch für 180 s.
 
 ## Schnellstart
@@ -38,5 +41,9 @@ Jede Kerze erhält eine deterministische ID: `20261229-1530-XNAS-AAPL-1m` (`DATU
 - **Windows (Hintergrund):** `start.bat` starten (Beenden: `stop.bat`; Debug-Konsole: `start.bat --console`).
 - **Synology / Docker 24/7:** `.env.example` nach `.env` kopieren, Passwort setzen und `docker compose up -d --build` ausführen.
 - **Tests:** `python tests/smoke_test.py`
+
+## Mitwirkung
+
+Erstellt mit **Antigravity (Google DeepMind)** · Quantitative Module inspiriert von [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).
 
 > Nur zu Bildungs- und Informationszwecken. Keine Anlageberatung.

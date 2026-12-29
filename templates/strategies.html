@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9b6b43">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Stock Market Tracker — Strategy Lab (A–D)</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    .hero-row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:10px; margin-bottom:12px; }
+    .hero-row h1 { margin:0; font-size:clamp(1.4rem,3vw,1.95rem); }
+    .sub { color:var(--muted); font-size:.86rem; margin-top:3px; }
+    .panel {
+      background:var(--soft); border:1px solid var(--line); border-radius:15px;
+      padding:16px; margin-bottom:14px; box-shadow:0 4px 18px rgba(63,53,40,.06);
+    }
+    .panel h2 { margin:0 0 6px; font-size:1.12rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:9px; margin:10px 0 12px; }
+    .field { display:flex; flex-direction:column; gap:3px; font-size:.77rem; color:var(--muted); }
+    .field select, .field input {
+      border:1px solid var(--line); background:var(--card); color:var(--ink);
+      border-radius:8px; padding:6px 8px; font-size:.84rem;
+    }
+    .wd-row { display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin-bottom:10px; font-size:.8rem; }
+    .wd-chk { display:inline-flex; align-items:center; gap:3px; background:var(--card); border:1px solid var(--line); padding:4px 8px; border-radius:7px; cursor:pointer; }
+    .switch-banner {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;
+      border-radius:12px; padding:11px 14px; margin-bottom:12px; border:1px solid var(--line);
+    }
+    .switch-banner.ACTIVE { background:var(--up-bg); border-color:#8dbb91; color:#1f5c2d; }
+    .switch-banner.PAUSED { background:var(--down-bg); border-color:#d49e96; color:#7b261f; }
+    .switch-banner.WARMUP { background:#f7ebd1; border-color:#d8c18b; color:#6e4900; }
+    .sw-big { font-size:1.12rem; font-weight:900; }
+    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:7px; margin-bottom:12px; }
+    .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 11px; }
+    .kpi .lbl { font-size:.69rem; color:var(--muted); text-transform:uppercase; }
+    .kpi .num { font-size:1.1rem; font-weight:800; margin-top:2px; }
+    .kpi .sub-num { font-size:.71rem; color:var(--muted); }
+    .chart-box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; margin-bottom:12px; }
+    canvas#eq-chart { width:100%; height:240px; display:block; }
+    .table-wrap { overflow-x:auto; max-height:360px; border:1px solid var(--line); border-radius:11px; background:var(--card); }
+    table { width:100%; border-collapse:collapse; font-size:.8rem; font-variant-numeric:tabular-nums; }
+    thead th { position:sticky; top:0; background:#eadcc1; z-index:1; text-align:left; padding:8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+    tbody td { padding:6px 8px; border-bottom:1px solid #e6dac2; white-space:nowrap; }
+    .badge { font-size:.68rem; font-weight:800; padding:2px 7px; border-radius:999px; display:inline-block; }
+    .b-ok { background:var(--up-bg); color:var(--up); }
+    .b-warn { background:#f7ebd1; color:#8f5e00; }
+    .b-err { background:var(--down-bg); color:var(--down); }
+    .b-neu { background:var(--flat-bg); color:var(--flat); }
+    .caveat {
+      background:#f7ebd1; border-left:4px solid #b8860b; padding:8px 12px;
+      border-radius:8px; font-size:.8rem; color:#5a4300; margin-top:10px;
+    }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <div class="hero-row">
+    <div>
+      <h1 data-i18n="lab_title">Strategy Lab & Paper Tester (A–D)</h1>
+      <div class="sub" data-i18n="lab_sub">Inspired by Revelio AI Trading Contest: Claude Safety Switch, Gemini IBS + ATR(20), Grok SMA 50/150/200 & ChatGPT ORB</div>
+    </div>
+    <a class="btn" href="/guide#strategies">ⓘ <span data-i18n="nav_guide">Guide</span></a>
+  </div>
+
+  <!-- MODULE A: Claude-style Paper Tester + Safety Switch -->
+  <section class="panel">
+    <h2>🧪 <span data-i18n="lab_a_title">Hourly Rule Paper Tester + Claude Safety Switch</span></h2>
+    <div class="sub" data-i18n="lab_a_sub">Zero look-ahead (entry at open of first bar in Warsaw hour window, exit at close or intrabar SL). Costs deducted in basis points (1 bp = 0.01%).</div>
+
+    <div class="form-grid">
+      <label class="field">Instrument
+        <select id="bt-inst"></select>
+      </label>
+      <label class="field">Timeframe
+        <select id="bt-tf"><option value="5m" selected>5m</option><option value="1m">1m</option><option value="15m">15m</option></select>
+      </label>
+      <label class="field">Start (Warsaw PL)
+        <input type="time" id="bt-start" value="15:30">
+      </label>
+      <label class="field">End (Warsaw PL)
+        <input type="time" id="bt-end" value="17:30">
+      </label>
+      <label class="field">Direction
+        <select id="bt-dir"><option value="long" selected>Long (BUY)</option><option value="short">Short (SELL)</option></select>
+      </label>
+      <label class="field">Calendar Filter
+        <select id="bt-day-filter">
+          <option value="all">All days</option>
+          <option value="settlement">Settlement (5/10/15/20/25/30)</option>
+          <option value="month_end">Month-end (2 bus. days)</option>
+          <option value="opex">3rd Friday (OpEx)</option>
+          <option value="normal">Normal days only</option>
+        </select>
+      </label>
+      <label class="field">Round-trip Cost (bp)
+        <input type="number" id="bt-cost" value="10" min="0" max="200" step="1">
+      </label>
+      <label class="field">Stop-Loss (%)
+        <input type="number" id="bt-sl" value="1.0" min="0" max="20" step="0.1">
+      </label>
+      <label class="field">Safety Switch N
+        <input type="number" id="bt-sw" value="20" min="3" max="200" step="1">
+      </label>
+    </div>
+
+    <div class="wd-row">
+      <span style="color:var(--muted);font-weight:600">Days:</span>
+      <label class="wd-chk"><input type="checkbox" value="0" checked> Mon</label>
+      <label class="wd-chk"><input type="checkbox" value="1" checked> Tue</label>
+      <label class="wd-chk"><input type="checkbox" value="2" checked> Wed</label>
+      <label class="wd-chk"><input type="checkbox" value="3" checked> Thu</label>
+      <label class="wd-chk"><input type="checkbox" value="4" checked> Fri</label>
+      <button class="btn primary" type="button" onclick="runBacktest()">▶ Run Paper Test</button>
+    </div>
+
+    <div class="switch-banner WARMUP" id="sw-banner">
+      <div>
+        <div class="sw-big" id="sw-title">⏸ Safety Switch: —</div>
+        <div style="font-size:.82rem" id="sw-desc">Run test to evaluate rolling after-cost edge.</div>
+      </div>
+      <div style="text-align:right;font-size:.82rem" id="sw-dq">—</div>
+    </div>
+
+    <div class="kpi-grid" id="bt-kpis"></div>
+
+    <div class="chart-box">
+      <div style="display:flex;justify-content:space-between;font-size:.77rem;color:var(--muted);margin-bottom:4px">
+        <span>Paper Equity Curve (Start: 10 000)</span>
+        <span><span style="color:#2f7d42;font-weight:700">● With Safety Switch</span> · <span style="color:#9b6b43;font-weight:700">--- Raw (All Signals)</span></span>
+      </div>
+      <canvas id="eq-chart"></canvas>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th><th>Day</th><th>Window (PL)</th><th>Entry</th><th>Exit</th>
+            <th>Reason</th><th>Gross bp</th><th>Net bp</th><th>Net %</th><th>Switch</th><th>Taken?</th>
+          </tr>
+        </thead>
+        <tbody id="bt-tbody"></tbody>
+      </table>
+    </div>
+    <div class="caveat">
+      ⚠️ <strong>Educational paper simulation only:</strong> Short intraday history in local DB gives a small sample size — treat as hypothesis tracking, not financial advice. Higher commissions quickly erase small intraday edges (just as observed in Claude's contest strategy).
+    </div>
+  </section>
+
+  <!-- MODULE B + D: Watchlist Scanner (IBS, ATR(20), Grok SMA Regime, Data Quality Gate) -->
+  <section class="panel">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+      <div>
+        <h2>📊 <span data-i18n="lab_b_title">Daily Regime & Data Quality Scanner (Gemini + Grok + Claude Gate)</span></h2>
+        <div class="sub" data-i18n="lab_b_sub">Daily indicators cached for 30 min per ticker. Click Refresh Yahoo Daily to fetch all tracked stocks once.</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <select id="sc-mkt" onchange="loadScanner(false)">
+          <option value="ALL">All Markets</option>
+          <option value="US">USA</option>
+          <option value="GPW">GPW</option>
+          <option value="DE">Germany</option>
+        </select>
+        <button class="btn primary" type="button" id="sc-fetch-btn" onclick="loadScanner(true)">↻ Fetch Yahoo Daily (IBS / ATR / SMA)</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Ticker</th><th>Mkt</th><th>5m Gate</th><th>Bars</th>
+            <th>IBS</th><th>IBS Zone</th><th>ATR(20) %</th><th>2.5×ATR Stop</th>
+            <th>SMA Regime</th><th>50 / 150 / 200</th><th>52w Pos</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="sc-tbody"></tbody>
+      </table>
+    </div>
+    <div class="caveat">
+      ⚠️ <strong>Gemini Gap-Down Caveat:</strong> In the AI Trading Contest, checking max position size on <em>yesterday's close</em> while entering at <em>today's open</em> caused oversized entries after gap-downs (55.9% DD). Always recalculate risk at actual opening price.
+    </div>
+  </section>
+</main>
+<script>
+const INITIAL_ID = {{ initial_instrument_id if initial_instrument_id is not none else 'null' }};
+let lastCurve = [];
+
+function esc(t) { const d = document.createElement('div'); d.textContent = t || ''; return d.innerHTML; }
+function fmtNum(v, d=2) { return (v===null||v===undefined||Number.isNaN(v)) ? '—' : Number(v).toLocaleString('pl-PL', {minimumFractionDigits:d, maximumFractionDigits:d}); }
+
+async function init() {
+  const res = await fetch('/api/instruments');
+  const list = await res.json();
+  const sel = document.getElementById('bt-inst');
+  sel.innerHTML = list.map(i => `<option value="${i.id}" ${INITIAL_ID===i.id?'selected':''}>${esc(i.symbol)} — ${esc(i.name.split(' (')[0])}</option>`).join('');
+  if (!INITIAL_ID && list.length) {
+    // Pick a liquid default if available
+    const nvda = list.find(x => x.symbol === 'NVDA') || list.find(x => x.symbol === 'AAPL') || list[0];
+    sel.value = nvda.id;
+  }
+  await Promise.all([runBacktest(), loadScanner(false)]);
+}
+
+async function runBacktest() {
+  const instId = document.getElementById('bt-inst').value;
+  if (!instId) return;
+  const wds = [...document.querySelectorAll('.wd-chk input:checked')].map(x => x.value).join(',') || '0,1,2,3,4';
+  const params = new URLSearchParams({
+    instrument_id: instId,
+    tf: document.getElementById('bt-tf').value,
+    start: document.getElementById('bt-start').value,
+    end: document.getElementById('bt-end').value,
+    direction: document.getElementById('bt-dir').value,
+    weekdays: wds,
+    day_filter: document.getElementById('bt-day-filter').value,
+    cost_bp: document.getElementById('bt-cost').value,
+    stop_loss: document.getElementById('bt-sl').value,
+    switch_window: document.getElementById('bt-sw').value,
+  });
+  const res = await fetch('/api/strategies/backtest?' + params);
+  if (!res.ok) return;
+  const d = await res.json();
+
+  const sw = d.safety_switch || {};
+  const banner = document.getElementById('sw-banner');
+  banner.className = 'switch-banner ' + (sw.status || 'WARMUP');
+  const icon = sw.status === 'ACTIVE' ? '🟢' : (sw.status === 'PAUSED' ? '⏸' : '🟡');
+  document.getElementById('sw-title').textContent = `${icon} Safety Switch: ${sw.status} (Rolling ${sw.samples_in_window}/${sw.rolling_window} sum: ${sw.rolling_sum_bp > 0 ? '+' : ''}${sw.rolling_sum_bp} bp)`;
+  document.getElementById('sw-desc').textContent = sw.status === 'ACTIVE'
+    ? 'Edge positive after costs over recent window — rule stays enabled.'
+    : (sw.status === 'PAUSED' ? 'Rolling after-cost return ≤ 0 — Claude switch pauses new entries automatically!' : 'Collecting at least 3 signals before activating safety switch.');
+  const dq = d.data_quality || {};
+  document.getElementById('sw-dq').innerHTML = `Data Gate: <strong>${dq.status}</strong> (${dq.recent_ok}/${dq.recent_expected} bars, total ${dq.total_bars})<br>Skipped by switch: <strong>${sw.paused_skipped}</strong>`;
+
+  const g = d.guarded_metrics || {};
+  const r = d.raw_metrics || {};
+  document.getElementById('bt-kpis').innerHTML = [
+    ['Guarded Equity', fmtNum(g.ending_equity, 0), `Raw: ${fmtNum(r.ending_equity, 0)}`],
+    ['Total Return', `${g.total_return_pct > 0 ? '+' : ''}${g.total_return_pct}%`, `Raw: ${r.total_return_pct > 0 ? '+' : ''}${r.total_return_pct}%`, g.total_return_pct >= 0 ? 'up' : 'down'],
+    ['Win Rate', `${g.win_rate_pct}%`, `${g.trades} / ${r.trades} trades`],
+    ['Avg Trade', `${g.avg_trade_bp > 0 ? '+' : ''}${g.avg_trade_bp} bp`, `Cost: ${d.params.cost_bp} bp`, g.avg_trade_bp >= 0 ? 'up' : 'down'],
+    ['Max DD', `${g.max_drawdown_pct}%`, `Raw: ${r.max_drawdown_pct}%`, 'down'],
+    ['Calmar / Sharpe', `${g.calmar ?? '—'} / ${g.sharpe ?? '—'}`, `Sortino: ${g.sortino ?? '—'}`],
+    ['Profit Factor', `${g.profit_factor ?? '—'}`, `Streaks +${g.max_win_streak} / -${g.max_loss_streak}`],
+  ].map(([lbl, num, sub, cls]) => `<div class="kpi"><div class="lbl">${lbl}</div><div class="num ${cls||''}">${num}</div><div class="sub-num">${sub}</div></div>`).join('');
+
+  lastCurve = d.equity_curve || [];
+  drawEquity();
+
+  const tb = document.getElementById('bt-tbody');
+  if (!d.trades || !d.trades.length) {
+    tb.innerHTML = `<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:16px">No sessions match this time window & calendar filter in local DB yet.</td></tr>`;
+    return;
+  }
+  tb.innerHTML = d.trades.map(t => `
+    <tr>
+      <td>${t.date}</td><td>${t.weekday}</td><td>${t.entry_time} → ${t.exit_time}</td>
+      <td>${fmtNum(t.entry_price, 3)}</td><td>${fmtNum(t.exit_price, 3)}</td>
+      <td>${t.exit_reason}</td>
+      <td class="${t.gross_bp>=0?'up':'down'}">${t.gross_bp>0?'+':''}${t.gross_bp}</td>
+      <td class="${t.net_bp>=0?'up':'down'}"><strong>${t.net_bp>0?'+':''}${t.net_bp}</strong></td>
+      <td class="${t.net_pct>=0?'up':'down'}">${t.net_pct>0?'+':''}${t.net_pct}%</td>
+      <td><span class="badge ${t.switch_state==='ACTIVE'?'b-ok':(t.switch_state==='PAUSED'?'b-err':'b-warn')}">${t.switch_state}</span></td>
+      <td>${t.taken ? '✓' : 'SKIP'}</td>
+    </tr>`).join('');
+}
+
+function drawEquity() {
+  const cv = document.getElementById('eq-chart');
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth || 760, H = 240;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr); ctx.clearRect(0, 0, W, H);
+  if (!lastCurve.length) {
+    ctx.fillStyle = '#746753'; ctx.font = '13px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('No trade history for this rule yet — data builds up daily.', W/2, H/2);
+    return;
+  }
+  const vals = [10000];
+  lastCurve.forEach(p => { vals.push(p.raw_equity); vals.push(p.guarded_equity); });
+  let minV = Math.min(...vals), maxV = Math.max(...vals);
+  if (minV === maxV) { minV -= 50; maxV += 50; }
+  const padL = 12, padR = 66, padT = 14, padB = 22;
+  const cW = W - padL - padR, cH = H - padT - padB;
+  const yOf = v => padT + cH - ((v - minV) / (maxV - minV)) * cH;
+  const xOf = i => padL + (lastCurve.length === 1 ? cW/2 : (i / (lastCurve.length - 1)) * cW);
+
+  ctx.strokeStyle = '#e5d9c0'; ctx.lineWidth = 1; ctx.fillStyle = '#746753'; ctx.font = '11px monospace';
+  for (let i = 0; i <= 4; i++) {
+    const v = minV + (maxV - minV) * i / 4;
+    const y = yOf(v);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillText(Math.round(v).toString(), W - padR + 6, y + 4);
+  }
+  // Raw dashed
+  ctx.save(); ctx.strokeStyle = '#9b6b43'; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); lastCurve.forEach((p, i) => i ? ctx.lineTo(xOf(i), yOf(p.raw_equity)) : ctx.moveTo(xOf(i), yOf(p.raw_equity))); ctx.stroke(); ctx.restore();
+  // Guarded solid
+  ctx.strokeStyle = '#2f7d42'; ctx.lineWidth = 2.4;
+  ctx.beginPath(); lastCurve.forEach((p, i) => i ? ctx.lineTo(xOf(i), yOf(p.guarded_equity)) : ctx.moveTo(xOf(i), yOf(p.guarded_equity))); ctx.stroke();
+  ctx.fillStyle = '#746753'; ctx.textAlign = 'center';
+  ctx.fillText(lastCurve[0].date, xOf(0) + 18, H - 5);
+  ctx.fillText(lastCurve[lastCurve.length - 1].date, xOf(lastCurve.length - 1) - 18, H - 5);
+}
+
+async function loadScanner(doFetch) {
+  const btn = document.getElementById('sc-fetch-btn');
+  if (doFetch) { btn.disabled = true; btn.textContent = 'Loading Yahoo daily…'; }
+  try {
+    const mkt = document.getElementById('sc-mkt').value;
+    const res = await fetch(`/api/strategies/scanner?market=${mkt}&fetch=${doFetch ? '1' : '0'}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const tb = document.getElementById('sc-tbody');
+    tb.innerHTML = (data.items || []).map(it => {
+      const dq = it.data_quality || {};
+      const d = it.daily || {};
+      const dqCls = dq.ready ? 'b-ok' : (dq.status === 'GAPS' ? 'b-err' : 'b-warn');
+      const ibsCls = !d.available ? 'b-neu' : (d.ibs < 0.2 ? 'b-ok' : (d.ibs > 0.8 ? 'b-warn' : 'b-neu'));
+      const smaCls = !d.available ? 'b-neu' : (d.regime_score >= 3 ? 'b-ok' : (d.regime_score >= 2 ? 'b-warn' : 'b-err'));
+      const mk = ok => ok === true ? '✓' : (ok === false ? '✗' : '—');
+      return `
+        <tr>
+          <td><strong>${esc(it.instrument.symbol)}</strong></td>
+          <td>${it.market}</td>
+          <td><span class="badge ${dqCls}">${dq.status} ${dq.recent_ok}/${dq.recent_expected}</span></td>
+          <td>${dq.total_bars}</td>
+          <td>${d.available ? d.ibs.toFixed(3) : '—'}</td>
+          <td><span class="badge ${ibsCls}">${d.available ? d.ibs_signal : 'cached=0'}</span></td>
+          <td>${d.available && d.atr20_pct !== null ? d.atr20_pct.toFixed(2) + '%' : '—'}</td>
+          <td>${d.available && d.stop_2_5_atr_price !== null ? `${fmtNum(d.stop_2_5_atr_price)} (-${d.stop_2_5_atr_pct}%)` : '—'}</td>
+          <td><span class="badge ${smaCls}">${d.available ? `${d.regime_score}/${d.regime_max} (${d.regime_alloc_pct}%)` : '—'}</span></td>
+          <td>${d.available ? `${mk(d.above_sma50)} / ${mk(d.above_sma150)} / ${mk(d.above_sma200)}` : '—'}</td>
+          <td>${d.available ? d.pos_52w_pct + '%' : '—'}</td>
+          <td><a class="btn" style="padding:3px 8px;font-size:.74rem" href="/instrument/${it.instrument.id}?tf=5m">5m →</a></td>
+        </tr>`;
+    }).join('');
+  } finally {
+    if (doFetch) { btn.disabled = false; btn.textContent = '↻ Fetch Yahoo Daily (IBS / ATR / SMA)'; }
+  }
+}
+
+window.addEventListener('resize', drawEquity);
+init();
+</script>
+</body>
+</html>

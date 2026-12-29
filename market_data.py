@@ -106,6 +106,75 @@ def fetch_benchmark_index(symbol, display_name=None):
             return cached[1] if cached else None
 
 
+_daily_cache_lock = threading.Lock()
+_daily_cache = {}  # symbol -> (epoch_sec, list[dict])
+_DAILY_CACHE_TTL_SEC = 1800  # 30 minutes
+
+
+def fetch_daily_history(symbol, range_str="1y"):
+    """
+    Fetch daily OHLCV bars from Yahoo Finance with 30-minute in-memory cache.
+    Used for IBS, ATR(20), and SMA 50/150/200 trend regime indicators.
+    """
+    sym = (symbol or "").strip()
+    if not sym:
+        return []
+    key = (sym.upper(), range_str)
+    now = time.time()
+    with _daily_cache_lock:
+        cached = _daily_cache.get(key)
+        if cached and (now - cached[0]) < _DAILY_CACHE_TTL_SEC:
+            return cached[1]
+
+    try:
+        enc = urllib.parse.quote(sym, safe="")
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{enc}?interval=1d&range={range_str}"
+        root = _http_json(url, timeout=10)
+        res = ((root.get("chart") or {}).get("result") or [None])[0]
+        if not res:
+            return []
+        ts_list = res.get("timestamp") or []
+        quote = ((res.get("indicators") or {}).get("quote") or [{}])[0] or {}
+        opens = quote.get("open") or []
+        highs = quote.get("high") or []
+        lows = quote.get("low") or []
+        closes = quote.get("close") or []
+        vols = quote.get("volume") or []
+
+        bars = []
+        for i, ts in enumerate(ts_list):
+            if ts is None:
+                continue
+            o = _safe_float(opens[i]) if i < len(opens) else None
+            h = _safe_float(highs[i]) if i < len(highs) else None
+            l = _safe_float(lows[i]) if i < len(lows) else None
+            c = _safe_float(closes[i]) if i < len(closes) else None
+            v = _safe_float(vols[i]) if i < len(vols) else None
+            if c is None or h is None or l is None:
+                continue
+            dt_str = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+            bars.append({
+                "date": dt_str,
+                "open": round(o, 4) if o is not None else round(c, 4),
+                "high": round(h, 4),
+                "low": round(l, 4),
+                "close": round(c, 4),
+                "volume": v,
+            })
+        # Deduplicate by date keeping last bar
+        dedup = {}
+        for b in bars:
+            dedup[b["date"]] = b
+        out = [dedup[k] for k in sorted(dedup.keys())]
+        with _daily_cache_lock:
+            _daily_cache[key] = (now, out)
+        return out
+    except Exception:
+        with _daily_cache_lock:
+            cached = _daily_cache.get(key)
+            return cached[1] if cached else []
+
+
 # ---------------------------------------------------------------------------
 # URL parsing & ISIN discovery
 # ---------------------------------------------------------------------------

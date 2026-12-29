@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9b6b43">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Stock Market Tracker — Guide & Documentation</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    .hero-row { margin-bottom:14px; }
+    .hero-row h1 { margin:0; font-size:clamp(1.5rem,3.2vw,2.1rem); }
+    .sub { color:var(--muted); font-size:.9rem; margin-top:4px; }
+    .panel {
+      background:var(--soft); border:1px solid var(--line); border-radius:15px;
+      padding:18px; margin-bottom:14px; box-shadow:0 4px 18px rgba(63,53,40,.06);
+    }
+    .panel h2 { margin:0 0 8px; font-size:1.18rem; color:var(--ink); display:flex; align-items:center; gap:8px; }
+    .panel p, .panel li { font-size:.9rem; line-height:1.58; color:#4b3f2f; }
+    .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:12px; margin-top:10px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:13px 14px; }
+    .card h3 { margin:0 0 5px; font-size:.98rem; }
+    .mock-bar {
+      background:linear-gradient(90deg, #1b1712, #262018); color:#e8dec8; border-radius:10px;
+      padding:10px 14px; display:flex; flex-wrap:wrap; align-items:center; gap:9px;
+      font:12px "Cascadia Mono", Consolas, monospace; margin:10px 0 12px;
+    }
+    .m-led { width:10px; height:10px; border-radius:50%; background:#5be07c; display:inline-block; }
+    .m-chip { background:rgba(255,250,240,.1); border:1px solid rgba(255,250,240,.22); border-radius:999px; padding:2px 9px; font-size:11px; }
+    .m-chip.hl { border-color:#f4c152; color:#f4c152; font-weight:700; }
+    .code-box {
+      background:#231e17; color:#f2e7cf; border-radius:9px; padding:10px 12px;
+      font:12.5px/1.5 "Cascadia Mono", Consolas, monospace; overflow-x:auto; margin:8px 0;
+    }
+    .callout { background:#f7ebd1; border-left:4px solid #b8860b; border-radius:8px; padding:10px 13px; font-size:.86rem; color:#543e00; margin-top:10px; }
+    table { width:100%; border-collapse:collapse; font-size:.84rem; margin-top:8px; }
+    th, td { text-align:left; padding:7px 9px; border-bottom:1px solid #e4d8be; }
+    th { background:#eadcc1; }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <div class="hero-row">
+    <h1 data-i18n="guide_title">User Guide & How Everything Works</h1>
+    <div class="sub" data-i18n="guide_sub">Complete explanation of the live telemetry bar, Cycle #N, session candle counts, Session Calendar, and the 4 quantitative modules (A–D).</div>
+  </div>
+
+  <!-- CYCLE #N & LIVE TOP BAR -->
+  <section class="panel" id="cycle">
+    <h2>🟢 <span data-i18n="g_cycle_title">Top Live Bar & What "Cycle #2" Means</span></h2>
+    <div class="mock-bar">
+      <span class="m-led"></span>
+      <span class="m-chip" style="color:#5be07c;border-color:#5be07c">LIVE / ŻYJE</span>
+      <span style="flex:1;min-width:160px">23:55:12 · Yahoo · Saved AAPL, NVDA, PKO.WA…</span>
+      <span class="m-chip hl">Cycle #2</span>
+      <span class="m-chip">42s</span>
+      <span class="m-chip">↻ Refresh</span>
+      <span class="m-chip">Logs</span>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Cycle #N (Cykl #2)</h3>
+        <p data-i18n="g_cycle_p"><strong>Cykl #N</strong> is the background collector's poll iteration counter since the server started. <code>Cycle #1</code> is the very first fetch after launch (including historical backfill); <code>Cycle #2</code> means the collector completed its second full minute cycle and updated your candles in MariaDB. It proves the app is actively alive without needing a black console window!</p>
+      </div>
+      <div class="card">
+        <h3>LED, Countdown & Logs Drawer</h3>
+        <ul>
+          <li><strong style="color:#2f7d42">Green LED:</strong> Collector idle & healthy, waiting for next cycle.</li>
+          <li><strong style="color:#b8860b">Amber LED + sweep bar:</strong> Actively fetching API quotes right now.</li>
+          <li><strong style="color:#a63d35">Red LED:</strong> Last cycle hit an error — click <strong>Logs</strong> to inspect immediately.</li>
+          <li><strong>42s chip:</strong> Seconds until the next automatic background refresh.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- WHY 470 CANDLES? -->
+  <section class="panel" id="sessions">
+    <h2>📅 <span data-i18n="g_sess_title">Why Does "REGULAR" Show 470 Candles on GPW vs 390 on US?</span></h2>
+    <p data-i18n="g_sess_p">Every exchange has different trading hours — so the number of 1-minute candles in a full <strong>REGULAR</strong> session depends on the market:</p>
+    <table>
+      <thead><tr><th>Exchange / Market</th><th>Regular Session (Local)</th><th>Regular 1m Candles</th><th>Extended Sessions</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Poland (GPW / XWAR)</strong></td><td>09:00–17:00 CET (8h)</td><td><strong>~470–480</strong></td><td>— (no pre/after)</td></tr>
+        <tr><td><strong>USA (NYSE / NASDAQ)</strong></td><td>09:30–16:00 ET (6.5h)</td><td><strong>390</strong></td><td>PRE-MARKET (04:00–09:30 ET) + AFTER-HOURS (16:00–20:00 ET)</td></tr>
+        <tr><td><strong>Germany (XETRA)</strong></td><td>09:00–17:30 CET (8.5h)</td><td><strong>~510</strong></td><td>Frankfurt / Retail Ext (08:00–22:00 CET)</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:8px">In v4, every phase card on <strong>Charts</strong> now displays the <strong>exact session date and local + Warsaw time range</strong> (for example: <code>REGULAR · 2026-12-29 · 09:00–17:02 CET</code>) so you always know which day produced those candles.</p>
+  </section>
+
+  <!-- SESSION CALENDAR & CANDLE UID -->
+  <section class="panel" id="calendar">
+    <h2>🗓 <span data-i18n="g_cal_title">Session Calendar & Unique Candle Signature (candle_uid)</span></h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>Exchange Session Calendar (<code>/calendar</code>)</h3>
+        <p>Pick an exchange (<strong>US / GPW / DE</strong>) and month. Each day cell shows how many stocks have stored candles, the % of bullish candles, and total volume. Colored dots mark special institutional dates: <strong>Settlement days (5/10/15/20/25/30)</strong>, <strong>Month-end (last 2 business days)</strong>, and <strong>3rd Friday OpEx</strong>. Click any date to drill down into every stock's OHLC, IBS, and jump straight to its chart!</p>
+      </div>
+      <div class="card">
+        <h3>Deterministic Signature (<code>candle_uid</code>)</h3>
+        <div class="code-box">20261229-1530-XNAS-NVDA-1m<br>└─Date─┘ └UTC┘ └MIC┘ └Sym┘ └TF┘</div>
+        <p>Guarantees zero duplicate bars in MariaDB even if both your PC/Synology and the always-on <strong>Stock Clock One</strong> Android phone push the same minute bucket.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 PORTED STRATEGIES -->
+  <section class="panel" id="strategies">
+    <h2>🧠 <span data-i18n="g_strat_title">4 Quantitative Modules Adapted from AI Trading Contest</span></h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>A. Paper Tester + Safety Switch <em>(Claude)</em></h3>
+        <p>Tests any time-window hypothesis in <strong>Warsaw time</strong> (e.g. <em>15:30–17:30 PL, Long</em>) with strict zero look-ahead (entry at open, exit at close or intrabar stop-loss) and round-trip costs in basis points (<code>bp</code>). Before every trade, the rolling sum of the last <code>N</code> paper returns is checked: if <code>≤ 0</code>, the switch automatically flips to <strong>⏸ PAUSED</strong> until edge returns!</p>
+      </div>
+      <div class="card">
+        <h3>B. Daily IBS + ATR(20) + SMA Regime <em>(Gemini + Grok)</em></h3>
+        <p><strong>IBS = (Close − Low) / (High − Low)</strong>: values <code>&lt; 0.20</code> indicate closing near the day's low (dip/mean-reversion zone); <code>&gt; 0.80</code> signals strong momentum. <strong>ATR(20)</strong> quantifies volatility and displays a <code>2.5×ATR</code> educational reference stop. <strong>Grok's SMA Regime</strong> scores price above <code>SMA50 / SMA150 / SMA200</code> (<code>0/3 – 3/3</code>).</p>
+      </div>
+      <div class="card">
+        <h3>C. Opening Range Breakout — ORB 30m <em>(ChatGPT)</em></h3>
+        <p>Highlights the first <strong>30 minutes</strong> of the regular session directly on the chart with a shaded amber box and dashed High/Low lines. Compares range width against the <strong>20-day median</strong> and marks the first breakout candle whose body is <strong>≥ 50%</strong> of its full range.</p>
+      </div>
+      <div class="card">
+        <h3>D. Data Quality Gate & Calendar Filters <em>(Claude)</em></h3>
+        <p>Checks the last 12 bars for missing gaps before trusting intraday statistics (<code>OK / GAPS / WARMUP</code>). Extends the Warsaw hourly heatmap with <strong>day-of-week</strong> (Mon–Fri) and <strong>special calendar days</strong> (5/10/15/20/25/30 settlement, month-end, 3rd Friday OpEx).</p>
+      </div>
+    </div>
+    <div class="callout">
+      ⚠️ <strong>Important Gemini Lesson (Gap-Down Risk):</strong> In the contest, calculating position size limits on <em>yesterday's close</em> while entering at <em>today's open</em> caused oversized exposure after gap-downs (55.9% max drawdown). Never size real positions off stale close prices — and remember this entire application is strictly for <strong>educational observation & paper tracking</strong>, not financial advice.
+    </div>
+  </section>
+
+  <section class="panel" style="font-size:.83rem;color:var(--muted);text-align:center">
+    Stock Market Tracker · Built with <strong>Antigravity (Google DeepMind)</strong> · Open Source · Languages: PL / EN / DE
+  </section>
+</main>
+</body>
+</html>

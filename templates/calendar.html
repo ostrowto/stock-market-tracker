@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9b6b43">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Stock Market Tracker — Session Calendar</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    .hero-row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:10px; margin-bottom:12px; }
+    .hero-row h1 { margin:0; font-size:clamp(1.4rem,3vw,1.95rem); }
+    .sub { color:var(--muted); font-size:.86rem; margin-top:3px; }
+    .controls-bar {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;
+      background:var(--soft); border:1px solid var(--line); border-radius:12px; padding:9px 12px; margin-bottom:12px;
+    }
+    .grp { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+    .panel {
+      background:var(--soft); border:1px solid var(--line); border-radius:15px;
+      padding:15px; margin-bottom:14px; box-shadow:0 4px 18px rgba(63,53,40,.06);
+    }
+    .legend-row { display:flex; flex-wrap:wrap; gap:10px; font-size:.77rem; color:var(--muted); margin-bottom:10px; align-items:center; }
+    .tag-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:3px; }
+    .tag-set { background:#b8860b; } .tag-me { background:#5a6e91; } .tag-opex { background:#a63d35; }
+    .cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; }
+    .cal-hdr { text-align:center; font-size:.74rem; font-weight:700; color:var(--muted); text-transform:uppercase; padding:4px 0; }
+    .cal-cell {
+      min-height:84px; background:var(--card); border:1px solid var(--line); border-radius:10px;
+      padding:6px 7px; display:flex; flex-direction:column; justify-content:space-between;
+      cursor:pointer; transition:border-color .12s, transform .1s, box-shadow .12s;
+      font-size:.76rem;
+    }
+    .cal-cell:hover:not(.empty-cell) { border-color:var(--accent); transform:translateY(-1px); box-shadow:0 4px 12px rgba(63,53,40,.09); }
+    .cal-cell.empty-cell { background:transparent; border:0; cursor:default; }
+    .cal-cell.weekend { background:#ede5d4; opacity:.7; }
+    .cal-cell.has-data { background:#f8f3e6; border-color:#c8b691; }
+    .cal-cell.bullish { background:linear-gradient(180deg, #f3faf3 0%, #e4f1e4 100%); border-color:#9cc2a0; }
+    .cal-cell.bearish { background:linear-gradient(180deg, #fbf3f1 0%, #f4e1dc 100%); border-color:#d4a59e; }
+    .cal-cell.selected { outline:2.5px solid var(--accent); outline-offset:1px; }
+    .cal-top { display:flex; justify-content:space-between; align-items:center; }
+    .cal-day-num { font-weight:800; font-size:.88rem; }
+    .cal-dots { display:flex; gap:3px; align-items:center; }
+    .cal-meta { font-size:.69rem; color:var(--muted); line-height:1.25; }
+    .cal-bar { height:5px; border-radius:4px; background:#dfd4be; overflow:hidden; display:flex; margin-top:3px; }
+    .cal-bar .u { background:var(--up); } .cal-bar .d { background:var(--down); }
+
+    .table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:11px; background:var(--card); }
+    table { width:100%; border-collapse:collapse; font-size:.81rem; font-variant-numeric:tabular-nums; }
+    thead th { text-align:left; padding:8px; background:#eadcc1; border-bottom:1px solid var(--line); white-space:nowrap; }
+    tbody td { padding:7px 8px; border-bottom:1px solid #e6dac2; white-space:nowrap; }
+    .tag-pill { display:inline-block; font-size:.68rem; font-weight:700; padding:2px 6px; border-radius:999px; margin-right:3px; }
+    .tp-set { background:#f7ebd1; color:#8f5e00; }
+    .tp-me { background:#dfe6f2; color:#334a73; }
+    .tp-opex { background:var(--down-bg); color:var(--down); }
+    @media(max-width:720px) {
+      .cal-cell { min-height:60px; padding:4px; }
+      .cal-meta { display:none; }
+    }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <div class="hero-row">
+    <div>
+      <h1 data-i18n="cal_title">Session Calendar by Exchange</h1>
+      <div class="sub" data-i18n="cal_sub">Click any trading date to inspect stored historical sessions, phases, IBS, and volume</div>
+    </div>
+    <a class="btn" href="/guide#calendar" style="font-size:.82rem">ⓘ <span data-i18n="nav_guide">Guide</span></a>
+  </div>
+
+  <div class="controls-bar">
+    <div class="grp" id="cal-markets">
+      <button class="btn active" type="button" data-mkt="US" data-i18n="market_us">USA (NYSE/NASDAQ)</button>
+      <button class="btn" type="button" data-mkt="GPW" data-i18n="market_pl">Poland (GPW)</button>
+      <button class="btn" type="button" data-mkt="DE" data-i18n="market_de">Germany (XETRA)</button>
+      <button class="btn" type="button" data-mkt="ALL" data-i18n="market_all">All</button>
+    </div>
+    <div class="grp">
+      <button class="btn" type="button" onclick="shiftMonth(-1)">‹</button>
+      <strong id="month-label" style="min-width:130px;text-align:center">—</strong>
+      <button class="btn" type="button" onclick="shiftMonth(1)">›</button>
+      <select id="cal-tf" onchange="loadCalendar()">
+        <option value="1m" selected>1m</option>
+        <option value="5m">5m</option>
+        <option value="15m">15m</option>
+        <option value="1h">1h</option>
+      </select>
+    </div>
+  </div>
+
+  <section class="panel">
+    <div class="legend-row">
+      <span><span class="tag-dot tag-set"></span><span data-i18n="cal_leg_set">Settlement (5/10/15/20/25/30)</span></span>
+      <span><span class="tag-dot tag-me"></span><span data-i18n="cal_leg_me">Month-end (last 2 bus. days)</span></span>
+      <span><span class="tag-dot tag-opex"></span><span data-i18n="cal_leg_opex">3rd Friday (OpEx)</span></span>
+    </div>
+    <div class="cal-grid" id="cal-headers"></div>
+    <div class="cal-grid" id="cal-body" style="margin-top:4px"></div>
+  </section>
+
+  <section class="panel" id="day-detail-panel" style="display:none">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+      <div>
+        <h2 style="margin:0;font-size:1.15rem" id="dd-title">—</h2>
+        <div class="sub" id="dd-sub">—</div>
+      </div>
+      <div id="dd-tags"></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Ticker</th><th>Name</th><th>Local</th><th>PL</th>
+            <th>O</th><th>H</th><th>L</th><th>C</th>
+            <th>%</th><th>IBS</th><th>Candles</th><th>▲ / ▼ / —</th><th>Volume</th><th>Phases</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="dd-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+const nowD = new Date();
+let calYear = nowD.getFullYear();
+let calMonth = nowD.getMonth() + 1;
+let calMarket = 'US';
+let selectedDate = null;
+
+function esc(t) { const d = document.createElement('div'); d.textContent = t || ''; return d.innerHTML; }
+function fmtNum(v, d=null) {
+  if (v === null || v === undefined || Number.isNaN(v)) return '—';
+  const dig = d !== null ? d : (Math.abs(v) < 20 ? 3 : 2);
+  return Number(v).toLocaleString(window.SMT_I18N.getLocale(), {minimumFractionDigits:dig, maximumFractionDigits:dig});
+}
+function fmtVol(v) {
+  if (v === null || v === undefined) return '—';
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'k';
+  return Math.round(v).toLocaleString(window.SMT_I18N.getLocale());
+}
+function renderTagPills(tags) {
+  return (tags || []).map(tg => {
+    if (tg === 'settlement') return `<span class="tag-pill tp-set">5-30</span>`;
+    if (tg === 'month_end') return `<span class="tag-pill tp-me">Month-End</span>`;
+    if (tg === 'opex') return `<span class="tag-pill tp-opex">OpEx</span>`;
+    return '';
+  }).join('');
+}
+function shiftMonth(delta) {
+  calMonth += delta;
+  if (calMonth < 1) { calMonth = 12; calYear -= 1; }
+  if (calMonth > 12) { calMonth = 1; calYear += 1; }
+  loadCalendar();
+}
+
+async function loadCalendar() {
+  const tf = document.getElementById('cal-tf').value;
+  const loc = window.SMT_I18N.getLocale();
+  document.getElementById('month-label').textContent = new Date(calYear, calMonth - 1, 1).toLocaleString(loc, {month:'long', year:'numeric'});
+
+  const wdNames = [];
+  for (let i = 0; i < 7; i++) {
+    // 2024-01-01 was Monday
+    wdNames.push(new Date(2024, 0, 1 + i).toLocaleString(loc, {weekday:'short'}));
+  }
+  document.getElementById('cal-headers').innerHTML = wdNames.map(w => `<div class="cal-hdr">${esc(w)}</div>`).join('');
+
+  const res = await fetch(`/api/calendar?market=${calMarket}&year=${calYear}&month=${calMonth}&tf=${tf}`);
+  if (!res.ok) return;
+  const data = await res.json();
+
+  const cells = [];
+  for (let i = 0; i < data.first_weekday; i++) {
+    cells.push(`<div class="cal-cell empty-cell"></div>`);
+  }
+  let autoPick = null;
+  for (const d of data.days) {
+    if (d.candles > 0) autoPick = d.date;
+    const cls = ['cal-cell'];
+    if (d.is_weekend && !d.candles) cls.push('weekend');
+    if (d.candles > 0) {
+      cls.push('has-data');
+      if (d.up_pct >= 52) cls.push('bullish');
+      else if (d.up_pct > 0 && d.up_pct <= 48) cls.push('bearish');
+    }
+    if (selectedDate === d.date) cls.push('selected');
+    const dots = (d.tags || []).map(tg =>
+      `<span class="tag-dot ${tg==='settlement'?'tag-set':(tg==='month_end'?'tag-me':'tag-opex')}" title="${tg}"></span>`
+    ).join('');
+    const downPct = d.candles ? (d.down / d.candles * 100) : 0;
+    const bodyHtml = d.candles > 0 ? `
+      <div class="cal-meta">
+        <div><strong>${d.instruments_count}/${d.total_instruments}</strong> · ${d.candles} sw.</div>
+        <div><span class="up">▲${d.up_pct}%</span> · ${fmtVol(d.volume)}</div>
+        <div class="cal-bar"><span class="u" style="width:${d.up_pct}%"></span><span class="d" style="width:${downPct}%"></span></div>
+      </div>` : `<div class="cal-meta" style="opacity:.45">—</div>`;
+
+    cells.push(`<div class="${cls.join(' ')}" data-date="${d.date}" onclick="selectDate('${d.date}')">
+      <div class="cal-top"><span class="cal-day-num">${d.day}</span><span class="cal-dots">${dots}</span></div>
+      ${bodyHtml}
+    </div>`);
+  }
+  document.getElementById('cal-body').innerHTML = cells.join('');
+
+  if (!selectedDate && autoPick) {
+    selectDate(autoPick);
+  }
+}
+
+async function selectDate(dateStr) {
+  selectedDate = dateStr;
+  document.querySelectorAll('#cal-body .cal-cell').forEach(el => {
+    el.classList.toggle('selected', el.dataset.date === dateStr);
+  });
+  const tf = document.getElementById('cal-tf').value;
+  const res = await fetch(`/api/calendar/day?market=${calMarket}&date=${dateStr}&tf=${tf}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  const panel = document.getElementById('day-detail-panel');
+  panel.style.display = '';
+  document.getElementById('dd-title').textContent = `📅 ${data.date} · ${data.market} (${tf})`;
+  document.getElementById('dd-sub').textContent = `${data.items.length} instrument(s) with recorded candles`;
+  document.getElementById('dd-tags').innerHTML = renderTagPills(data.tags);
+
+  const tb = document.getElementById('dd-tbody');
+  if (!data.items.length) {
+    tb.innerHTML = `<tr><td colspan="15" style="text-align:center;color:var(--muted);padding:16px">Brak zapisanych świec w bazie dla tego dnia.</td></tr>`;
+    return;
+  }
+  tb.innerHTML = data.items.map(it => {
+    const cCls = it.change_pct > 0 ? 'up' : (it.change_pct < 0 ? 'down' : 'flat');
+    const ibsCls = it.ibs < 0.2 ? 'up' : (it.ibs > 0.8 ? 'down' : 'flat');
+    const phases = Object.entries(it.phases || {}).map(([k,v]) => `${k}:${v}`).join(' · ');
+    return `
+      <tr>
+        <td><strong>${esc(it.instrument.symbol)}</strong></td>
+        <td>${esc(it.instrument.name.split(' (')[0])}</td>
+        <td>${esc(it.range_local)}</td>
+        <td>${esc(it.range_warsaw)}</td>
+        <td>${fmtNum(it.open)}</td><td>${fmtNum(it.high)}</td><td>${fmtNum(it.low)}</td><td><strong>${fmtNum(it.close)}</strong></td>
+        <td class="${cCls}"><strong>${it.change_pct!==null?(it.change_pct>0?'+':'')+it.change_pct.toFixed(2)+'%':'—'}</strong></td>
+        <td class="${ibsCls}">${it.ibs.toFixed(3)}</td>
+        <td>${it.candles}</td>
+        <td><span class="up">${it.up}</span>/<span class="down">${it.down}</span>/<span class="flat">${it.flat}</span></td>
+        <td>${fmtVol(it.volume)}</td>
+        <td style="font-size:.73rem;color:var(--muted)">${esc(phases)}</td>
+        <td><a class="btn" style="padding:3px 8px;font-size:.75rem" href="/instrument/${it.instrument.id}?tf=${tf}&mode=session&date=${data.date}">Wykres →</a></td>
+      </tr>`;
+  }).join('');
+}
+
+document.querySelectorAll('#cal-markets button').forEach(btn => {
+  btn.onclick = () => {
+    calMarket = btn.dataset.mkt;
+    selectedDate = null;
+    document.querySelectorAll('#cal-markets button').forEach(b => b.classList.toggle('active', b === btn));
+    loadCalendar();
+  };
+});
+window.addEventListener('smt:lang', loadCalendar);
+loadCalendar();
+</script>
+</body>
+</html>
