@@ -48,6 +48,7 @@ class Instrument(Base):
     currency = Column(String(10))
     active = Column(Integer, default=1, nullable=False)
     main_view = Column(Integer, default=1, nullable=False)
+    pinned = Column(Integer, default=0, nullable=False)
     sort_order = Column(Integer, default=0, nullable=False)
     last_ingest_at = Column(DateTime)  # Last push received from Stock Clock One
     created_at = Column(DateTime)
@@ -83,6 +84,7 @@ class Instrument(Base):
             "currency": self.currency,
             "active": bool(self.active),
             "main_view": bool(self.main_view),
+            "pinned": bool(self.pinned),
             "sort_order": int(self.sort_order or 0),
             "last_ingest_at": self.last_ingest_at.isoformat(timespec="seconds") + "Z" if self.last_ingest_at else None,
             "created_at": self.created_at.isoformat(timespec="seconds") + "Z" if self.created_at else None,
@@ -207,6 +209,16 @@ DEFAULT_INSTRUMENTS = [
     _yahoo_entry("Rheinmetall AG", "RHM.DE", "XETR", "XETRA", "EUR"),
     _yahoo_entry("Merck KGaA", "MRK.DE", "XETR", "XETRA", "EUR"),
     _yahoo_entry("Beiersdorf AG", "BEI.DE", "XETR", "XETRA", "EUR"),
+    # 3 Major Crypto (24/7 UTC)
+    _yahoo_entry("Bitcoin", "BTC-USD", "CRYPTO", "CRYPTO", "USD"),
+    _yahoo_entry("Ethereum", "ETH-USD", "CRYPTO", "CRYPTO", "USD"),
+    _yahoo_entry("Solana", "SOL-USD", "CRYPTO", "CRYPTO", "USD"),
+    # Global Showcase: Asia, Saudi Arabia, China & Biotech ETF
+    _yahoo_entry("Toyota Motor Corp.", "7203.T", "XTKS", "TSE", "JPY"),
+    _yahoo_entry("Samsung Electronics", "005930.KS", "XKRX", "KRX", "KRW"),
+    _yahoo_entry("Saudi Aramco", "2222.SR", "XSAU", "TADAWUL", "SAR"),
+    _yahoo_entry("Tencent Holdings", "0700.HK", "XHKG", "HKEX", "HKD"),
+    _yahoo_entry("iShares Biotechnology ETF", "IBB", "XNAS", "NASDAQ", "USD"),
 ]
 
 
@@ -233,6 +245,7 @@ def init_database(seed_defaults=True):
         _ensure_column(conn, "instruments", "exchange", "exchange VARCHAR(40) NULL")
         _ensure_column(conn, "instruments", "url", "url VARCHAR(500) NULL")
         _ensure_column(conn, "instruments", "main_view", "main_view TINYINT NOT NULL DEFAULT 1")
+        _ensure_column(conn, "instruments", "pinned", "pinned TINYINT NOT NULL DEFAULT 0")
         _ensure_column(conn, "instruments", "sort_order", "sort_order INT NOT NULL DEFAULT 0")
         _ensure_column(conn, "instruments", "last_ingest_at", "last_ingest_at DATETIME NULL")
         _ensure_column(conn, "instruments", "created_at", "created_at DATETIME NULL")

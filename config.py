@@ -126,16 +126,34 @@ def make_candle_uid(bucket_utc_naive, venue_or_mic, symbol, timeframe):
 def resolve_market_profile(symbol, mic=None, exchange=None, currency=None):
     """
     Determine market session timezone, hours (local exchange time), and benchmark index.
+    Supports US, GPW, DE (XETRA/XFRA), Crypto 24/7, Japan (TSE), Korea (KRX),
+    Hong Kong / China (HKEX/SSE/SZSE), and Saudi Arabia (Tadawul).
     """
     sym = (symbol or "").upper()
     m = (mic or "").upper()
     ex = (exchange or "").upper()
     cur = (currency or "").upper()
 
+    if sym.endswith(("-USD", "-EUR", "-USDT")) or m in ("CRYPTO", "CCC") or ex in ("CRYPTO", "CCC"):
+        return {
+            "market": "CRYPTO",
+            "label": "Crypto (24/7 UTC)",
+            "tz": timezone.utc,
+            "tz_name": "UTC",
+            "pre_range": None,
+            "reg_range": "00:00–24:00 UTC (24/7)",
+            "post_range": None,
+            "expected_hours": 24,
+            "index_symbol": "BTC-USD",
+            "index_name": "Bitcoin",
+            "secondary_index": "ETH-USD",
+            "secondary_index_name": "Ethereum",
+        }
+
     if sym.endswith(".WA") or m == "XWAR" or cur == "PLN":
         return {
             "market": "GPW",
-            "label": "Warszawa (GPW)",
+            "label": "Warsaw (GPW)",
             "tz": WARSAW_TZ,
             "tz_name": "Europe/Warsaw",
             "pre_range": None,
@@ -151,7 +169,7 @@ def resolve_market_profile(symbol, mic=None, exchange=None, currency=None):
     if sym.endswith((".DE", ".F")) or m in ("XETR", "XFRA") or ex in ("GER", "FRA", "XETR", "XFRA") or sym.startswith(("XETR:", "XFRA:")):
         return {
             "market": "DE",
-            "label": "Niemcy (Xetra / Frankfurt)",
+            "label": "Germany (Xetra / Frankfurt)",
             "tz": BERLIN_TZ,
             "tz_name": "Europe/Berlin",
             "pre_range": "08:00–09:00 CET",
@@ -164,7 +182,87 @@ def resolve_market_profile(symbol, mic=None, exchange=None, currency=None):
             "secondary_index_name": "NASDAQ",
         }
 
-    # Default to US equities (NASDAQ / NYSE)
+    if sym.endswith(".T") or m == "XTKS" or ex in ("TSE", "JPX") or cur == "JPY":
+        return {
+            "market": "ASIA",
+            "label": "Tokyo (TSE)",
+            "tz": ZoneInfo("Asia/Tokyo"),
+            "tz_name": "Asia/Tokyo",
+            "pre_range": None,
+            "reg_range": "09:00–15:30 JST (01:00–07:30 PL)",
+            "post_range": None,
+            "expected_hours": 6,
+            "index_symbol": "^N225",
+            "index_name": "Nikkei 225",
+            "secondary_index": "^IXIC",
+            "secondary_index_name": "NASDAQ",
+        }
+
+    if sym.endswith((".KS", ".KQ")) or m == "XKRX" or ex in ("KRX", "KSC") or cur == "KRW":
+        return {
+            "market": "ASIA",
+            "label": "Seoul (KRX)",
+            "tz": ZoneInfo("Asia/Seoul"),
+            "tz_name": "Asia/Seoul",
+            "pre_range": None,
+            "reg_range": "09:00–15:30 KST (01:00–07:30 PL)",
+            "post_range": None,
+            "expected_hours": 6,
+            "index_symbol": "^KS11",
+            "index_name": "KOSPI",
+            "secondary_index": "^N225",
+            "secondary_index_name": "Nikkei 225",
+        }
+
+    if sym.endswith(".HK") or m == "XHKG" or ex in ("HKEX", "HKG") or cur == "HKD":
+        return {
+            "market": "ASIA",
+            "label": "Hong Kong (HKEX)",
+            "tz": ZoneInfo("Asia/Hong_Kong"),
+            "tz_name": "Asia/Hong_Kong",
+            "pre_range": None,
+            "reg_range": "09:30–16:00 HKT (02:30–09:00 PL)",
+            "post_range": None,
+            "expected_hours": 6,
+            "index_symbol": "^HSI",
+            "index_name": "Hang Seng",
+            "secondary_index": "^IXIC",
+            "secondary_index_name": "NASDAQ",
+        }
+
+    if sym.endswith((".SS", ".SZ")) or m in ("XSHG", "XSHE") or ex in ("SSE", "SHH", "SZSE") or cur == "CNY":
+        return {
+            "market": "ASIA",
+            "label": "China (SSE / SZSE)",
+            "tz": ZoneInfo("Asia/Shanghai"),
+            "tz_name": "Asia/Shanghai",
+            "pre_range": None,
+            "reg_range": "09:30–15:00 CST (02:30–08:00 PL)",
+            "post_range": None,
+            "expected_hours": 5,
+            "index_symbol": "000001.SS",
+            "index_name": "SSE Composite",
+            "secondary_index": "^HSI",
+            "secondary_index_name": "Hang Seng",
+        }
+
+    if sym.endswith(".SR") or m == "XSAU" or ex in ("TADAWUL", "SAU") or cur == "SAR":
+        return {
+            "market": "ME",
+            "label": "Riyadh (Tadawul)",
+            "tz": ZoneInfo("Asia/Riyadh"),
+            "tz_name": "Asia/Riyadh",
+            "pre_range": None,
+            "reg_range": "10:00–15:00 AST (Sun–Thu)",
+            "post_range": None,
+            "expected_hours": 5,
+            "index_symbol": "^TASI.SR",
+            "index_name": "TASI",
+            "secondary_index": "^GSPC",
+            "secondary_index_name": "S&P 500",
+        }
+
+    # Default to US equities & ETFs (NASDAQ / NYSE)
     return {
         "market": "US",
         "label": "USA (NASDAQ / NYSE)",

@@ -227,6 +227,93 @@ def synology_page():
 # JSON APIs
 # ---------------------------------------------------------------------------
 
+_today_stats_cache = {"ts": 0.0, "data": None}
+_today_stats_lock = threading.Lock()
+
+
+def get_today_db_stats(force=False):
+    """Return fast cached daily database ingestion stats (UTC day)."""
+    now_epoch = datetime.now(timezone.utc).timestamp()
+    with _today_stats_lock:
+        if not force and _today_stats_cache["data"] is not None and (now_epoch - _today_stats_cache["ts"]) < 15.0:
+            return _today_stats_cache["data"]
+
+    day_start = utc_now_naive().replace(hour=0, minute=0, second=0, microsecond=0)
+    db = SessionLocal()
+    try:
+        tf_rows = db.execute(
+            text("SELECT timeframe, COUNT(*) FROM candles WHERE updated_at >= :d GROUP BY timeframe"),
+            {"d": day_start},
+        ).fetchall()
+        tf_today = {tf: 0 for tf in TIMEFRAMES}
+        total_today = 0
+        for tf, cnt in tf_rows:
+            c = int(cnt or 0)
+            if tf in tf_today:
+                tf_today[tf] = c
+            total_today += c
+
+        orig_rows = db.execute(
+            text("SELECT ingest_origin, COUNT(*) FROM candles WHERE updated_at >= :d GROUP BY ingest_origin"),
+            {"d": day_start},
+        ).fetchall()
+        from_phone = 0
+        from_pull = 0
+        for orig, cnt in orig_rows:
+            if (orig or "").lower() == "stockclockone":
+                from_phone += int(cnt or 0)
+            else:
+                from_pull += int(cnt or 0)
+
+        syms_today = int(
+            db.execute(
+                text("SELECT COUNT(DISTINCT instrument_id) FROM candles WHERE updated_at >= :d"),
+                {"d": day_start},
+            ).scalar() or 0
+        )
+        logs_today = int(
+            db.execute(
+                text("SELECT COUNT(*) FROM logs WHERE occurred_at >= :d"),
+                {"d": day_start},
+            ).scalar() or 0
+        )
+        candles_total = int(db.execute(text("SELECT COUNT(*) FROM candles")).scalar() or 0)
+
+        payload = {
+            "date_utc": day_start.strftime("%Y-%m-%d"),
+            "candles_today": total_today,
+            "timeframes_today": tf_today,
+            "from_phone_today": from_phone,
+            "from_pull_today": from_pull,
+            "symbols_updated_today": syms_today,
+            "logs_today": logs_today,
+            "candles_total": candles_total,
+        }
+    except Exception:
+        payload = {
+            "date_utc": day_start.strftime("%Y-%m-%d"),
+            "candles_today": 0,
+            "timeframes_today": {tf: 0 for tf in TIMEFRAMES},
+            "from_phone_today": 0,
+            "from_pull_today": 0,
+            "symbols_updated_today": 0,
+            "logs_today": 0,
+            "candles_total": 0,
+        }
+    finally:
+        db.close()
+
+    with _today_stats_lock:
+        _today_stats_cache["ts"] = now_epoch
+        _today_stats_cache["data"] = payload
+    return payload
+
+
+@app.route("/api/db/today")
+def api_db_today():
+    return jsonify(get_today_db_stats(force=request.args.get("force") == "1"))
+
+
 @app.route("/api/status")
 def api_status():
     status = get_collector_status()
@@ -237,6 +324,7 @@ def api_status():
         status["active_instruments"] = 0
     finally:
         db.close()
+    status["today_stats"] = get_today_db_stats()
     return jsonify(status)
 
 
@@ -497,6 +585,27 @@ def api_reorder_instruments():
             _overview_cache.clear()
         add_log("UI", f"Zapisano nową kolejność {len(seen)} spółek", "OK", "ok")
         return jsonify(status="ok", reordered=len(seen))
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/pin", methods=["POST"])
+def api_toggle_pin(instrument_id):
+    body = request.get_json(silent=True) or {}
+    db = SessionLocal()
+    try:
+        inst = db.get(Instrument, instrument_id)
+        if not inst:
+            return jsonify(error="Instrument not found"), 404
+        if "pinned" in body:
+            inst.pinned = 1 if body["pinned"] else 0
+        else:
+            inst.pinned = 0 if inst.pinned else 1
+        inst.updated_at = utc_now_naive()
+        db.commit()
+        with _overview_cache_lock:
+            _overview_cache.clear()
+        return jsonify(status="ok", id=inst.id, symbol=inst.symbol, pinned=bool(inst.pinned))
     finally:
         db.close()
 
@@ -1424,6 +1533,7 @@ def api_synology_status():
                 "tables": tables,
             },
             "collector": get_collector_status(),
+            "today_stats": get_today_db_stats(),
             "files": _safe_export_files(),
             "storage_note": "Synology NAS / MariaDB ready — zero credentials exposed in UI.",
         })

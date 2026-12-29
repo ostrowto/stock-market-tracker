@@ -99,6 +99,17 @@
       market_us: 'USA (NYSE/NASDAQ)',
       market_pl: 'Polska (GPW)',
       market_de: 'Niemcy (XETRA/XFRA)',
+      market_crypto: 'Krypto (24/7)',
+      market_asia: 'Azja (JP/KR/HK/CN)',
+      market_me: 'Bliski Wschód (SA)',
+      pin_add: 'Przypnij na górze pod liderem ruchu',
+      pin_remove: 'Odepnij z góry',
+      pinned_section_title: 'Przypięte wykresy',
+      today_db_lbl: 'Dziś w bazie',
+      today_db_candles: 'świec',
+      today_db_phone: 'Tel',
+      today_db_pull: 'API',
+      today_db_logs: 'logów',
       det_mode_session: 'Sesja bieżąca (PRE + REG + AFTER)',
       det_mode_rolling: 'Okno przesuwne (ostatnie N świec)',
       det_window: 'Okno',
@@ -306,6 +317,17 @@
       market_us: 'USA (NYSE/NASDAQ)',
       market_pl: 'Poland (GPW)',
       market_de: 'Germany (XETRA/XFRA)',
+      market_crypto: 'Crypto (24/7)',
+      market_asia: 'Asia (JP/KR/HK/CN)',
+      market_me: 'Middle East (SA)',
+      pin_add: 'Pin directly below Top Mover',
+      pin_remove: 'Unpin chart',
+      pinned_section_title: 'Pinned Charts',
+      today_db_lbl: 'Saved Today',
+      today_db_candles: 'candles',
+      today_db_phone: 'Phone',
+      today_db_pull: 'API',
+      today_db_logs: 'logs',
       det_mode_session: 'Current Session (PRE + REG + AFTER)',
       det_mode_rolling: 'Rolling Window (last N candles)',
       det_window: 'Window',
@@ -513,6 +535,17 @@
       market_us: 'USA (NYSE/NASDAQ)',
       market_pl: 'Polen (GPW)',
       market_de: 'Deutschland (XETRA/XFRA)',
+      market_crypto: 'Krypto (24/7)',
+      market_asia: 'Asien (JP/KR/HK/CN)',
+      market_me: 'Nahost (SA)',
+      pin_add: 'Direkt unter Top-Bewegung anpinnen',
+      pin_remove: 'Anpinnen aufheben',
+      pinned_section_title: 'Angepinnte Charts',
+      today_db_lbl: 'Heute in DB',
+      today_db_candles: 'Kerzen',
+      today_db_phone: 'Tel',
+      today_db_pull: 'API',
+      today_db_logs: 'Logs',
       det_mode_session: 'Aktuelle Sitzung (PRE + REG + AFTER)',
       det_mode_rolling: 'Gleitendes Fenster (letzte N Kerzen)',
       det_window: 'Fenster',
@@ -633,8 +666,8 @@
       const saved = localStorage.getItem('smt_lang');
       if (saved && DICTS[saved]) return saved;
     } catch (e) {}
-    const nav = (navigator.language || 'pl').slice(0, 2).toLowerCase();
-    return DICTS[nav] ? nav : 'pl';
+    const nav = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    return DICTS[nav] ? nav : 'en';
   }
 
   let current = resolveInitialLang();

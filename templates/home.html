@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -123,10 +123,29 @@
     .card:hover { transform:translateY(-2px); box-shadow:0 8px 24px rgba(63,53,40,.11); border-color:var(--accent); }
     .grid.cols-1 .card { padding:18px 20px; }
     .card-top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+    .pin-btn {
+      border:1px solid var(--line); background:var(--card); color:var(--muted);
+      border-radius:8px; width:26px; height:26px; font-size:.95rem; line-height:1;
+      cursor:pointer; display:inline-flex; align-items:center; justify-content:center;
+      flex-shrink:0; transition:all .12s ease; padding:0;
+    }
+    .pin-btn:hover { border-color:#c7931d; color:#b87e00; background:#fff7df; }
+    .pin-btn.pinned { background:#ffefc2; border-color:#d49e1c; color:#b87e00; }
+    .card.is-pinned { border-color:#d49e1c; box-shadow:0 4px 18px rgba(184,126,0,.11); }
+    .pinned-sec { margin-bottom:14px; }
+    .pinned-head { display:flex; align-items:center; justify-content:space-between; margin:0 0 8px; font-size:.82rem; font-weight:800; color:#8f5e00; text-transform:uppercase; letter-spacing:.04em; }
+    .db-today-pill {
+      display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.75rem;
+      background:var(--soft); border:1px solid var(--line); border-radius:10px;
+      padding:6px 11px; margin-bottom:10px; text-decoration:none; color:var(--ink);
+    }
+    .db-today-pill:hover { border-color:var(--accent); }
+    .db-today-pill strong { font-weight:800; }
+    .db-today-sep { color:var(--muted); }
     .title { font-weight:700; font-size:1.02rem; line-height:1.25; }
     .grid.cols-1 .title { font-size:1.22rem; }
     .meta { color:var(--muted); font-size:.76rem; margin-top:2px; }
-    .badges { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
+    .badges { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; align-items:center; }
     .badge { font-size:.66rem; font-weight:700; padding:3px 7px; border-radius:999px; background:#e7dac0; color:#524432; text-transform:uppercase; white-space:nowrap; }
     .badge.phone { background:var(--up-bg); color:var(--up); }
     .price-row { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
@@ -200,6 +219,11 @@
     </div>
   </section>
 
+  <a class="db-today-pill" id="db-today-pill" href="/synology">
+    <span>🗄️ <strong data-i18n="today_db_lbl">Saved Today</strong>:</span>
+    <span id="db-today-text">—</span>
+  </a>
+
   <div class="idx-strip" id="idx-strip"></div>
 
   <div class="filter-bar">
@@ -208,6 +232,9 @@
       <button class="btn" type="button" data-mkt="US" data-i18n="market_us">USA (NYSE/NASDAQ)</button>
       <button class="btn" type="button" data-mkt="GPW" data-i18n="market_pl">Poland (GPW)</button>
       <button class="btn" type="button" data-mkt="DE" data-i18n="market_de">Germany (DAX)</button>
+      <button class="btn" type="button" data-mkt="CRYPTO" data-i18n="market_crypto">Crypto (24/7)</button>
+      <button class="btn" type="button" data-mkt="ASIA" data-i18n="market_asia">Asia (JP/KR/HK/CN)</button>
+      <button class="btn" type="button" data-mkt="ME" data-i18n="market_me">Middle East (SA)</button>
     </div>
     <div class="chip-row">
       <input class="search-in" type="search" id="home-search" data-i18n-ph="home_search_ph" placeholder="Filter company, ticker…">
@@ -246,6 +273,14 @@
 
   <!-- Sticky Top Mover Spotlight -->
   <div class="spotlight-wrap" id="spotlight-wrap" style="display:none"></div>
+
+  <!-- Star-Pinned Charts Section (directly below Top Mover) -->
+  <section class="pinned-sec" id="pinned-sec" style="display:none">
+    <div class="pinned-head">
+      <span>★ <span data-i18n="pinned_section_title">Pinned Charts</span> (<span id="pinned-count">0</span>)</span>
+    </div>
+    <div class="grid cols-3" id="pinned-cards"></div>
+  </section>
 
   <div class="grid cols-3" id="cards"></div>
 </main>
@@ -595,18 +630,13 @@ function renderOverview() {
   document.getElementById('stock-count').textContent = `${filtered.length} / ${(data.items || []).length}`;
   renderSpotlight(filtered);
 
-  const wrap = document.getElementById('cards');
-  if (!filtered.length) {
-    wrap.innerHTML = `<div class="empty">${t('home_empty')}</div>`;
-    return;
-  }
-
   const isRich = currentCols <= 2;
-  wrap.innerHTML = filtered.map(item => {
+  const renderCardHtml = item => {
     const inst = item.instrument;
     const latest = item.latest;
     const chg = item.session_change_pct;
     const dirClass = chg > 0 ? 'up-bg' : (chg < 0 ? 'down-bg' : 'flat');
+    const isPinned = Boolean(inst.pinned);
     const phoneBadge = latest && latest.ingest_origin === 'stockclockone' ? `<span class="badge phone">📱 ${t('live_phone')}</span>` : '';
     const pills = ['1m', '5m', '15m', '1h'].map(tf => renderTfPill(tf, (item.timeframes && item.timeframes[tf]) || {})).join('');
 
@@ -627,13 +657,17 @@ function renderOverview() {
       </div>` : '';
 
     return `
-      <a class="card" href="/instrument/${inst.id}?tf=1m&mode=${currentMode}">
+      <a class="card ${isPinned ? 'is-pinned' : ''}" href="/instrument/${inst.id}?tf=1m&mode=${currentMode}">
         <div class="card-top">
           <div>
             <div class="title">${inst.name}</div>
             <div class="meta">${inst.symbol}${inst.isin ? ' · ' + inst.isin : ''} · idx: ${item.market ? item.market.index_name : '—'}</div>
           </div>
-          <div class="badges">${phoneBadge}<span class="badge">${srcLabel(inst)}</span></div>
+          <div class="badges">
+            ${phoneBadge}
+            <span class="badge">${srcLabel(inst)}</span>
+            <button type="button" class="pin-btn ${isPinned ? 'pinned' : ''}" onclick="togglePin(event, ${inst.id})" title="${isPinned ? t('pin_remove') : t('pin_add')}" aria-label="${isPinned ? t('pin_remove') : t('pin_add')}">${isPinned ? '★' : '☆'}</button>
+          </div>
         </div>
         <div class="price-row">
           <div class="price">${latest ? fmtPrice(latest.close, latest.currency || inst.currency) : '—'}</div>
@@ -648,9 +682,36 @@ function renderOverview() {
           <span>Vol 1m: <strong>${fmtVol(item.timeframes['1m'].total_volume)}</strong></span>
         </div>
       </a>`;
-  }).join('');
+  };
 
-  filtered.forEach(item => {
+  const pinnedItems = filtered.filter(it => Boolean(it.instrument.pinned));
+  const regularItems = filtered.filter(it => !Boolean(it.instrument.pinned));
+
+  const pinnedSec = document.getElementById('pinned-sec');
+  const pinnedWrap = document.getElementById('pinned-cards');
+  pinnedWrap.className = `grid cols-${currentCols}`;
+  if (pinnedItems.length) {
+    pinnedSec.style.display = 'block';
+    document.getElementById('pinned-count').textContent = String(pinnedItems.length);
+    pinnedWrap.innerHTML = pinnedItems.map(renderCardHtml).join('');
+    pinnedItems.forEach(item => {
+      const cv = pinnedWrap.querySelector(`canvas[data-id="${item.instrument.id}"]`);
+      const sparkDir = item.sparkline && item.sparkline.length > 1
+        ? item.sparkline[item.sparkline.length - 1] - item.sparkline[0] : 0;
+      if (cv) drawSpark(cv, item.sparkline, sparkDir, item.sparkline_min, item.sparkline_max, item.sparkline_min_idx, item.sparkline_max_idx);
+    });
+  } else {
+    pinnedSec.style.display = 'none';
+    pinnedWrap.innerHTML = '';
+  }
+
+  const wrap = document.getElementById('cards');
+  if (!filtered.length) {
+    wrap.innerHTML = `<div class="empty">${t('home_empty')}</div>`;
+    return;
+  }
+  wrap.innerHTML = regularItems.map(renderCardHtml).join('');
+  regularItems.forEach(item => {
     const cv = wrap.querySelector(`canvas[data-id="${item.instrument.id}"]`);
     const sparkDir = item.sparkline && item.sparkline.length > 1
       ? item.sparkline[item.sparkline.length - 1] - item.sparkline[0] : 0;
@@ -658,10 +719,39 @@ function renderOverview() {
   });
 }
 
+async function togglePin(ev, instId) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  const res = await fetch(`/api/instruments/${instId}/pin`, { method: 'POST' });
+  if (!res.ok) return;
+  const d = await res.json();
+  if (cachedData && Array.isArray(cachedData.items)) {
+    const hit = cachedData.items.find(x => x.instrument.id === instId);
+    if (hit) hit.instrument.pinned = Boolean(d.pinned);
+  }
+  renderOverview();
+}
+
+async function loadTodayDbStats() {
+  try {
+    const res = await fetch('/api/db/today');
+    if (!res.ok) return;
+    const s = await res.json();
+    const tfs = s.timeframes_today || {};
+    document.getElementById('db-today-text').innerHTML =
+      `<strong>+${Number(s.candles_today || 0).toLocaleString()}</strong> ${t('today_db_candles')} ` +
+      `(1m: ${tfs['1m'] || 0} · 5m: ${tfs['5m'] || 0} · 15m: ${tfs['15m'] || 0} · 1h: ${tfs['1h'] || 0})` +
+      ` <span class="db-today-sep">|</span> ${t('today_db_phone')}: <strong>${s.from_phone_today || 0}</strong> · ${t('today_db_pull')}: <strong>${s.from_pull_today || 0}</strong>` +
+      ` <span class="db-today-sep">|</span> ${s.symbols_updated_today || 0} sym · <strong>${s.logs_today || 0}</strong> ${t('today_db_logs')}` +
+      ` <span class="db-today-sep">|</span> Archive: <strong>${Number(s.candles_total || 0).toLocaleString()}</strong>`;
+  } catch (e) {}
+}
+
 async function loadOverview() {
   const res = await fetch('/api/overview?mode=' + currentMode);
   cachedData = await res.json();
   renderOverview();
+  loadTodayDbStats();
 }
 
 function setMode(m) {

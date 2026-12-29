@@ -1,0 +1,152 @@
+# Strategy Playbook & Use-Case Scenarios (Dead-Rabbit Simple Edition)
+
+> 🌍 **README Languages:** [English](../README.md) · [Polski](../README.pl.md) · [Deutsch](../README.de.md)
+> 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](ARCHITECTURE.md)
+> 💡 All formulas below match the exact Python implementation inside [`strategies.py`](../strategies.py) and live interactively on **`/strategies`** (in **EN / PL / DE**).
+
+This guide explains the **4 quantitative strategies** inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) so simply that **even a dead rabbit could follow them**—paired with the exact math formulas, time deltas ($\Delta t$), worked numeric examples, and real-world caveats.
+
+> **Disclaimer:** Educational observation and paper-testing only. Not financial advice.
+
+---
+
+## Strategy A — Hourly Time Window + Safety Switch *(Claude Style)*
+
+### 🐇 Plain-Language Analogy
+Imagine running a **lemonade stand** every single day from **15:30 to 17:30 Warsaw time** (US market open).
+Before you buy lemons tomorrow, you add up your profit/loss from the **last $N$ days *after* paying for cups and sugar** (commissions + spread).
+- Total > 0 → **Green light (`ACTIVE`)**: open the stand.
+- Total ≤ 0 → **Red fuse (`PAUSED`)**: sit on your hands and stop bleeding cash until the paper results turn positive again!
+
+### 🧮 Exact Formula
+For every trade $k$ entered at the **open** of the first bar inside $[t_{\text{start}}, t_{\text{end}}]$ and exited at the window close (or intrabar Stop-Loss):
+
+$$r_{\text{gross}}(k) = s \cdot \frac{P_{\text{exit}}(k) - P_{\text{entry}}(k)}{P_{\text{entry}}(k)}, \quad s \in \{+1\text{ (long)}, -1\text{ (short)}\}$$
+
+$$r_{\text{net}}(k) = r_{\text{gross}}(k) - \frac{\text{cost}_{\text{bp}}}{10\,000}$$
+
+$$S_N(k) = \sum_{i = k - N}^{k - 1} r_{\text{net}}(i) \qquad \text{Switch}(k) = \begin{cases} \text{ACTIVE} & \text{if } S_N(k) > 0 \\ \text{PAUSED} & \text{if } S_N(k) \le 0 \end{cases}$$
+
+### ⏱ Time Delta ($\Delta t$) & Parameters
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| $\Delta t$ bar | `5m` (`1m` / `15m`) | Intraday candle resolution inside the Warsaw clock window |
+| Window $[t_{\text{start}}, t_{\text{end}}]$ | `15:30–17:30 PL` | Repeatable daily time slice (zero look-ahead) |
+| Safety window $N$ | `20` trades | Lookback count of prior *after-cost* paper signals |
+| Round-trip cost | `10 bp` (`0.10%`) | Deducted from every trade (`1 bp = 0.01%`) |
+
+### ✅ Worked Example
+- Entry `100.00`, Exit `100.18` (long) → $r_{\text{gross}} = +0.18\% = +18\text{ bp}$.
+- Cost $= 10\text{ bp}$ → $r_{\text{net}} = +8\text{ bp}$.
+- If your previous 20 trades sum to **$-14\text{ bp}$**, the switch reads **`PAUSED`** — you *track* the trade on paper, but you do **not** take it!
+
+---
+
+## Strategy B — Daily IBS (Internal Bar Strength) + ATR(20) Stop *(Gemini Style)*
+
+### 🐇 Plain-Language Analogy
+**IBS** asks one simple question at the end of the day:
+> *"Did today's price finish near the **bottom** of today's tug-of-war (rubber band stretched down = cheap), or near the **top** (buyers dominated all day)?"*
+
+**ATR(20)** is the stock's **"normal daily mood swing"**. You set your seatbelt (stop-loss) at `2.5 × ATR(20)` so ordinary noise doesn't knock you out.
+
+### 🧮 Exact Formula
+$$\text{IBS}_t = \frac{\text{Close}_t - \text{Low}_t}{\text{High}_t - \text{Low}_t} \in [0, 1]$$
+
+$$\text{TR}_t = \max\left(\text{High}_t - \text{Low}_t,\; |\text{High}_t - \text{Close}_{t-1}|,\; |\text{Low}_t - \text{Close}_{t-1}|\right)$$
+
+$$\text{ATR}(20)_t = \frac{1}{20} \sum_{i=0}^{19} \text{TR}_{t-i} \qquad P_{\text{stop}} = \text{Close}_t - 2.5 \times \text{ATR}(20)_t$$
+
+### ⏱ Time Delta ($\Delta t$) & Zones
+| Zone | Condition | Meaning |
+| --- | --- | --- |
+| Dip reversion | `IBS < 0.20` | Closed in bottom 20% of daily range |
+| Neutral | `0.20 ≤ IBS ≤ 0.80` | Mid-range close |
+| Strong momentum | `IBS > 0.80` | Closed in top 20% of daily range |
+
+- **$\Delta t$:** 1 daily bar (`Close`, `High`, `Low`), averaged over **20 trading days** for ATR.
+- **Worked example:** `Low = 90`, `High = 100`, `Close = 91` → $\text{IBS} = (91 - 90)/(100 - 90) = 0.10$ (**dip reversion**). If `ATR(20) = 2.40` → $P_{\text{stop}} = 91 - 2.5 \times 2.40 = 85.00$.
+- ⚠️ **Gap-Down Caveat:** Checking position size on *yesterday's close* while entering at *today's open* caused a 55.9% drawdown in the AI Trading Contest. Always recalculate risk at the actual opening price!
+
+---
+
+## Strategy C — SMA 50 / 150 / 200 Trend Traffic Light *(Grok Style)*
+
+### 🐇 Plain-Language Analogy
+Picture **three traffic lights** stacked vertically:
+- Fast lane: **50 trading days** (≈ 2.5 months)
+- Medium lane: **150 trading days** (≈ 7 months)
+- Highway trend: **200 trading days** (≈ 10 months)
+
+Every time the price sits **above** an average, that light turns **green**.
+- **3/3 green** → clear sunny highway (`100%` trend score).
+- **2/3 green** → mild clouds (`67%`).
+- **1/3 green** → caution (`33%`).
+- **0/3 green** → icy fog (`0%`, defensive cash).
+
+### 🧮 Exact Formula
+$$\text{SMA}_p(t) = \frac{1}{p} \sum_{j=0}^{p-1} \text{Close}(t - j), \quad p \in \{50, 150, 200\}$$
+
+$$\text{Score}(t) = \mathbf{1}\!\left[\text{Close}_t > \text{SMA}_{50}(t)\right] + \mathbf{1}\!\left[\text{Close}_t > \text{SMA}_{150}(t)\right] + \mathbf{1}\!\left[\text{Close}_t > \text{SMA}_{200}(t)\right] \in \{0,1,2,3\}$$
+
+### ⏱ Time Delta ($\Delta t$)
+- Daily closes over **50**, **150**, and **200** trading days (auto-cached 30 min per symbol from Yahoo Finance).
+
+---
+
+## Strategy D — Opening Range Breakout (ORB 30m) + Data Gate *(ChatGPT + Claude)*
+
+### 🐇 Plain-Language Analogy
+The **first 30 minutes** of the regular market session are like **two boxers circling each other** inside a chalk box drawn at the highest and lowest price reached during those 30 minutes.
+1. **Box size check:** Compare today's box width against the **median box of the last 20 sessions** (so you ignore sleepy flat mornings).
+2. **Punch check:** Wait for a **solid candle** (body $\ge 50\%$ of its full wick range) to *close* cleanly outside the box.
+3. **Data Gate (`ready()` check):** Before trusting *any* intraday signal, verify there are **0 missing bars** in the last 12 intervals!
+
+### 🧮 Exact Formula
+$$\text{OR}_{\text{high}} = \max_{1 \le i \le m} H_i, \qquad \text{OR}_{\text{low}} = \min_{1 \le i \le m} L_i, \qquad \text{Width\%} = \frac{\text{OR}_{\text{high}} - \text{OR}_{\text{low}}}{(\text{OR}_{\text{high}} + \text{OR}_{\text{low}})/2} \times 100$$
+
+$$\text{Breakout Body Ratio} = \frac{|\text{Close} - \text{Open}|}{\text{High} - \text{Low}} \ge 0.50$$
+
+### ⏱ Time Delta ($\Delta t$)
+| Resolution | Bars in 30m Box ($m$) | Comparison Baseline |
+| --- | ---: | --- |
+| `1m` | 30 bars | Median width % of last 20 sessions |
+| `5m` | 6 bars | Median width % of last 20 sessions |
+| `15m` | 2 bars | Median width % of last 20 sessions |
+
+---
+
+## Use-Case Scenarios in This App
+
+| Scenario | Where to Click | What You See |
+| --- | --- | --- |
+| **Morning prep before US open (15:00 PL)** | `/home` → **Pinned Charts** + Spotlight | Watch your ★ starred tickers and #1 intraday mover right at the top |
+| **Test if an afternoon rule actually pays fees** | `/strategies` → Module A | After-cost equity curve + Claude Safety Switch (`ACTIVE` / `PAUSED`) |
+| **Spot oversold dips across 58 global assets** | `/strategies` → Scanner (Fetch Yahoo Daily) | Sortable `IBS`, `ATR(20)%`, `2.5×ATR` stop & `SMA 50/150/200` lights |
+| **Check German warrant leverage (`HEBEL`)** | `/details` on `RHM.DE` / `SAP.DE` | Live Onvista `CALL / PUT` count, P/C ratio & top Call/Put leverage |
+| **Verify daily data ingestion to MariaDB** | `/home` pill & `/synology` | Exact candles saved today (`1m/5m/15m/1h`), phone vs API split, logs |
+
+---
+
+## Global Asset Compatibility Test Matrix (Live Verified)
+
+We tested adding **Crypto**, **Asia**, **Middle East**, **China (HKEX, SSE, NYSE ADR)**, and an **iShares Biotechnology ETF** directly against our Yahoo Chart v8 & Options v7 pipeline:
+
+| Asset | Symbol | Exchange / Region | Currency | 1m Bars Loaded | Session Handling | Options / HEBEL |
+| --- | --- | --- | --- | ---: | --- | --- |
+| **Bitcoin** | `BTC-USD` | `CRYPTO` (24/7 UTC) | `USD` | `7,193` | 24/7 UTC (`BTC-USD` benchmark) | Not available (spot) |
+| **Ethereum** | `ETH-USD` | `CRYPTO` (24/7 UTC) | `USD` | `7,193` | 24/7 UTC (`ETH-USD` benchmark) | Not available (spot) |
+| **Solana** | `SOL-USD` | `CRYPTO` (24/7 UTC) | `USD` | `7,193` | 24/7 UTC | Not available (spot) |
+| **Toyota Motor** | `7203.T` | `TSE` Tokyo (Japan) | `JPY` | `1,611` | `Asia/Tokyo` (`^N225` Nikkei 225) | — |
+| **Samsung Electronics** | `005930.KS` | `KRX` Seoul (Korea) | `KRW` | `1,801` | `Asia/Seoul` (`^KS11` KOSPI) | — |
+| **Saudi Aramco** | `2222.SR` | `TADAWUL` Riyadh (SA) | `SAR` | `1,501` | `Asia/Riyadh` Sun–Thu (`^TASI.SR`) | — |
+| **Tencent Holdings** | `0700.HK` | `HKEX` Hong Kong (China) | `HKD` | `1,474` | `Asia/Hong_Kong` (`^HSI` Hang Seng) | Not available on Yahoo v7 |
+| **Kweichow Moutai** | `600519.SS` | `SSE` Shanghai (China A) | `CNY` | `1,191` | `Asia/Shanghai` (`000001.SS` SSE) | Not available on Yahoo v7 |
+| **Alibaba (China ADR)** | `BABA` | `NYSE` (US ADR) | `USD` | `2,791` | Full US `PRE/REG/AFTER` (`^IXIC`) | **Live Yahoo OI** (P/C `0.65`) |
+| **iShares Biotech ETF** | `IBB` | `NASDAQ` (ETF) | `USD` | `1,667` | Full US `PRE/REG/AFTER` (`^IXIC`) | **Live Yahoo OI** (P/C `1.24`) |
+
+> **Key takeaway:** Adding any Chinese stock (`.HK`, `.SS`, `.SZ`, or US ADR like `BABA`) or sector ETF (`IBB` iShares Biotechnology ETF) works immediately via **`/sources` → Search** — the app automatically resolves the local exchange timezone, benchmark index, currency, and (for US listings/ETFs) live Options OI!
+
+---
+
+*Built with **Antigravity (Google DeepMind)** · Inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).*

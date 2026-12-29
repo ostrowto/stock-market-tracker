@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -55,6 +55,21 @@
       background:#f7ebd1; border-left:4px solid #b8860b; padding:8px 12px;
       border-radius:8px; font-size:.8rem; color:#5a4300; margin-top:10px;
     }
+    .play-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; margin-top:10px; }
+    @media(max-width:860px) { .play-grid { grid-template-columns:1fr; } }
+    .play-card {
+      background:var(--card); border:1px solid var(--line); border-radius:12px;
+      padding:13px 14px; display:flex; flex-direction:column; gap:7px;
+    }
+    .play-card h3 { margin:0; font-size:.98rem; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .play-tag { font-size:.66rem; font-weight:800; padding:2px 7px; border-radius:999px; background:#e7dac0; color:#524432; text-transform:uppercase; }
+    .play-plain { font-size:.83rem; line-height:1.45; color:var(--ink); }
+    .play-math {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size:.76rem; background:#f0e7d5; border:1px solid var(--line);
+      border-radius:8px; padding:7px 10px; color:#2c241b; overflow-x:auto;
+    }
+    .play-ex { font-size:.76rem; color:var(--muted); line-height:1.4; }
   </style>
 </head>
 <body>
@@ -67,6 +82,13 @@
     </div>
     <a class="btn" href="/guide#strategies">ⓘ <span data-i18n="nav_guide">Guide</span></a>
   </div>
+
+  <!-- Dead-Rabbit Simple Playbook & Math Formulas (EN / PL / DE) -->
+  <section class="panel" id="playbook-sec">
+    <h2 id="playbook-title">🐇 Dead-Rabbit Simple Guide: How the 4 Strategies Work (Math + Δt)</h2>
+    <div class="sub" id="playbook-sub">Plain-language analogies, exact formulas used by our Python engine, and concrete worked examples.</div>
+    <div class="play-grid" id="playbook-grid"></div>
+  </section>
 
   <!-- MODULE A: Claude-style Paper Tester + Safety Switch -->
   <section class="panel">
@@ -166,6 +188,9 @@
           <option value="US">USA</option>
           <option value="GPW">GPW</option>
           <option value="DE">Germany</option>
+          <option value="CRYPTO">Crypto (24/7)</option>
+          <option value="ASIA">Asia (JP/KR/HK/CN)</option>
+          <option value="ME">Middle East (SA)</option>
         </select>
         <button class="btn primary" type="button" id="sc-fetch-btn" onclick="loadScanner(true)">↻ Fetch Yahoo Daily (IBS / ATR / SMA)</button>
       </div>
@@ -347,7 +372,129 @@ async function loadScanner(doFetch) {
   }
 }
 
+const PLAYBOOKS = {
+  en: {
+    title: '🐇 Dead-Rabbit Simple Guide: How the 4 Strategies Work (Math + Δt)',
+    sub: 'Every formula below matches the exact code running in strategies.py — switch EN / PL / DE in the top bar.',
+    cards: [
+      {
+        tag: 'A · Claude Style',
+        name: 'Hourly Window + Safety Switch',
+        plain: 'Imagine running a lemonade stand every day from 15:30 to 17:30 Warsaw time. Before opening tomorrow, you check your last N days AFTER paying cups & lemons (commissions). If you lost money overall, the fuse automatically trips to PAUSED so you stop bleeding cash.',
+        math: 'r_net = r_gross − 2 × fee_bp/10000\nS_N(k) = Σ_{i=k−N}^{k−1} r_net(i)  |  Switch = ACTIVE if S_N(k) > 0 else PAUSED',
+        ex: 'Δt: 1m / 5m / 15m bars inside your chosen PL clock window (default N = 20 trades, cost = 10 bp = 0.10%). Example: gross +0.18% − 0.10% = +8 bp net.'
+      },
+      {
+        tag: 'B · Gemini Style',
+        name: 'Daily IBS + ATR(20) Stop',
+        plain: 'IBS asks one silly question: did the stock finish near the BOTTOM of today\'s fight (cheap — rubber band stretched down!) or near the TOP (strong buyers)? ATR(20) measures how wildly the stock normally jumps each day, so you don\'t put your seatbelt too tight.',
+        math: 'IBS = (Close − Low) / (High − Low) ∈ [0, 1]\nATR(20) = (1/20) Σ TR_i   |   Stop = Close − 2.5 × ATR(20)',
+        ex: 'Δt: 1 daily bar (20-day ATR window). IBS < 0.20 = dip reversion zone; IBS > 0.80 = strong momentum. Example: Low 90, High 100, Close 91 → IBS = 0.10 (deep dip). Gap-down caveat: always check actual open price!'
+      },
+      {
+        tag: 'C · Grok Style',
+        name: 'SMA 50 / 150 / 200 Trend Traffic Light',
+        plain: 'Three traffic lights stacked vertically: fast (50 trading days ≈ 2.5 months), medium (150 days ≈ 7 months), slow (200 days ≈ 10 months). Green lights = price sits ABOVE the average. 3/3 green = sunny highway (full throttle). 0/3 green = icy fog (stay in cash).',
+        math: 'SMA_p(t) = (1/p) Σ_{j=0}^{p−1} Close(t−j)\nScore = 1[Close > SMA_50] + 1[Close > SMA_150] + 1[Close > SMA_200] ∈ {0,1,2,3}',
+        ex: 'Δt: p ∈ {50, 150, 200} daily closes. Allocation guide: 3/3 → 100%, 2/3 → 67%, 1/3 → 33%, 0/3 → 0% (defensive).'
+      },
+      {
+        tag: 'D · ChatGPT Style',
+        name: 'Opening Range Breakout (ORB 30m) + Data Gate',
+        plain: 'The first 30 minutes of a regular session are like two boxers sizing each other up inside a chalk box (High vs Low). When a thick candle (body ≥ 50% of its wick range) punches cleanly outside the box — and the box isn\'t dead tiny vs the last 20 days — that\'s the breakout signal. Data Gate verifies no missing bars before trusting anything.',
+        math: 'OR_high = max(H_1..H_m), OR_low = min(L_1..L_m)\nWidth% = (OR_high − OR_low) / Mid × 100   |   Breakout: body/|H−L| ≥ 0.50',
+        ex: 'Δt: 30 min opening box (m = 30×1m, 6×5m, or 2×15m bars) vs 20-day median width. Data Gate checks last 12 bars with 0 gaps.'
+      }
+    ]
+  },
+  pl: {
+    title: '🐇 Łopatologiczny poradnik: jak działają 4 strategie (wzory + Δt)',
+    sub: 'Każdy wzór odpowiada dokładnie kodowi w strategies.py — przełącznik EN / PL / DE jest na górnym pasku.',
+    cards: [
+      {
+        tag: 'A · Styl Claude',
+        name: 'Okno godzinowe + Bezpiecznik (Safety Switch)',
+        plain: 'Wyobraź sobie budkę z lemoniadą otwartą codziennie od 15:30 do 17:30 czasu warszawskiego. Zanim otworzysz jutro, sprawdzasz wynik z ostatnich N dni PO zapłaceniu kosztów (prowizji). Jeśli bilans jest na minusie, bezpiecznik automatycznie przestawia się na PAUSED i chroni portfel przed dalszym krwawieniem.',
+        math: 'r_net = r_gross − 2 × fee_bp/10000\nS_N(k) = Σ_{i=k−N}^{k−1} r_net(i)  |  Stan = ACTIVE jeśli S_N(k) > 0, inaczej PAUSED',
+        ex: 'Δt: świece 1m / 5m / 15m w wybranym oknie PL (domyślnie N = 20 transakcji, koszt = 10 bp = 0.10%). Przykład: brutto +0.18% − 0.10% = +8 bp netto.'
+      },
+      {
+        tag: 'B · Styl Gemini',
+        name: 'Dzienny IBS + Stop ATR(20)',
+        plain: 'IBS zadaje banalne pytanie: czy spółka skończyła dzień blisko DŁUGA/DNA sesji (gumka napięta w dół — tanio!) czy blisko SZCZYTU (mocni kupujący)? ATR(20) mierzy, jak mocno kurs normalnie skacze dziennie, żeby nie ustawić stop-lossa za ciasno.',
+        math: 'IBS = (Close − Low) / (High − Low) ∈ [0, 1]\nATR(20) = (1/20) Σ TR_i   |   Stop = Close − 2.5 × ATR(20)',
+        ex: 'Δt: 1 świeca dzienna (okno ATR = 20 dni). IBS < 0.20 = strefa odbicia; IBS > 0.80 = silny impet. Przykład: Low 90, High 100, Close 91 → IBS = 0.10. Uwaga na lukę spadkową (gap-down)!'
+      },
+      {
+        tag: 'C · Styl Grok',
+        name: 'Światła drogowe trendu SMA 50 / 150 / 200',
+        plain: 'Trzy sygnalizatory: szybki (50 dni ≈ 2,5 mies.), średni (150 dni ≈ 7 mies.), wolny (200 dni ≈ 10 mies.). Zielone światło = cena jest NAD średnią. 3/3 zielone = autostrada (pełna moc). 0/3 = gołoledź (gotówka / ostrożność).',
+        math: 'SMA_p(t) = (1/p) Σ_{j=0}^{p−1} Close(t−j)\nWynik = 1[Close > SMA_50] + 1[Close > SMA_150] + 1[Close > SMA_200] ∈ {0,1,2,3}',
+        ex: 'Δt: p ∈ {50, 150, 200} zamknięć dziennych. Przewodnik: 3/3 → 100%, 2/3 → 67%, 1/3 → 33%, 0/3 → 0%.'
+      },
+      {
+        tag: 'D · Styl ChatGPT',
+        name: 'Wybicia z pierwszych 30 min (ORB 30m) + Bramka Danych',
+        plain: 'Pierwsze 30 minut sesji to jak dwóch bokserów badających się w ringu (narysowana skrzynka High–Low). Jeśli gruba świeca (korpus ≥ 50% całego zakresu) wybije się na zewnątrz — a skrzynka ma sensowną szerokość względem mediany z 20 dni — mamy sygnał wybicia. Bramka Danych sprawdza, czy nie brakuje żadnej świecy.',
+        math: 'OR_high = max(H_1..H_m), OR_low = min(L_1..L_m)\nWidth% = (OR_high − OR_low) / Mid × 100   |   Wybicie: |C−O|/(H−L) ≥ 0.50',
+        ex: 'Δt: 30 min otwarcia (m = 30×1m, 6×5m lub 2×15m) vs mediana z 20 sesji. Bramka Danych wymaga 12 ostatnich świec bez dziur.'
+      }
+    ]
+  },
+  de: {
+    title: '🐇 Kinderleichte Erklärung: So funktionieren die 4 Strategien (Formeln + Δt)',
+    sub: 'Alle Formeln entsprechen exakt strategies.py — Sprachumschalter EN / PL / DE oben rechts.',
+    cards: [
+      {
+        tag: 'A · Claude-Stil',
+        name: 'Stundenfenster + Schutzschalter',
+        plain: 'Wie ein Limonadenstand, der jeden Tag von 15:30 bis 17:30 Uhr (MEZ) öffnet. Vor dem nächsten Tag prüfst du die letzten N Tage NACH Kosten (Gebühren). Liegt die Summe im Minus, springt die Sicherung automatisch auf PAUSED.',
+        math: 'r_net = r_gross − 2 × fee_bp/10000\nS_N(k) = Σ_{i=k−N}^{k−1} r_net(i)  |  Status = ACTIVE wenn S_N(k) > 0 sonst PAUSED',
+        ex: 'Δt: 1m / 5m / 15m Kerzen im gewählten Fenster (Standard N = 20 Trades, Kosten = 10 bp = 0.10%).'
+      },
+      {
+        tag: 'B · Gemini-Stil',
+        name: 'Tages-IBS + ATR(20)-Stop',
+        plain: 'IBS fragt einfach: Schloss die Aktie nah am TAGESTIEF (Gummiband nach unten gespannt) oder nah am TAGESHOCH (starke Käufer)? ATR(20) misst die normale Tagesschwankung, damit der Stop nicht zu eng sitzt.',
+        math: 'IBS = (Close − Low) / (High − Low) ∈ [0, 1]\nATR(20) = (1/20) Σ TR_i   |   Stop = Close − 2.5 × ATR(20)',
+        ex: 'Δt: 1 Tageskerze (20-Tage-ATR). IBS < 0.20 = Rebound-Zone; IBS > 0.80 = Momentum. Gap-Down-Hinweis beachten!'
+      },
+      {
+        tag: 'C · Grok-Stil',
+        name: 'Trend-Ampel SMA 50 / 150 / 200',
+        plain: 'Drei Ampeln übereinander: schnell (50 Tage), mittel (150 Tage), langsam (200 Tage). Grün = Kurs ÜBER dem Durchschnitt. 3/3 grün = freie Autobahn. 0/3 = Glatteis (Abstand halten).',
+        math: 'SMA_p(t) = (1/p) Σ_{j=0}^{p−1} Close(t−j)\nScore = 1[Close > SMA_50] + 1[Close > SMA_150] + 1[Close > SMA_200] ∈ {0,1,2,3}',
+        ex: 'Δt: p ∈ {50, 150, 200} Tagesschlusskurse. Orientierung: 3/3 → 100%, 2/3 → 67%, 1/3 → 33%, 0/3 → 0%.'
+      },
+      {
+        tag: 'D · ChatGPT-Stil',
+        name: 'Opening Range Breakout (ORB 30m) + Daten-Gate',
+        plain: 'Die ersten 30 Minuten bilden eine Box (Hoch vs. Tief). Bricht eine volle Kerze (Körper ≥ 50% der Spanne) sauber aus — und ist die Box groß genug vs. 20-Tage-Median — entsteht das Ausbruchssignal. Das Daten-Gate prüft vorab auf fehlende Kerzen.',
+        math: 'OR_high = max(H_1..H_m), OR_low = min(L_1..L_m)\nWidth% = (OR_high − OR_low) / Mid × 100   |   Ausbruch: |C−O|/(H−L) ≥ 0.50',
+        ex: 'Δt: 30 Min. Eröffnungsbox (m = 30×1m, 6×5m oder 2×15m) vs. 20-Tage-Median.'
+      }
+    ]
+  }
+};
+
+function renderPlaybook() {
+  const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  const pb = PLAYBOOKS[lang] || PLAYBOOKS.en;
+  document.getElementById('playbook-title').textContent = pb.title;
+  document.getElementById('playbook-sub').textContent = pb.sub;
+  document.getElementById('playbook-grid').innerHTML = pb.cards.map(c => `
+    <article class="play-card">
+      <h3><span>${esc(c.name)}</span><span class="play-tag">${esc(c.tag)}</span></h3>
+      <div class="play-plain">${esc(c.plain)}</div>
+      <div class="play-math">${esc(c.math).replace(/\n/g, '<br>')}</div>
+      <div class="play-ex">${esc(c.ex)}</div>
+    </article>
+  `).join('');
+}
+
+window.addEventListener('smt:lang', renderPlaybook);
 window.addEventListener('resize', drawEquity);
+renderPlaybook();
 init();
 </script>
 </body>

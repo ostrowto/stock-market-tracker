@@ -116,11 +116,14 @@ async function loadSynology() {
     ? `<span class="badge eco">📱 Phone feeding</span>`
     : `<span class="badge">Server pull</span>`;
 
+  const today = data.today_stats || {};
+  const ttf = today.timeframes_today || {};
   document.getElementById('syn-kpis').innerHTML = `
     <div class="kpi"><div class="lbl">Database</div><div class="val">${db.name || '—'}</div><div class="hint">${db.version || '—'}</div></div>
-    <div class="kpi"><div class="lbl">Total Size</div><div class="val">${db.total_size_mb ?? 0} MB</div><div class="hint">${db.instruments_active ?? 0} active stocks</div></div>
+    <div class="kpi"><div class="lbl">Total Size</div><div class="val">${db.total_size_mb ?? 0} MB</div><div class="hint">${db.instruments_active ?? 0} active assets</div></div>
     <div class="kpi"><div class="lbl">Candles Stored</div><div class="val">${(db.candles_total ?? 0).toLocaleString()}</div><div class="hint">${fmtSpan(db.first_candle_utc, db.last_candle_utc)}</div></div>
-    <div class="kpi"><div class="lbl">Phone Ingests</div><div class="val">${(db.candles_from_phone ?? 0).toLocaleString()}</div><div class="hint">${modeBadge}</div></div>
+    <div class="kpi"><div class="lbl">Saved Today (UTC)</div><div class="val">+${(today.candles_today ?? 0).toLocaleString()}</div><div class="hint">1m:${ttf['1m']||0} · 5m:${ttf['5m']||0} · 15m:${ttf['15m']||0} · 1h:${ttf['1h']||0}</div></div>
+    <div class="kpi"><div class="lbl">Phone Ingests</div><div class="val">${(db.candles_from_phone ?? 0).toLocaleString()}</div><div class="hint">${modeBadge} · Today: ${today.from_phone_today ?? 0}</div></div>
   `;
 
   const tfs = db.timeframes || {};
