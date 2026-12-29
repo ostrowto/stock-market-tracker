@@ -49,7 +49,19 @@
     .cycle-track { height:6px; background:#dfd4be; border-radius:5px; overflow:hidden; }
     .cycle-fill { height:100%; background:var(--accent); width:0%; transition:width .25s linear; }
 
-    .tabs { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+    .tabs { display:flex; flex-direction:column; gap:7px; margin:10px 0 12px; }
+    .alpha-bar { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+    .alpha-btn {
+      min-width:30px; height:30px; padding:0 8px; border:1px solid var(--line); background:var(--soft);
+      color:var(--ink); border-radius:7px; font-size:.82rem; font-weight:700; cursor:pointer;
+      transition:background .12s ease, border-color .12s ease, color .12s ease;
+    }
+    .alpha-btn:hover:not(:disabled) { border-color:var(--accent); background:#efe4cd; }
+    .alpha-btn.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+    .alpha-btn:disabled { opacity:.36; cursor:default; background:#ede4d2; }
+    .alpha-btn .cnt { font-size:.66rem; font-weight:600; opacity:.78; margin-left:2px; }
+    .alpha-btn.other-btn { padding:0 11px; }
+    .alpha-items { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
     .tab {
       border:1px solid var(--line); background:#eadcc1; color:var(--ink);
       border-radius:9px; padding:6px 11px; font-size:.82rem; font-weight:600; cursor:pointer;
@@ -438,12 +450,62 @@ async function loadInstruments() {
   if (currentId) { syncUrl(); await Promise.all([loadReport(), loadHeatmap()]); }
 }
 
+let selectedLetter = null;
+
+function symbolLetterKey(symbol) {
+  const ch = String(symbol || '').trim().toUpperCase().charAt(0);
+  return (ch >= 'A' && ch <= 'Z') ? ch : 'OTHER';
+}
+
 function renderTabs() {
   const wrap = document.getElementById('inst-tabs');
-  wrap.innerHTML = instruments.map(i => {
-    const tag = i.source === 'deutsche_boerse' ? (i.mic || 'DB') : (i.source === 'tradingview' ? 'TV' : 'Yahoo');
-    return `<button class="tab ${i.id === currentId ? 'active' : ''}" data-id="${i.id}">${esc(i.symbol)} · ${tag}</button>`;
+  if (!wrap) return;
+  const groups = {};
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  alphabet.forEach(l => groups[l] = []);
+  groups.OTHER = [];
+
+  instruments.forEach(i => {
+    groups[symbolLetterKey(i.symbol)].push(i);
+  });
+  Object.keys(groups).forEach(k => {
+    groups[k].sort((a, b) => String(a.symbol || '').localeCompare(String(b.symbol || ''), 'en'));
+  });
+
+  const activeInst = instruments.find(i => i.id === currentId);
+  if (!selectedLetter || !groups[selectedLetter] || !groups[selectedLetter].length) {
+    selectedLetter = activeInst ? symbolLetterKey(activeInst.symbol) : (alphabet.find(l => groups[l].length) || 'OTHER');
+  }
+
+  const otherLabel = (window.SMT_I18N && window.SMT_I18N.t('det_alpha_other')) || 'Inne';
+  const alphaBtns = alphabet.map(l => {
+    const cnt = groups[l].length;
+    const cls = `alpha-btn${selectedLetter === l ? ' active' : ''}`;
+    return `<button type="button" class="${cls}" data-letter="${l}" ${cnt ? '' : 'disabled'} title="${l}${cnt ? ' (' + cnt + ')' : ''}">${l}${cnt > 1 ? `<span class="cnt">${cnt}</span>` : ''}</button>`;
   }).join('');
+  const oCnt = groups.OTHER.length;
+  const otherBtn = `<button type="button" class="alpha-btn other-btn${selectedLetter === 'OTHER' ? ' active' : ''}" data-letter="OTHER" ${oCnt ? '' : 'disabled'} title="${otherLabel} (0-9 / #)${oCnt ? ' (' + oCnt + ')' : ''}">${esc(otherLabel)}${oCnt ? `<span class="cnt">${oCnt}</span>` : ''}</button>`;
+
+  const subList = (groups[selectedLetter] || []).map(i => {
+    const tag = i.source === 'deutsche_boerse' ? (i.mic || 'DB') : (i.source === 'tradingview' ? 'TV' : 'Yahoo');
+    return `<button class="tab ${i.id === currentId ? 'active' : ''}" data-id="${i.id}" title="${esc(i.name)}">${esc(i.symbol)} · ${tag}</button>`;
+  }).join('');
+
+  wrap.innerHTML = `<div class="alpha-bar">${alphaBtns}${otherBtn}</div><div class="alpha-items">${subList}</div>`;
+
+  wrap.querySelectorAll('.alpha-btn').forEach(btn => {
+    btn.onclick = () => {
+      const l = btn.dataset.letter;
+      if (!groups[l] || !groups[l].length) return;
+      selectedLetter = l;
+      const inGroup = groups[l].some(x => x.id === currentId);
+      if (!inGroup) {
+        currentId = groups[l][0].id;
+        syncUrl(); loadReport(); loadHeatmap();
+      }
+      renderTabs();
+    };
+  });
   wrap.querySelectorAll('.tab').forEach(btn => {
     btn.onclick = () => {
       currentId = Number(btn.dataset.id);
@@ -857,7 +919,7 @@ function updateCountdowns() {
   }
 }
 
-window.addEventListener('smt:lang', () => { loadReport(); loadHeatmap(); });
+window.addEventListener('smt:lang', () => { renderTabs(); loadReport(); loadHeatmap(); });
 window.addEventListener('smt:refresh', () => { loadReport(); loadHeatmap(); });
 
 loadInstruments(); updateGoogleClock(); updateCountdowns();
