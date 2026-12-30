@@ -337,17 +337,18 @@
 
   <!-- 8. CANDLESTICK PATTERNS C++20 -->
   <section class="doc-sec" id="candlestick-patterns">
-    <h2>⚡ Formacje świecowe C++20 — moduły opcjonalne MIT (v6.10) <a class="sec-anchor" href="#candlestick-patterns">#candlestick-patterns</a></h2>
+    <h2>⚡ Formacje świecowe C++20 i ZigZag / Fib — moduły opcjonalne MIT (v6.11) <a class="sec-anchor" href="#candlestick-patterns">#candlestick-patterns</a></h2>
     <p>
-      Elementy koncepcyjnie zapożyczone z projektów open-source (licencja <strong>MIT</strong>) są teraz <strong>opcjonalnymi modułami do włączenia przez użytkownika</strong>
+      Elementy koncepcyjnie zapożyczone z projektów open-source (licencja <strong>MIT</strong>) są <strong>opcjonalnymi modułami do włączenia przez użytkownika</strong>
       przez przycisk <strong>🧩 Modules</strong> w górnym pasku nawigacji (zapis w profilu PIN lub w przeglądarce w trybie gościa):
     </p>
     <ul>
       <li><strong>Revelio-Trading / ai-trading-contest (MIT):</strong> karta dziennych sygnałów ilościowych (<em>Data Gate</em>, <em>ORB 30m</em>, <em>IBS</em>, <em>ATR(20)/Stop</em>, <em>SMA Regime</em>, <em>Options/HEBEL</em>).</li>
-      <li><strong>przemyslawbak / OHLC_Candlestick_Patterns (MIT):</strong> silnik C++20 (35 formacji), skuteczność <em>AccuracyTrials</em> (<code>+1/+5/+15</code>, <code>MFE/MAE</code>, <code>t-stat</code>), znaczniki <strong><code>▲/▼</code> na wykresie</strong>, skaner <strong><a href="/patterns">/patterns</a></strong> (jednym wywołaniem <code>--batch</code>), nienachalny monitoring live z deduplikacją po <code>candle_uid</code> (filtr <strong>PATTERNS</strong> w szufladzie logów, tylko zamknięte świece <code>5m/15m/1h</code> zgodne z trendem) oraz opcjonalna sekcja w podsumowaniu e-mail EOD.</li>
+      <li><strong>przemyslawbak / OHLC_Candlestick_Patterns (MIT):</strong> silnik C++20 (35 formacji świecowych), skuteczność <em>AccuracyTrials</em> (<code>+1/+5/+15</code>, <code>MFE/MAE</code>, <code>t-stat</code>), znaczniki <strong><code>▲/▼</code> na wykresie</strong>, skaner <strong><a href="/patterns">/patterns</a></strong> (<code>--batch</code>), deduplikowany monitoring live (<strong>PATTERNS</strong> po <code>candle_uid</code>) oraz opcjonalna sekcja w e-mailu EOD.</li>
       <li><strong>RauchenwaldC / motivewave-candlestick-pattern-study (MIT):</strong> filtrowanie kontekstu trendu <code>EMA 20/50</code> / <code>SMA 50/200</code>, premie punktowe i kohorta „Trend”.</li>
+      <li><strong>ZigZag C++20 &amp; formacje Fibonacciego (<code>v6.11</code>, opt-in):</strong> silnik pivotów <code>cpp/zigzag_engine.hpp</code> wykrywający formacje klasyczne (<em>Double Top/Bottom</em>, <em>Head &amp; Shoulders</em>, <em>Trójkąty</em>) oraz harmoniczne (<em>AB=CD</em>, <em>Gartley</em>, <em>Bat</em>) z regulacją <code>Dev %</code>, tolerancji <code>Fib Tol</code> oraz przełączaną linią pivotów na wykresie.</li>
     </ul>
-    <p><strong>Kolejny etap modułowy:</strong> <code>v6.11</code> silnik pivotów ZigZag / formacje klasyczne i Fibonacciego.</p>
+    <p><strong>Wszystkie etapy roadmapy <code>v6.6 → v6.11</code> zostały wdrożone jako niezależne moduły.</strong></p>
   </section>
 
   <!-- 9. DISCLAIMER -->

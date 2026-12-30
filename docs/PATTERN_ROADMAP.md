@@ -36,13 +36,15 @@ All code in `cpp/pattern_monitor.cpp` and `pattern_monitor.py` is an original cl
 - **Native C++20 `--batch` Scanner (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** scans all **61 active instruments** in one subprocess spawn (~`187 ms` end-to-end incl. pipe I/O), with `90s` bounded cache, `2.5s` timeout, and Python fallback.
 - **Chart Overlay Markers & `/patterns` UI (`templates/index.html`, `templates/patterns.html`):** toggleable **`▲/▼ Patterns`** button on `canvas#candle-chart` (defaults OFF), plus dedicated **`/patterns`** scanner page with KPIs, filters (`TF`, `Trend`, `Direction`, `Market`, `Min Score`, `Trend-matched only`), `1m` noise warning, and opt-in gate.
 
-### `v6.10` — Non-Spammy Live Monitoring & EOD Digest ✅ *(current)*
+### `v6.10` — Non-Spammy Live Monitoring & EOD Digest ✅
 - Added isolated **`pattern_alerts.py`** emitting **deduplicated `PATTERNS` log entries** ONLY for **newly closed candles (`5m / 15m / 1h`)** where `trend_matched == true` and `direction != 0` (`score >= 60`).
 - **Deduplication keyed strictly by `candle_uid`** (bounded `OrderedDict`, max `4096` keys; picks highest-scoring pattern per candle) + silent startup seeding so restarts never spam historical alerts.
 - Added **`PATTERNS` (`Formacje` / `Muster`) filter button** in the top live ticker drawer (`_topbar.html`, `shell.js`, `i18n.js`) plus `GET /api/patterns/monitor/status` and `POST /api/patterns/monitor/check`.
 - Added opt-in ***Detected Candlestick Patterns*** section (plaintext + HTML) to **`emailer.py`**, sent **only** to profiles with `optional_modules["candlestick_ohlc_bak"] == True` (and honoring `motivewave_trend`).
 
-### `v6.11` — ZigZag Pivot Engine & Chart / Fibonacci Formations *(optional advanced module)*
-- Add C++20 ZigZag pivot extractor for multi-swing structures:
-  - Classic formations: *Double Top / Double Bottom*, *Head & Shoulders*, *Triangles*.
-  - Harmonic / Fibonacci ratio checks: *ABCD*, *Gartley*, *Bat* (with tolerance slider & visual overlay).
+### `v6.11` — ZigZag Pivot Engine & Chart / Fibonacci Formations *(optional advanced module)* ✅ *(current)*
+- Added header-only **`cpp/zigzag_engine.hpp`**, CLI **`cpp/zigzag_scanner.cpp`**, and CTest **`cpp/tests/test_zigzag.cpp`** (**20/20 passed, 0 warnings, `64 µs` on 2000 bars**).
+  - **Classic structures:** *Double Top / Bottom*, *Head & Shoulders / Inverse H&S*, *Ascending / Descending / Symmetrical Triangles*.
+  - **Harmonic / Fibonacci structures:** *AB=CD*, *Gartley*, *Bat* (with exact `AB/XA`, `BC/AB`, `AD/XA` ratios & configurable tolerance).
+- Added isolated read-only bridge **`zigzag_scanner.py`** (`1.5s` timeout, `90s` bounded cache, Python fallback) and **`GET /api/instruments/<id>/zigzag?tf=15m&dev=1.5&tol=0.08`**.
+- Wired as **4th opt-in MIT module** **`zigzag_fibonacci`** (default **OFF**; dynamic **`0/4` → `4/4`** badge in `static/modules.js`), with **`📐 ZigZag / Fib`** tab (`Dev %`, `Fib Tol`), and toggleable **`📐 ZigZag`** polyline + H/L pivot overlay on `canvas#candle-chart`.

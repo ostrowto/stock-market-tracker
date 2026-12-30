@@ -55,6 +55,7 @@ from market_data import (
 from cpp_forecast import run_cpp_forecast
 from pattern_monitor import scan_market_patterns_batch, scan_patterns_backtest, scan_patterns_preview
 from pattern_alerts import build_pattern_eod_digest, check_new_pattern_alerts, get_pattern_monitor_status
+from zigzag_scanner import scan_zigzag_formations
 from emailer import send_portfolio_summary_email, smtp_status
 from models import (
     DAX_ISINS,
@@ -279,6 +280,19 @@ OPTIONAL_MODULES_CATALOG = [
         "desc_de": "Fügt EMA 20/50- & SMA 50/200-Trend-Badges, Trend-Scoring-Boni und die Trend-Kohorte im Muster-Backtest hinzu.",
         "source_name": "RauchenwaldC / motivewave-candlestick-pattern-study",
         "source_url": "https://github.com/RauchenwaldC/motivewave-candlestick-pattern-study",
+        "license": "MIT",
+        "default_enabled": False,
+    },
+    {
+        "id": "zigzag_fibonacci",
+        "title_en": "C++20 ZigZag & Fibonacci Formations",
+        "title_pl": "ZigZag C++20 i formacje Fibonacciego",
+        "title_de": "C++20-ZigZag & Fibonacci-Formationen",
+        "desc_en": "Adds multi-swing ZigZag pivot detection for Classic formations (Double Top/Bottom, H&S, Triangles) and Harmonic Fibonacci patterns (AB=CD, Gartley, Bat) with tolerance controls and a toggleable chart polyline overlay.",
+        "desc_pl": "Dodaje wykrywanie pivotów ZigZag dla formacji klasycznych (podwójny szczyt/dno, RGR, trójkąty) oraz harmonicznych Fibonacciego (AB=CD, Gartley, Bat) z regulacją tolerancji i przełączaną linią na wykresie.",
+        "desc_de": "Aktiviert ZigZag-Swing-Pivots für klassische Formationen (Doppeltop/-boden, SKS, Dreiecke) und harmonische Fibonacci-Muster (AB=CD, Gartley, Bat) inkl. Toleranzregler und Chart-Overlay.",
+        "source_name": "przemyslawbak / OHLC_Candlestick_Patterns",
+        "source_url": "https://github.com/przemyslawbak/OHLC_Candlestick_Patterns",
         "license": "MIT",
         "default_enabled": False,
     },
@@ -1074,6 +1088,40 @@ def api_patterns_monitor_check():
         ignore_freshness=ignore_freshness,
     )
     return jsonify(res)
+
+
+@app.route("/api/instruments/<int:instrument_id>/zigzag")
+def api_instrument_zigzag(instrument_id):
+    tf = (request.args.get("tf") or "15m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "15m"
+    try:
+        dev_pct = max(0.1, min(25.0, float(request.args.get("dev") or 1.5)))
+    except ValueError:
+        dev_pct = 1.5
+    try:
+        fib_tol = max(0.01, min(0.25, float(request.args.get("tol") or 0.08)))
+    except ValueError:
+        fib_tol = 0.08
+    db = SessionLocal()
+    try:
+        inst = db.get(Instrument, instrument_id)
+        if not inst or inst.deleted_at is not None:
+            return jsonify(error="Instrument not found"), 404
+        rows = (
+            db.query(Candle)
+            .filter(Candle.instrument_id == inst.id, Candle.timeframe == tf, Candle.status == "ok")
+            .order_by(Candle.bucket_start.desc())
+            .limit(1200)
+            .all()
+        )
+        rows.reverse()
+        payload = scan_zigzag_formations(inst.id, tf, rows, dev_pct=dev_pct, fib_tol=fib_tol)
+        payload["symbol"] = inst.symbol
+        payload["name"] = inst.name
+        return jsonify(payload)
+    finally:
+        db.close()
 
 
 def _slugify_equity_name(name):

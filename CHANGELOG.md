@@ -7,6 +7,28 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.11] — C++20 ZigZag Pivot Engine & Classic / Harmonic Fibonacci Formations
+
+### Added
+- **Clean-Room C++20 ZigZag & Harmonic Engine (`cpp/zigzag_engine.hpp`, `cpp/zigzag_scanner.cpp`, `cpp/CMakeLists.txt`)**
+  - Percentage-deviation ZigZag pivot extractor guaranteeing strictly alternating `HIGH` / `LOW` swings (`--dev`, `--tol`, `--max-bars`).
+  - **Classic chart structures:** *Double Top / Double Bottom*, *Head & Shoulders / Inverse H&S*, *Ascending / Descending / Symmetrical Triangles*.
+  - **Harmonic / Fibonacci structures:** *AB=CD*, *Gartley*, *Bat* (bullish & bearish) with exact `AB/XA`, `BC/AB`, `AD/XA` ratio verification and structural confidence score (`0–99`).
+- **CTest Unit Test Suite (`cpp/tests/test_zigzag.cpp`)**
+  - Covers empty/short/flat guards, alternating invariant, every classic & harmonic formation, strict tolerance rejection, and 2000-bar latency guard.
+- **Read-Only Bridge & API (`zigzag_scanner.py`, `app.py`)**
+  - Added `scan_zigzag_formations()` (`1.5s` timeout, `90s` bounded cache, Python fallback) and **`GET /api/instruments/<id>/zigzag?tf=15m&dev=1.5&tol=0.08`**.
+- **4th Opt-In MIT Module, Tab & Chart Polyline (`static/modules.js`, `templates/_topbar.html`, `templates/index.html`, `templates/docs.html`)**
+  - Added **`zigzag_fibonacci`** (default **OFF**) to `OPTIONAL_MODULES_CATALOG` and made `static/modules.js` badge & `Enable all`/`Disable all` buttons **fully dynamic (`0/4` ↔ `4/4`)**.
+  - Added **`📐 ZigZag / Fib`** tab inside `#pat-panel` (`Dev %` & `Fib Tol` selectors, EN/PL/DE formation labels, Fibonacci ratio chips) and toggleable **`📐 ZigZag`** polyline + H/L pivot overlay on `canvas#candle-chart`.
+
+### Verified
+- `g++ -O3 -std=c++20 -Wall -Wextra -static`: **0 warnings**; `test_zigzag.exe`: **`passed=20 failed=0`**, **`64 µs`** on 2000 bars (`78` pivots, `24` structures).
+- Live Waitress (`http://127.0.0.1:5050/`): `GET /api/modules` → **`4` modules all default `False`**; `RHM.DE` ZigZag: `15m dev=1.0%` (`82 µs`, `25` pivots, `24` formations, top `HEAD_AND_SHOULDERS` 83), `5m dev=0.5%` (`50 µs`, `DOUBLE_TOP` 89), `1h dev=1.5%` (`55 µs`, `DOUBLE_BOTTOM` 75).
+- Playwright E2E (`0/4` → `4/4` → `ZigZag / Fib` tab 24 rows → `📐 ZigZag` canvas overlay → `0/4` → `/docs#candlestick-patterns`): **0 console/page errors**; captured `docs/screenshots/zigzag_fibonacci.png` and `docs/screenshots/zigzag_chart_overlay.png`.
+
+---
+
 ## [v6.10] — Non-Spammy Live Pattern Monitoring (`candle_uid` Dedup) & Opt-In EOD Email Digest
 
 ### Added

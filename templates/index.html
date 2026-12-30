@@ -439,7 +439,7 @@
     <details class="pat-panel" id="pat-panel">
       <summary>
         <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <span>⚡ <span id="pat-title-txt">C++20 Candlestick Patterns (v6.8)</span></span>
+          <span>⚡ <span id="pat-title-txt">C++20 Patterns &amp; ZigZag (v6.11)</span></span>
           <span class="sig-badge sig-neutral" id="pat-trend-badge">EMA20/50: —</span>
           <span class="sig-badge sig-neutral" id="pat-count-badge">0</span>
           <a class="doc-i-circle" href="/docs#candlestick-patterns" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Dokumentacja formacji świecowych C++20" style="width:18px;height:18px;font-size:10.5px;text-decoration:none">i</a>
@@ -449,6 +449,7 @@
       <div class="pat-controls" onclick="event.stopPropagation()">
         <button type="button" class="pat-mode-btn active" data-pat-tab="recent" onclick="setPatternTab('recent')">⚡ <span id="pat-tab-recent-lbl">Recent</span></button>
         <button type="button" class="pat-mode-btn" data-pat-tab="backtest" onclick="setPatternTab('backtest')">📊 <span id="pat-tab-bt-lbl">Effectiveness</span></button>
+        <button type="button" class="pat-mode-btn" data-pat-tab="zigzag" onclick="setPatternTab('zigzag')" style="display:none">📐 <span id="pat-tab-zz-lbl">ZigZag / Fib</span></button>
         <span style="color:var(--muted);margin-left:6px;font-weight:700" id="pat-mode-lbl">Trend:</span>
         <button type="button" class="pat-mode-btn active" data-pat-trend="ema" onclick="setPatternTrendMode('ema')">EMA 20/50</button>
         <button type="button" class="pat-mode-btn" data-pat-trend="sma" onclick="setPatternTrendMode('sma')">SMA 50/200</button>
@@ -457,10 +458,29 @@
           <button type="button" class="pat-mode-btn" data-pat-cohort="trend" onclick="setPatternCohort('trend')">✓ Trend</button>
           <button type="button" class="pat-mode-btn" data-pat-cohort="vol" onclick="setPatternCohort('vol')">Vol ≥1.2×</button>
         </span>
+        <span id="pat-zz-controls" style="display:none;margin-left:6px;gap:6px;align-items:center">
+          <label style="font-size:.73rem;color:var(--muted)">Dev:
+            <select id="zz-dev" onchange="loadZigZagFormations()" style="font-size:.73rem;padding:2px 5px;border-radius:6px;border:1px solid var(--line);background:var(--soft)">
+              <option value="0.5">0.5%</option>
+              <option value="1.0">1.0%</option>
+              <option value="1.5" selected>1.5%</option>
+              <option value="2.5">2.5%</option>
+              <option value="4.0">4.0%</option>
+            </select>
+          </label>
+          <label style="font-size:.73rem;color:var(--muted)">Fib Tol:
+            <select id="zz-tol" onchange="loadZigZagFormations()" style="font-size:.73rem;padding:2px 5px;border-radius:6px;border:1px solid var(--line);background:var(--soft)">
+              <option value="0.04">±4%</option>
+              <option value="0.08" selected>±8%</option>
+              <option value="0.12">±12%</option>
+            </select>
+          </label>
+        </span>
         <span style="margin-left:auto;color:var(--muted)" id="pat-atr-meta"></span>
       </div>
       <div id="pat-body" style="font-size:.8rem;color:var(--muted)">Loading patterns…</div>
       <div id="pat-bt-body" style="display:none;font-size:.8rem;color:var(--muted)"></div>
+      <div id="pat-zz-body" style="display:none;font-size:.8rem;color:var(--muted)"></div>
     </details>
 
     <div class="tf-bar">
@@ -483,6 +503,7 @@
         <button class="btn active" id="chart-candles" type="button" data-i18n="det_candles_btn">Candles</button>
         <button class="btn" id="chart-line" type="button" data-i18n="det_line_btn">Line</button>
         <button class="btn" id="chart-patterns-btn" type="button" onclick="togglePatternMarkers()" style="display:none" title="Toggle candlestick pattern ▲/▼ markers on chart">▲/▼ Patterns</button>
+        <button class="btn" id="chart-zigzag-btn" type="button" onclick="toggleZigZagOverlay()" style="display:none" title="Toggle C++20 ZigZag pivot polyline on chart">📐 ZigZag</button>
         <input type="date" id="date-filter" title="Wybierz konkretny dzień sesji">
         <button class="btn" id="clear-date" type="button" style="display:none">Ostatnia sesja</button>
       </div>
@@ -1354,6 +1375,8 @@ let patternCohort = 'all';
 let patternBtData = null;
 let lastPatternHits = [];
 let showPatternMarkers = false;
+let lastZigZagData = null;
+let showZigZagOverlay = false;
 
 function togglePatternMarkers() {
   showPatternMarkers = !showPatternMarkers;
@@ -1362,10 +1385,82 @@ function togglePatternMarkers() {
   drawChart();
 }
 
+function toggleZigZagOverlay() {
+  showZigZagOverlay = !showZigZagOverlay;
+  const btn = document.getElementById('chart-zigzag-btn');
+  if (btn) btn.classList.toggle('active', showZigZagOverlay);
+  if (showZigZagOverlay && !lastZigZagData) {
+    loadZigZagFormations();
+  } else {
+    drawChart();
+  }
+}
+
+async function loadZigZagFormations() {
+  const el = document.getElementById('pat-zz-body');
+  if (!el) return;
+  const hasZZ = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('zigzag_fibonacci') : false;
+  if (!hasZZ || !currentId) return;
+  const reqId = currentId;
+  const dev = (document.getElementById('zz-dev') || {}).value || '1.5';
+  const tol = (document.getElementById('zz-tol') || {}).value || '0.08';
+  el.innerHTML = 'Scanning ZigZag pivots in C++20…';
+  try {
+    const res = await fetch(`/api/instruments/${reqId}/zigzag?tf=${encodeURIComponent(currentTf)}&dev=${encodeURIComponent(dev)}&tol=${encodeURIComponent(tol)}`);
+    const d = await res.json();
+    if (reqId !== currentId) return;
+    lastZigZagData = d;
+    renderZigZagFormations(d);
+    if (showZigZagOverlay) drawChart();
+  } catch (e) {
+    el.innerHTML = 'ZigZag scan failed.';
+  }
+}
+
+function renderZigZagFormations(d) {
+  const el = document.getElementById('pat-zz-body');
+  if (!el || !d) return;
+  const lang = (window.SMT_I18N && window.SMT_I18N.getLang) ? window.SMT_I18N.getLang() : 'en';
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const forms = d.formations || [];
+  const meta = `<div style="font-size:.73rem;color:var(--muted);margin-bottom:8px">` +
+    `Engine: <strong>${esc(d.engine)}</strong> · <strong>${d.pivot_count || 0}</strong> pivots · ` +
+    `<strong>${forms.length}</strong> structures · ${d.bars || 0} bars · <strong>${d.elapsed_us || 0} µs</strong> · ` +
+    `Dev ${Number(d.dev_pct||1.5).toFixed(1)}% · Fib Tol ±${Math.round(Number(d.fib_tol||0.08)*100)}%` +
+    `</div>`;
+  if (!forms.length) {
+    el.innerHTML = meta + `<div>${lang==='pl'?'Brak wykrytych formacji klasycznych/harmonicznych dla tych parametrów. Spróbuj mniejszego Dev %.':'No classic or harmonic structures matched these settings. Try a lower Dev %.'}</div>`;
+    return;
+  }
+  const rows = forms.map(f => {
+    const name = lang === 'pl' ? f.label_pl : (lang === 'de' ? f.label_de : f.label_en);
+    const dIco = f.direction > 0 ? '▲' : (f.direction < 0 ? '▼' : '—');
+    const dCls = f.direction > 0 ? 'up' : (f.direction < 0 ? 'down' : 'flat');
+    const catCls = f.category === 'harmonic' ? 'match' : 'nomatch';
+    const ratios = f.has_ratios
+      ? `${f.ab_xa ? 'AB/XA '+Number(f.ab_xa).toFixed(2)+' · ' : ''}BC/AB ${Number(f.bc_ab||0).toFixed(2)}${f.ad_xa ? ' · AD/XA '+Number(f.ad_xa).toFixed(2) : ''}`
+      : '—';
+    const endTs = f.end_bucket_start ? new Date(f.end_bucket_start).toLocaleString(lang==='pl'?'pl-PL':(lang==='de'?'de-DE':'en-GB'), {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'}) : '—';
+    return `<tr>
+      <td title="${esc(f.description || '')}"><span class="${dCls}">${dIco} ${esc(name)}</span></td>
+      <td><span class="pat-chip ${catCls}">${esc(f.category)}</span></td>
+      <td><span class="pat-chip ${f.score>=75?'score-hi':(f.score>=55?'score-mid':'score-lo')}">${f.score}</span></td>
+      <td style="font-size:.73rem;font-family:Consolas,monospace">${esc(ratios)}</td>
+      <td style="font-size:.73rem;color:var(--muted)">${esc(endTs)}</td>
+    </tr>`;
+  }).join('');
+  el.innerHTML = meta +
+    `<div style="overflow-x:auto"><table class="pat-bt-tbl"><thead><tr>` +
+    `<th>Formation</th><th>Type</th><th>Score</th><th>Fibonacci Ratios</th><th>Completed</th>` +
+    `</tr></thead><tbody>${rows}</tbody></table></div>` +
+    `<div style="font-size:.71rem;color:var(--muted);margin-top:6px">Educational geometry research only (MIT reference: <code>przemyslawbak/OHLC_Candlestick_Patterns</code>).</div>`;
+}
+
 function applyOptionalModulesUi() {
   const hasRev = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('revelio_signals') : false;
   const hasPat = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('candlestick_ohlc_bak') : false;
   const hasTr = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('motivewave_trend') : false;
+  const hasZZ = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('zigzag_fibonacci') : false;
 
   const sigStrip = document.getElementById('sig-strip');
   const sigOpt = document.getElementById('sig-optin-bar');
@@ -1375,13 +1470,24 @@ function applyOptionalModulesUi() {
   const patPanel = document.getElementById('pat-panel');
   const patOpt = document.getElementById('pat-optin-bar');
   const patChartBtn = document.getElementById('chart-patterns-btn');
-  if (patPanel) patPanel.style.display = hasPat ? '' : 'none';
-  if (patOpt) patOpt.style.display = hasPat ? 'none' : 'flex';
+  const zzChartBtn = document.getElementById('chart-zigzag-btn');
+  if (patPanel) patPanel.style.display = (hasPat || hasZZ) ? '' : 'none';
+  if (patOpt) patOpt.style.display = (hasPat || hasZZ) ? 'none' : 'flex';
   if (patChartBtn) patChartBtn.style.display = hasPat ? '' : 'none';
+  if (zzChartBtn) zzChartBtn.style.display = hasZZ ? '' : 'none';
+
+  document.querySelectorAll('[data-pat-tab="recent"], [data-pat-tab="backtest"]').forEach(el => { el.style.display = hasPat ? '' : 'none'; });
+  document.querySelectorAll('[data-pat-tab="zigzag"]').forEach(el => { el.style.display = hasZZ ? '' : 'none'; });
+
   if (!hasPat) {
     showPatternMarkers = false;
     if (patChartBtn) patChartBtn.classList.remove('active');
-    drawChart();
+    if (hasZZ && patternTab !== 'zigzag') setPatternTab('zigzag');
+  }
+  if (!hasZZ) {
+    showZigZagOverlay = false;
+    if (zzChartBtn) zzChartBtn.classList.remove('active');
+    if (hasPat && patternTab === 'zigzag') setPatternTab('recent');
   }
 
   const trBadge = document.getElementById('pat-trend-badge');
@@ -1392,9 +1498,9 @@ function applyOptionalModulesUi() {
   document.querySelectorAll('[data-pat-cohort="trend"]').forEach(el => { el.style.display = hasTr ? '' : 'none'; });
   if (!hasTr && patternCohort === 'trend') patternCohort = 'all';
 
-  if (hasPat) {
-    loadPatternsPreview();
-  }
+  if (hasPat) loadPatternsPreview();
+  if (hasZZ && (patternTab === 'zigzag' || showZigZagOverlay)) loadZigZagFormations();
+  drawChart();
 }
 window.addEventListener('smt:modules-changed', applyOptionalModulesUi);
 document.addEventListener('DOMContentLoaded', () => {
@@ -1402,15 +1508,21 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function setPatternTab(tab) {
-  patternTab = (tab === 'backtest') ? 'backtest' : 'recent';
+  patternTab = (tab === 'backtest' || tab === 'zigzag') ? tab : 'recent';
   document.querySelectorAll('[data-pat-tab]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.patTab === patternTab);
   });
   document.getElementById('pat-body').style.display = patternTab === 'recent' ? '' : 'none';
   document.getElementById('pat-bt-body').style.display = patternTab === 'backtest' ? '' : 'none';
+  const zzBody = document.getElementById('pat-zz-body');
+  if (zzBody) zzBody.style.display = patternTab === 'zigzag' ? '' : 'none';
   document.getElementById('pat-cohort-wrap').style.display = patternTab === 'backtest' ? 'inline-flex' : 'none';
+  const zzCtrl = document.getElementById('pat-zz-controls');
+  if (zzCtrl) zzCtrl.style.display = patternTab === 'zigzag' ? 'inline-flex' : 'none';
   if (patternTab === 'backtest') {
     loadPatternsBacktest();
+  } else if (patternTab === 'zigzag') {
+    loadZigZagFormations();
   }
 }
 
@@ -1644,6 +1756,8 @@ async function loadDailySignals() {
   loadOptionsHebel();
   loadDeutscheBoerseLive(false);
   loadPatternsPreview();
+  lastZigZagData = null;
+  if (patternTab === 'zigzag' || showZigZagOverlay) loadZigZagFormations();
   if (!currentId) return;
   try {
     const res = await fetch(`/api/instruments/${currentId}/signals?tf=${currentTf}`);
@@ -1915,6 +2029,40 @@ function drawChart() {
       }
     });
     ctx.restore();
+  }
+
+  // Optional C++20 ZigZag pivot polyline overlay (v6.11, toggleable)
+  if (showZigZagOverlay && lastZigZagData && Array.isArray(lastZigZagData.pivots) && lastZigZagData.pivots.length) {
+    const idxByUid = new Map();
+    const idxByTs = new Map();
+    candles.forEach((c, i) => {
+      if (c.candle_uid) idxByUid.set(c.candle_uid, i);
+      if (c.bucket_start) idxByTs.set(c.bucket_start, i);
+    });
+    const pts = [];
+    lastZigZagData.pivots.forEach(pv => {
+      const i = (pv.candle_uid && idxByUid.has(pv.candle_uid)) ? idxByUid.get(pv.candle_uid)
+              : (pv.bucket_start && idxByTs.has(pv.bucket_start)) ? idxByTs.get(pv.bucket_start) : -1;
+      if (i >= 0 && i < candles.length) {
+        pts.push({ x: padL + i * stepX + stepX / 2, y: yOf(pv.price), kind: pv.kind, price: pv.price });
+      }
+    });
+    if (pts.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(181, 114, 0, 0.88)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      pts.forEach((pt, k) => { if (k === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y); });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      pts.forEach(pt => {
+        ctx.fillStyle = pt.kind === 'H' ? '#a63d35' : '#1f7a38';
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 3.8, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fffaf0'; ctx.lineWidth = 1.2; ctx.stroke();
+      });
+      ctx.restore();
+    }
   }
 
   if (hoverIdx >= 0 && hoverIdx < candles.length) {

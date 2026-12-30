@@ -8,6 +8,7 @@
     revelio_signals: false,
     candlestick_ohlc_bak: false,
     motivewave_trend: false,
+    zigzag_fibonacci: false,
   };
   let isAuth = false;
   let profileName = null;
@@ -51,10 +52,12 @@
   }
 
   function updateBadge() {
-    const cnt = Object.values(state).filter(Boolean).length;
+    const keys = catalog.length ? catalog.map(m => m.id) : Object.keys(state);
+    const total = keys.length || 4;
+    const cnt = keys.filter(k => !!state[k]).length;
     const badge = document.getElementById('smt-mod-count');
     if (badge) {
-      badge.textContent = `${cnt}/3`;
+      badge.textContent = `${cnt}/${total}`;
       badge.style.background = cnt > 0 ? '#2f7d42' : '#746753';
     }
   }
@@ -118,12 +121,14 @@
       </div>`;
     document.body.appendChild(dlg);
     dlg.querySelector('#smt-mod-close').onclick = () => dlg.close();
-    dlg.querySelector('#smt-mod-off-all').onclick = () => setEnabled({
-      revelio_signals: false, candlestick_ohlc_bak: false, motivewave_trend: false,
-    });
-    dlg.querySelector('#smt-mod-on-all').onclick = () => setEnabled({
-      revelio_signals: true, candlestick_ohlc_bak: true, motivewave_trend: true,
-    });
+    const setAll = (val) => {
+      const patch = {};
+      const keys = catalog.length ? catalog.map(m => m.id) : Object.keys(state);
+      keys.forEach(k => { patch[k] = val; });
+      return setEnabled(patch);
+    };
+    dlg.querySelector('#smt-mod-off-all').onclick = () => setAll(false);
+    dlg.querySelector('#smt-mod-on-all').onclick = () => setAll(true);
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
     return dlg;
   }
@@ -151,6 +156,7 @@
       { id: 'revelio_signals', title_en: 'Quantitative Daily Signals', title_pl: 'Dzienne sygnały ilościowe', title_de: 'Tägliche Quant-Signale', desc_en: 'ORB 30m, IBS, ATR(20)/Stop, SMA Regime, Options/HEBEL.', desc_pl: 'ORB 30m, IBS, ATR(20)/Stop, Reżim SMA, Opcje/HEBEL.', desc_de: 'ORB 30m, IBS, ATR(20)/Stop, SMA-Regime, Optionen/HEBEL.', source_name: 'Revelio-Trading/ai-trading-contest', source_url: 'https://github.com/Revelio-Trading/ai-trading-contest', license: 'MIT' },
       { id: 'candlestick_ohlc_bak', title_en: 'C++20 Candlestick Patterns & Backtest', title_pl: 'Formacje świecowe C++20 i backtest', title_de: 'C++20-Kerzenmuster & Backtest', desc_en: '35-pattern detector, AccuracyTrials stats, chart markers & /patterns scanner.', desc_pl: 'Wykrywacz 35 formacji, skuteczność AccuracyTrials, znaczniki i skaner /patterns.', desc_de: '35-Muster-Detektor, Trefferquoten, Chart-Marker & /patterns-Scanner.', source_name: 'przemyslawbak/OHLC_Candlestick_Patterns', source_url: 'https://github.com/przemyslawbak/OHLC_Candlestick_Patterns', license: 'MIT' },
       { id: 'motivewave_trend', title_en: 'Dual-MA Trend-Context Filtering', title_pl: 'Filtrowanie trendu (EMA/SMA)', title_de: 'Dual-MA-Trendkontext-Filter', desc_en: 'EMA 20/50 & SMA 50/200 context badges, trend bonus & cohort.', desc_pl: 'Odznaki EMA 20/50 i SMA 50/200, premia trendu oraz kohorta w backteście.', desc_de: 'EMA 20/50 & SMA 50/200 Badges, Trend-Bonus & Kohorte.', source_name: 'RauchenwaldC/motivewave-candlestick-pattern-study', source_url: 'https://github.com/RauchenwaldC/motivewave-candlestick-pattern-study', license: 'MIT' },
+      { id: 'zigzag_fibonacci', title_en: 'C++20 ZigZag & Fibonacci Formations', title_pl: 'ZigZag C++20 i formacje Fibonacciego', title_de: 'C++20-ZigZag & Fibonacci-Formationen', desc_en: 'Classic (Double Top/Bottom, H&S, Triangles) & Harmonic (AB=CD, Gartley, Bat) pivot formations with chart overlay.', desc_pl: 'Formacje klasyczne (podwójny szczyt/dno, RGR, trójkąty) i harmoniczne (AB=CD, Gartley, Bat) z linią na wykresie.', desc_de: 'Klassische & harmonische Fibonacci-Formation (AB=CD, Gartley, Bat) mit Chart-Overlay.', source_name: 'przemyslawbak/OHLC_Candlestick_Patterns', source_url: 'https://github.com/przemyslawbak/OHLC_Candlestick_Patterns', license: 'MIT' },
     ];
     const list = dlg.querySelector('#smt-mod-list');
     list.innerHTML = items.map(m => {

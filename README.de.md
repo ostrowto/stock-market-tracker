@@ -1,4 +1,4 @@
-# Stock Market Tracker (DE · v6.10)
+# Stock Market Tracker (DE · v6.11)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) *(Standard)* · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
 > 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Muster-Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
@@ -8,6 +8,10 @@
 Stock Market Tracker ist eine selbst gehostete **Flask + MariaDB + Waitress + C++20**-Analyseplattform für **61 globale Instrumente** (USA, DAX 40 mit **offiziellem Deutsche-Börse-Live-Feed XETR/XFRA**, GPW Warschau, Krypto 24/7, **Gold & Öl-Futures**, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`). Sie vereint eigene historische Intraday-Datenhaltung, **10 private PIN-Benutzerprofile** und eine **marktübergreifende Stundenanalyse** in Warschauer Zeit sowie lokaler Börsenzeit.
 
 ---
+
+## Neu in v6.11 *(schließt die Roadmap `v6.6 → v6.11` ab)*
+- **C++20-ZigZag-Engine & Fibonacci-Formationen (`cpp/zigzag_engine.hpp`, `zigzag_scanner.py`):** erkennt **klassische Formationen** (*Doppeltop/-boden*, *SKS / inverse SKS*, *Dreiecke*) sowie **harmonische Muster** (*AB=CD*, *Gartley*, *Bat*) in **`50–82 µs`** (`test_zigzag.exe`: **20/20 bestanden, `64 µs` bei 2000 Kerzen**).
+- **4. optionales MIT-Modul (`0/4` ↔ `4/4`):** `zigzag_fibonacci` (standardmäßig **AUS**), Tab **`📐 ZigZag / Fib`** (`Dev %`, `Fib Tol`) und zuschaltbare Pivot-Polylinie im Chart.
 
 ## Neu in v6.10
 - **Live-Muster-Monitor ohne Spam (`pattern_alerts.py`):** prüft nur **neu geschlossene `5m / 15m / 1h`-Kerzen** im Trendkontext (`score ≥ 60`), **dedupliziert über `candle_uid`** mit stillem Startup-Seeding.

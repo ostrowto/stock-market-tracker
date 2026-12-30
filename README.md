@@ -1,4 +1,4 @@
-# Stock Market Tracker (v6.10)
+# Stock Market Tracker (v6.11)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Pattern Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
@@ -9,7 +9,11 @@ Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** mar
 
 ---
 
-## What's New in v6.10
+## What's New in v6.11 *(completes `v6.6 → v6.11` modular pattern roadmap)*
+- **C++20 ZigZag Pivot & Fibonacci Engine (`cpp/zigzag_engine.hpp`, `cpp/zigzag_scanner.cpp`, `zigzag_scanner.py`):** detects **classic chart structures** (*Double Top/Bottom*, *Head & Shoulders / Inverse H&S*, *Ascending/Descending/Symmetrical Triangles*) and **harmonic Fibonacci patterns** (*AB=CD*, *Gartley*, *Bat*) in **`50–82 µs`** (`test_zigzag.exe`: **20/20 passed, `64 µs` on 2000 bars**).
+- **4th Opt-In MIT Module & Chart Polyline Overlay:** added **`zigzag_fibonacci`** (default **OFF**, dynamic **`0/4` ↔ `4/4`** badge in `static/modules.js`), **`📐 ZigZag / Fib`** tab inside `#pat-panel` (`Dev %`, `Fib Tol`, ratio chips), and toggleable **`📐 ZigZag`** polyline + H/L pivot overlay on `canvas#candle-chart`.
+
+### Previous Highlight — v6.10
 - **Non-Spammy Live Pattern Monitor (`pattern_alerts.py`):** watches only **newly closed `5m / 15m / 1h` candles** for trend-matched patterns (`score ≥ 60`), **deduplicated strictly by `candle_uid`** (`OrderedDict`, max 4096 keys) with silent startup seeding and zero duplicate alerts.
 - **`PATTERNS` Live Log Filter & Opt-In EOD Email Digest:** added localized **`PATTERNS` (`Formacje` / `Muster`)** filter in the top live ticker drawer, `GET /api/patterns/monitor/status`, `POST /api/patterns/monitor/check`, and an optional *Detected Candlestick Patterns* section in Gmail EOD summaries (`emailer.py`) sent **only** to profiles opted into `candlestick_ohlc_bak`.
 
