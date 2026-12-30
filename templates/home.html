@@ -335,6 +335,7 @@
         <div class="ev-ctrl-btns">
           <button type="button" class="ev-ctrl-btn primary" id="ev-btn-phone" onclick="switchCollectorSource('phone')" style="display:none">📱 Przełącz na telefon</button>
           <button type="button" class="ev-ctrl-btn warn" id="ev-btn-pc" onclick="switchCollectorSource('pc')" style="display:none">💻 Przełącz na PC</button>
+          <button type="button" class="ev-ctrl-btn" onclick="openQrPairModal()">📷 Połącz telefon (QR)</button>
           <a class="ev-ctrl-btn" href="/investor#handover-panel" style="text-decoration:none">⚙ Auto-switch</a>
         </div>
       </div>
@@ -727,6 +728,40 @@ async function dismissHandoverPrompt() {
       renderEvFlow(d.collector);
     }
   } catch (e) {}
+}
+
+function openQrPairModal() {
+  let m = document.getElementById('qr-pair-modal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'qr-pair-modal';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(28,22,15,.55);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px;';
+    m.onclick = ev => { if (ev.target === m) m.style.display = 'none'; };
+    m.innerHTML = `
+      <div style="background:#fffaf0;border:2px solid #9b6b43;border-radius:18px;max-width:410px;width:100%;padding:18px 20px;box-shadow:0 16px 48px rgba(0,0,0,.28);text-align:center;color:#2c241b">
+        <h3 style="margin:0 0 6px;font-size:1.05rem">📷 Połącz Stock Clock One (kod QR)</h3>
+        <div style="font-size:.78rem;color:#625644;margin-bottom:10px">Zeskanuj kod w aplikacji <strong>PC/NAS → Skanuj QR</strong> albo zwykłym aparatem telefonu.</div>
+        <div style="background:#fff;border:1px solid #d9cbb2;border-radius:12px;padding:12px;display:inline-block">
+          <img id="qr-pair-img" src="" alt="QR Pair Code" style="width:220px;height:220px;display:block">
+        </div>
+        <div id="qr-pair-url" style="margin-top:10px;font-family:monospace;font-size:.82rem;font-weight:700;background:#f2e9d7;padding:6px 10px;border-radius:8px;word-break:break-all">—</div>
+        <div style="margin-top:8px;font-size:.72rem;color:#746753;line-height:1.35">
+          Jeśli telefon nie łączy się po Wi-Fi: w Windows ustaw sieć Wi-Fi jako <strong>Prywatną</strong> (reguła zapory dla portu <code>5050</code>).
+        </div>
+        <div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
+          <button type="button" class="ev-ctrl-btn primary" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('qr-pair-url').textContent)">Kopiuj adres</button>
+          <button type="button" class="ev-ctrl-btn" onclick="document.getElementById('qr-pair-modal').style.display='none'">Zamknij</button>
+        </div>
+      </div>`;
+    document.body.appendChild(m);
+  }
+  m.style.display = 'flex';
+  const img = document.getElementById('qr-pair-img');
+  img.src = '/api/ingest/pairing-qr?ts=' + Date.now();
+  fetch('/api/ingest/pairing-info').then(r => r.json()).then(d => {
+    const el = document.getElementById('qr-pair-url');
+    if (el) el.textContent = d.base_url || '—';
+  }).catch(() => {});
 }
 
 function drawSpark(canvas, values, dir, minVal, maxVal, minIdx, maxIdx) {

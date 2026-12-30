@@ -641,6 +641,71 @@ def api_ingest_sync_sources():
     return jsonify(res)
 
 
+def _detect_lan_ipv4():
+    """Return this host's primary LAN IPv4 address without sending network traffic."""
+    import socket
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(0.2)
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    try:
+        ip = socket.gethostbyname(socket.gethostname())
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    return "127.0.0.1"
+
+
+def _build_pairing_payload(override_url=None):
+    from urllib.parse import urlencode
+    lan_ip = _detect_lan_ipv4()
+    default_base = f"http://{lan_ip}:{FLASK_PORT}"
+    base_url = (override_url or "").strip().rstrip("/") or default_base
+    if not base_url.startswith(("http://", "https://")):
+        base_url = "http://" + base_url
+    params = {"url": base_url, "proto": "1.0"}
+    if INGEST_TOKEN:
+        params["token"] = INGEST_TOKEN
+    deep_link = "stockclockone://pair?" + urlencode(params)
+    return {
+        "lan_ip": lan_ip,
+        "port": FLASK_PORT,
+        "base_url": base_url,
+        "deep_link": deep_link,
+        "protocol_version": "1.0",
+        "has_token": bool(INGEST_TOKEN),
+    }
+
+
+@app.route("/api/ingest/pairing-info")
+def api_ingest_pairing_info():
+    return jsonify(_build_pairing_payload(request.args.get("url")))
+
+
+@app.route("/api/ingest/pairing-qr")
+def api_ingest_pairing_qr():
+    info = _build_pairing_payload(request.args.get("url"))
+    try:
+        import qrcode
+        import qrcode.image.svg
+    except ImportError:
+        return jsonify(error="Biblioteka 'qrcode' nie jest zainstalowana (pip install qrcode).", **info), 503
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
+    qr.add_data(info["deep_link"])
+    qr.make(fit=True)
+    img = qr.make_image(image_factory=qrcode.image.svg.SvgPathImage)
+    buf = io.BytesIO()
+    img.save(buf)
+    return Response(buf.getvalue(), mimetype="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
 _overview_cache = {}
 _overview_cache_lock = threading.Lock()
 _overview_refreshing = set()
