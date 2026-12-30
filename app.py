@@ -2944,13 +2944,19 @@ def api_investor_save_positions_batch():
                     action = "created_empty_new" if shares == 0 else "created_new"
                 else:
                     action = "created_empty" if shares == 0 else "created"
+            saved_shares = float(existing.shares) if (existing and action == "kept") else shares
+            saved_avg = float(existing.avg_cost) if (existing and (action == "kept" or avg_cost <= 0)) else max(0.0, avg_cost)
+            saved_cur = (existing.currency if existing else None) or inst.currency or str(item.get("currency") or "USD")[:10]
+            auto_tracked = bool(inst.active == 1 and inst.source in ("yahoo", "deutsche_boerse", "tradingview"))
             saved.append({
                 "input_symbol": raw_sym,
                 "matched_symbol": inst.symbol,
                 "instrument_id": inst.id,
                 "broker": broker,
-                "shares": shares,
-                "avg_cost": max(0.0, avg_cost),
+                "shares": saved_shares,
+                "avg_cost": saved_avg,
+                "currency": saved_cur,
+                "auto_tracked": auto_tracked,
                 "action": action,
             })
 
