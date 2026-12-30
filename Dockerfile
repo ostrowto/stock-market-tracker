@@ -14,7 +14,7 @@ COPY cpp/ ./cpp/
 RUN g++ -O3 -std=c++20 -Wall -Wextra cpp/candle_engine.cpp -o cpp/candle_engine && \
     g++ -O3 -std=c++20 -Wall -Wextra cpp/hourly_analyzer_cli.cpp -o cpp/hourly_analyzer
 
-COPY config.py models.py time_reference.py market_data.py analytics.py strategies.py collector.py emailer.py cpp_forecast.py hourly_discovery.py app.py ./
+COPY config.py models.py time_reference.py market_data.py analytics.py strategies.py collector.py emailer.py cpp_forecast.py hourly_discovery.py pattern_monitor.py pattern_alerts.py zigzag_scanner.py app.py ./
 COPY templates/ ./templates/
 COPY static/ ./static/
 
