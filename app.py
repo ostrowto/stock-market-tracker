@@ -776,13 +776,15 @@ def api_ingest_config():
     if request.method == "GET":
         st = get_collector_status()
         return jsonify(
-            auto_switch=st.get("auto_switch", False),
-            source_priority=st.get("source_priority", "phone"),
-            active_source=st.get("active_source", "pc"),
+            auto_switch=st.get("auto_switch", True),
+            source_priority=st.get("source_priority", "orange_pi"),
+            active_source=st.get("active_source", "orange_pi"),
+            collector_node=st.get("collector_node", "pc"),
             protocol_version=st.get("protocol_version", "1.0"),
             connected_phones=st.get("connected_phones", []),
             pending_switch=st.get("pending_switch"),
             last_sync_info=st.get("last_sync_info"),
+            synology_backup=st.get("synology_backup"),
         )
     payload = request.get_json(silent=True) or {}
     auto_sw = payload["auto_switch"] if "auto_switch" in payload else None
@@ -798,7 +800,7 @@ def api_ingest_config():
                 prefs = act_prof.get_prefs()
                 if auto_sw is not None:
                     prefs["ingest_auto_switch"] = bool(auto_sw)
-                if prio in ("phone", "pc"):
+                if prio in ("orange_pi", "pc", "phone"):
                     prefs["ingest_priority"] = prio
                 act_prof.prefs_json = json.dumps(prefs)
                 act_prof.updated_at = utc_now_naive()
@@ -809,9 +811,11 @@ def api_ingest_config():
             db.close()
     return jsonify(
         status="ok",
-        auto_switch=st.get("auto_switch", False),
-        source_priority=st.get("source_priority", "phone"),
-        active_source=st.get("active_source", "pc"),
+        auto_switch=st.get("auto_switch", True),
+        source_priority=st.get("source_priority", "orange_pi"),
+        active_source=st.get("active_source", "orange_pi"),
+        collector_node=st.get("collector_node", "pc"),
+        synology_backup=st.get("synology_backup"),
         collector=st,
     )
 

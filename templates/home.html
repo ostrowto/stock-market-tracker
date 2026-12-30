@@ -56,11 +56,61 @@
       transition:max-height .22s ease, opacity .18s ease, padding .18s ease;
     }
     .ev-strip.open .ev-body {
-      max-height:240px;
+      max-height:380px;
       opacity:1;
       padding:8px 12px 10px;
       border-top:1px dashed var(--line);
     }
+    .ev-switch-row {
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      margin-bottom:8px;
+      padding-bottom:7px;
+      border-bottom:1px dashed var(--line);
+    }
+    .ev-src-switch {
+      display:inline-flex;
+      align-items:center;
+      background:#e9dfc9;
+      border:1px solid var(--line);
+      border-radius:10px;
+      padding:3px;
+      gap:3px;
+      flex-wrap:wrap;
+    }
+    .ev-sw-btn {
+      border:none;
+      background:transparent;
+      color:#5a4d3c;
+      font-size:.76rem;
+      font-weight:800;
+      padding:5px 11px;
+      border-radius:8px;
+      cursor:pointer;
+      transition:background .15s ease, color .15s ease, box-shadow .15s ease;
+      white-space:nowrap;
+    }
+    .ev-sw-btn:hover { background:rgba(255,255,255,.55); color:var(--ink); }
+    .ev-sw-btn.active {
+      background:#2f7d42;
+      color:#fff;
+      box-shadow:0 2px 6px rgba(47,125,66,.28);
+    }
+    .ev-sw-btn.active.pc { background:#9b6b43; box-shadow:0 2px 6px rgba(155,107,67,.28); }
+    .ev-sw-btn.active.opi { background:#c65c14; box-shadow:0 2px 6px rgba(198,92,20,.28); }
+    .ev-sw-lbl { font-size:.72rem; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; margin-right:4px; }
+    .ev-syno-pill {
+      display:inline-flex; align-items:center; gap:5px;
+      padding:4px 9px; border-radius:999px; font-size:.72rem; font-weight:700;
+      border:1px solid var(--line); background:#efe7d6; color:#5a4d3c;
+      text-decoration:none; white-space:nowrap;
+    }
+    .ev-syno-pill.ok { background:#e8f3ea; color:#1f4e28; border-color:rgba(47,125,66,.35); }
+    .ev-syno-pill.warn { background:#fbf0d9; color:#7c4e00; border-color:#d4b375; }
+    .ev-syno-pill.err { background:#fae6e4; color:#8e221b; border-color:#d98b84; }
     .ev-controls {
       display:flex;
       flex-wrap:wrap;
@@ -325,7 +375,18 @@
       </div>
     </div>
     <div class="ev-body" id="ev-body">
-      <svg class="ev-svg" id="ev-svg" viewBox="0 0 760 64" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="ev-switch-row">
+        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+          <span class="ev-sw-lbl">Zbiera dane:</span>
+          <div class="ev-src-switch" role="group" aria-label="Aktywne źródło zbierania danych">
+            <button type="button" class="ev-sw-btn" id="ev-sw-orange_pi" onclick="switchCollectorSource('orange_pi')" title="Orange Pi 24/7 (priorytet domyślny)">🍊 Orange Pi</button>
+            <button type="button" class="ev-sw-btn" id="ev-sw-pc" onclick="switchCollectorSource('pc')" title="Komputer / laptop (pozwala Orange Pi odpocząć)">💻 Komputer</button>
+            <button type="button" class="ev-sw-btn" id="ev-sw-phone" onclick="switchCollectorSource('phone')" title="Telefon Stock Clock One">📱 Telefon</button>
+          </div>
+        </div>
+        <a class="ev-syno-pill warn" id="ev-syno-pill" href="/synology" title="Status godzinnej kopii Orange Pi → Synology DS213j">🗄️ DS213j: sprawdzam…</a>
+      </div>
+      <svg class="ev-svg" id="ev-svg" viewBox="0 0 760 66" preserveAspectRatio="xMidYMid meet"></svg>
       <div class="ev-meta">
         <span id="ev-meta-text">—</span>
         <span data-i18n="ev_collapse_hint">Click header to collapse</span>
@@ -575,29 +636,65 @@ function renderEvFlow(collector) {
   }
   const c = collector || {};
   const mode = c.energy_mode || (c.phone_active ? 'phone_feeding' : 'server_pull');
-  const activeSource = c.active_source || (c.phone_active ? 'phone' : 'pc');
+  const activeSource = c.active_source || (c.phone_active ? 'phone' : (c.collector_node || 'pc'));
+  const collectorNode = c.collector_node || 'pc';
+  const syno = c.synology_backup || {};
   const phones = Array.isArray(c.connected_phones) ? c.connected_phones : [];
   const pending = c.pending_switch || null;
-  const phoneOn = mode === 'phone_feeding' || mode === 'hybrid';
-  const apiOn = mode !== 'phone_feeding';
   const badge = document.getElementById('ev-mode-badge');
   const mini = document.getElementById('ev-mini-text');
   const meta = document.getElementById('ev-meta-text');
   const sec = c.seconds_since_phone_push;
 
+  const srcNames = { orange_pi: 'Orange Pi', pc: 'Komputer', phone: 'Telefon' };
   const phoneActiveCount = Number(c.phone_active_count || 0);
   const phoneConnected = phones.length > 0;
-  const totalInst = (cachedData && Array.isArray(cachedData.items) && cachedData.items.length)
-    ? cachedData.items.length
-    : Number(c.active_instruments || 0);
   const todayStats = window._lastTodayStats || c.today_stats || null;
   const todayTel = todayStats ? Number(todayStats.from_phone_today || 0) : null;
   const todayApi = todayStats ? Number(todayStats.from_pull_today || 0) : null;
   const phoneSendingNow = phoneActiveCount > 0;
-  const apiAllCovered = phoneSendingNow && totalInst > 0 && phoneActiveCount >= totalInst;
-  const apiActiveNow = !apiAllCovered && (apiOn || !phoneSendingNow);
 
-  if (mode === 'phone_feeding') {
+  // Update 3-way switch buttons
+  ['orange_pi', 'pc', 'phone'].forEach(k => {
+    const b = document.getElementById(`ev-sw-${k}`);
+    if (!b) return;
+    b.classList.remove('active', 'pc', 'opi');
+    if (activeSource === k) {
+      b.classList.add('active');
+      if (k === 'pc') b.classList.add('pc');
+      if (k === 'orange_pi') b.classList.add('opi');
+    }
+  });
+
+  // Update Synology DS213j hourly backup badge
+  const synoPill = document.getElementById('ev-syno-pill');
+  if (synoPill) {
+    const st = syno.state || 'unconfigured';
+    synoPill.className = 'ev-syno-pill ' + (st === 'ok' ? 'ok' : (st === 'error' ? 'err' : 'warn'));
+    if (st === 'ok' && syno.last_ok_at) {
+      const hhmm = new Date(syno.last_ok_at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+      synoPill.textContent = `🗄️ DS213j: ✅ ${hhmm} · ${syno.size_mb || '?'} MB (co 1h)`;
+    } else if (st === 'warn') {
+      const mins = syno.age_seconds ? Math.floor(syno.age_seconds / 60) : '?';
+      synoPill.textContent = `🗄️ DS213j: 🟠 ${mins} min temu`;
+    } else if (st === 'error') {
+      synoPill.textContent = `🗄️ DS213j: ❌ błąd kopii`;
+    } else if (st === 'unconfigured') {
+      synoPill.textContent = syno.local_backup_ok
+        ? `🗄️ DS213j: 🟠 czeka na SMB (lokalna ${syno.local_size_mb || '?'} MB)`
+        : `🗄️ DS213j: 🟠 czeka na SMB`;
+    } else {
+      synoPill.textContent = `🗄️ DS213j: kopia z Orange Pi`;
+    }
+    synoPill.title = syno.message || 'Godzinna kopia Orange Pi → Synology DS213j';
+  }
+
+  if (mode === 'standby') {
+    badge.className = 'ev-badge hybrid';
+    badge.textContent = `Czuwanie · zbiera ${srcNames[activeSource] || activeSource}`;
+    mini.textContent = `⏸ ${srcNames[collectorNode] || collectorNode} odpoczywa • Ingests: ${c.ingest_count || 0}`;
+    meta.textContent = `Wstrzymano pobieranie API na ${srcNames[collectorNode] || collectorNode} (zbiera ${srcNames[activeSource] || activeSource}) • Baza i podgląd działają`;
+  } else if (mode === 'phone_feeding') {
     badge.className = 'ev-badge eco';
     badge.textContent = t('ev_mode_phone');
     mini.textContent = `📱 ${phoneActiveCount} • ${sec !== null && sec !== undefined ? sec + 's' : '—'}`;
@@ -607,13 +704,13 @@ function renderEvFlow(collector) {
     badge.textContent = t('ev_mode_hybrid');
     mini.textContent = phoneSendingNow ? `📱 ${phoneActiveCount} + API` : `📱 czeka + API`;
     meta.textContent = phoneSendingNow
-      ? `${t('ev_phone_active')}: ${phoneActiveCount} • Ingests: ${c.ingest_count || 0} • PC uzupełnia resztę z API`
-      : `Telefon połączony (czeka na świeży kurs) • PC pobiera z API • Ingests: ${c.ingest_count || 0}`;
+      ? `${t('ev_phone_active')}: ${phoneActiveCount} • Ingests: ${c.ingest_count || 0} • uzupełniam resztę z API`
+      : `Telefon połączony (czeka na świeży kurs) • serwer pobiera z API`;
   } else {
-    badge.className = 'ev-badge pull';
-    badge.textContent = t('ev_mode_server');
-    mini.textContent = `${t('ev_cycle')} #${c.cycle_count || 0} • Ingests: ${c.ingest_count || 0}` + (phones.length ? ` • 📱 ${phones.length} online` : '');
-    meta.textContent = `${t('ev_server_polling')} • ${t('ev_cycle')}: #${c.cycle_count || 0} • Ingests: ${c.ingest_count || 0}`;
+    badge.className = activeSource === 'orange_pi' ? 'ev-badge eco' : 'ev-badge pull';
+    badge.textContent = activeSource === 'orange_pi' ? '🍊 Orange Pi 24/7' : '💻 Komputer';
+    mini.textContent = `${t('ev_cycle')} #${c.cycle_count || 0}` + (phones.length ? ` • 📱 ${phones.length} online` : '');
+    meta.textContent = `${srcNames[activeSource] || activeSource} pobiera dane • ${t('ev_cycle')}: #${c.cycle_count || 0} • Ingests: ${c.ingest_count || 0}`;
   }
   if (c.last_sync_info && c.last_sync_info.summary) {
     meta.textContent += ` • 🔄 ${c.last_sync_info.summary}`;
@@ -628,19 +725,21 @@ function renderEvFlow(collector) {
     if (phones.length) {
       phones.forEach(p => {
         const cls = p.collecting ? 'ev-phone-pill' : 'ev-phone-pill wait';
-        const stTxt = p.collecting ? 'zbiera dane ✓' : 'czeka na odczyt…';
+        const stTxt = activeSource === 'phone'
+          ? (p.collecting ? 'zbiera dane ✓' : 'czeka na odczyt…')
+          : 'podgląd / gotowy';
         parts.push(`<span class="${cls}">📱 ${escFlow(p.device_name || 'Phone')} (${escFlow(p.ip || 'LAN')}, v${escFlow(p.app_version || '?')}) · ${stTxt}</span>`);
       });
     } else {
-      parts.push(`<span style="color:var(--muted)">Brak połączonego telefonu PC/NAS</span>`);
+      parts.push(`<span style="color:var(--muted)">Brak połączonego telefonu (podgląd / awaryjne zbieranie)</span>`);
     }
     if (c.auto_switch) {
-      parts.push(`<span class="ev-badge eco">Auto-switch: ON (${c.source_priority === 'pc' ? 'PC' : 'Telefon'})</span>`);
+      parts.push(`<span class="ev-badge eco">Priorytet: ${srcNames[c.source_priority] || c.source_priority || 'Orange Pi'}</span>`);
     }
     infoWrap.innerHTML = parts.join(' ');
   }
-  if (btnPhone) btnPhone.style.display = (phones.length > 0 && activeSource !== 'phone') ? '' : 'none';
-  if (btnPc) btnPc.style.display = (activeSource === 'phone') ? '' : 'none';
+  if (btnPhone) btnPhone.style.display = 'none';
+  if (btnPc) btnPc.style.display = 'none';
 
   // Pending safe-handover confirmation banner
   const hb = document.getElementById('handover-banner');
@@ -649,7 +748,7 @@ function renderEvFlow(collector) {
       const pName = `${pending.device_name || 'Stock Clock One'}${pending.ip ? ' (' + pending.ip + ')' : ''}`;
       const statusTxt = pending.collecting
         ? '✅ Telefon potwierdził aktywne zbieranie świeżych danych.'
-        : '⏳ Telefon jeszcze nie potwierdził świeżych notowań — PC będzie chronił brakujące spółki.';
+        : '⏳ Telefon jeszcze nie potwierdził świeżych notowań.';
       const verTxt = pending.version_compatible ? `v${pending.app_version || '?'} zgodna` : `⚠️ wersja v${pending.app_version || '?'}`;
       document.getElementById('hb-title').textContent = `📱 Telefon ${pName} włączył tryb PC/NAS — przełączyć zbieranie danych?`;
       document.getElementById('hb-sub').textContent = `${statusTxt} • ${verTxt} • Obserwowane: ${pending.monitored_count || 0}/${pending.watchlist_count || 0}` + (pending.profile_name ? ` • Profil: ${pending.profile_name}` : '');
@@ -661,50 +760,53 @@ function renderEvFlow(collector) {
     }
   }
 
-  const pColor = phoneSendingNow ? '#2f7d42' : (phoneConnected ? '#b57b1b' : '#a39782');
-  const pBg = phoneSendingNow ? '#e4f3e7' : (phoneConnected ? '#fbf3e0' : '#efe7d6');
-  const pStatusTxt = phoneSendingNow
-    ? `WYSYŁA (${phoneActiveCount} sym)`
-    : (phoneConnected ? (activeSource === 'phone' ? 'POŁĄCZONY · CZEKA' : 'ONLINE · GOTOWY') : t('ev_node_idle'));
-  const pLineClass = phoneSendingNow ? 'ev-flow-active' : (phoneConnected ? 'ev-flow-slow' : 'ev-flow-idle');
-
-  const aColor = apiActiveNow ? '#9b6b43' : '#a39782';
-  const aStatusTxt = apiAllCovered
-    ? t('ev_node_paused')
-    : (phoneSendingNow && totalInst > 0 ? `POBIERA (${Math.max(0, totalInst - phoneActiveCount)} sym)` : (apiActiveNow ? 'POBIERA (API)' : t('ev_node_paused')));
-  const aLineClass = apiActiveNow ? 'ev-flow-slow' : 'ev-flow-idle';
+  // Dynamic 3-stage SVG diagram: [Active Collector] -> [MariaDB] -> [Synology DS213j (1h)]
+  const srcColor = activeSource === 'orange_pi' ? '#c65c14' : (activeSource === 'phone' ? '#2f7d42' : '#9b6b43');
+  const srcBg = activeSource === 'orange_pi' ? '#fdf0e6' : (activeSource === 'phone' ? '#e4f3e7' : '#f5ebd6');
+  const srcTitle = activeSource === 'orange_pi' ? '🍊 Orange Pi Zero 3' : (activeSource === 'phone' ? '📱 Stock Clock One' : '💻 Komputer (PC)');
+  const srcSub = mode === 'standby'
+    ? `AKTYWNY · ${collectorNode === 'orange_pi' ? 'OPI ODPOCZYWA' : 'PC ODPOCZYWA'}`
+    : (activeSource === 'phone' ? (phoneSendingNow ? `WYSYŁA (${phoneActiveCount} sym)` : 'POŁĄCZONY · CZEKA') : 'AKTYWNY · POBIERA API');
+  const leftLineLabel = activeSource === 'phone' ? 'LAN /api/ingest' : 'HTTP Pull → DB';
 
   const dbStatusTxt = todayTel !== null
-    ? `ZAPISUJE · Tel:${todayTel} API:${todayApi}`
-    : 'ZAPISUJE DANE';
-  const dbStroke = phoneSendingNow ? '#53c46c' : '#9b6b43';
-  const dbTxtColor = phoneSendingNow ? '#8ee2a0' : '#dfcaa6';
+    ? `Tel:${todayTel} · API:${todayApi}`
+    : (mode === 'standby' ? 'CZUWANIE · PODGLĄD' : 'ZAPISUJE DANE');
+  const dbStroke = mode === 'standby' ? '#c6a575' : '#53c46c';
+
+  const synoSt = syno.state || 'unconfigured';
+  const synoColor = synoSt === 'ok' ? '#2f7d42' : (synoSt === 'error' ? '#b3342a' : '#b57b1b');
+  const synoBg = synoSt === 'ok' ? '#e8f3ea' : (synoSt === 'error' ? '#fae6e4' : '#fbf3e0');
+  const synoSub = synoSt === 'ok'
+    ? `OK · ${syno.size_mb || '?'} MB (co 1h)`
+    : (synoSt === 'error' ? 'BŁĄD KOPII' : (synoSt === 'warn' ? 'OPÓŹNIONA' : 'CZEKA NA SMB'));
+  const synoLineCls = synoSt === 'ok' ? 'ev-flow-slow' : 'ev-flow-idle';
 
   document.getElementById('ev-svg').innerHTML = `
-    <!-- Phone Node -->
-    <rect x="8" y="8" width="186" height="50" rx="12" fill="${pBg}" stroke="${pColor}" stroke-width="${phoneSendingNow || phoneConnected ? 2.2 : 1.2}"/>
-    <text x="101" y="29" text-anchor="middle" font-size="12" font-weight="800" fill="#2c241b">📱 Stock Clock One</text>
-    <text x="101" y="46" text-anchor="middle" font-size="9.5" font-weight="700" fill="${phoneSendingNow ? '#2f7d42' : (phoneConnected ? '#8d5b10' : '#746753')}">${pStatusTxt}</text>
+    <!-- Active Source Node -->
+    <rect x="8" y="8" width="194" height="50" rx="12" fill="${srcBg}" stroke="${srcColor}" stroke-width="2.2"/>
+    <text x="105" y="29" text-anchor="middle" font-size="12" font-weight="800" fill="#2c241b">${srcTitle}</text>
+    <text x="105" y="46" text-anchor="middle" font-size="9.4" font-weight="700" fill="${srcColor}">${srcSub}</text>
 
-    <!-- Line Phone -> DB -->
-    <line x1="196" y1="33" x2="284" y2="33" stroke="${pColor}" stroke-width="3.5" stroke-linecap="round" class="${pLineClass}"/>
-    <polygon points="282,27 294,33 282,39" fill="${pColor}"/>
-    <text x="242" y="23" text-anchor="middle" font-size="9.5" font-weight="700" fill="${pColor}">${phoneSendingNow ? 'LAN ingest' : (phoneConnected ? 'LAN standby' : 'LAN /api/ingest')}</text>
+    <!-- Line Source -> MariaDB -->
+    <line x1="204" y1="33" x2="280" y2="33" stroke="${srcColor}" stroke-width="3.5" stroke-linecap="round" class="ev-flow-active"/>
+    <polygon points="278,27 290,33 278,39" fill="${srcColor}"/>
+    <text x="243" y="23" text-anchor="middle" font-size="9.2" font-weight="700" fill="${srcColor}">${leftLineLabel}</text>
 
-    <!-- Center Node: Tracker / Synology MariaDB -->
-    <rect x="296" y="6" width="176" height="54" rx="13" fill="#3f3528" stroke="${dbStroke}" stroke-width="2.2"/>
-    <text x="384" y="29" text-anchor="middle" font-size="12.5" font-weight="800" fill="#f7f1e3">MariaDB · Synology</text>
-    <text x="384" y="47" text-anchor="middle" font-size="9.2" font-weight="700" fill="${dbTxtColor}">${dbStatusTxt}</text>
+    <!-- Center Node: MariaDB -->
+    <rect x="292" y="6" width="176" height="54" rx="13" fill="#3f3528" stroke="${dbStroke}" stroke-width="2.2"/>
+    <text x="380" y="29" text-anchor="middle" font-size="12.5" font-weight="800" fill="#f7f1e3">MariaDB · Live</text>
+    <text x="380" y="47" text-anchor="middle" font-size="9.2" font-weight="700" fill="#8ee2a0">${dbStatusTxt}</text>
 
-    <!-- Line APIs -> DB -->
-    <line x1="564" y1="33" x2="482" y2="33" stroke="${aColor}" stroke-width="3.5" stroke-linecap="round" class="${aLineClass}"/>
-    <polygon points="486,27 474,33 486,39" fill="${aColor}"/>
-    <text x="520" y="23" text-anchor="middle" font-size="9.5" font-weight="700" fill="${aColor}">${apiActiveNow ? 'HTTP Pull' : 'Paused'}</text>
+    <!-- Line MariaDB -> Synology DS213j -->
+    <line x1="470" y1="33" x2="546" y2="33" stroke="${synoColor}" stroke-width="3.2" stroke-linecap="round" class="${synoLineCls}"/>
+    <polygon points="544,27 556,33 544,39" fill="${synoColor}"/>
+    <text x="510" y="23" text-anchor="middle" font-size="9.2" font-weight="700" fill="${synoColor}">SMB co 1 h</text>
 
-    <!-- Right Node: Market APIs -->
-    <rect x="566" y="8" width="186" height="50" rx="12" fill="${apiActiveNow ? '#f5ebd6' : '#efe7d6'}" stroke="${aColor}" stroke-width="${apiActiveNow ? 2.2 : 1.2}"/>
-    <text x="659" y="29" text-anchor="middle" font-size="12" font-weight="800" fill="#2c241b">🌐 Yahoo · DB · TV</text>
-    <text x="659" y="46" text-anchor="middle" font-size="9.5" font-weight="700" fill="${apiActiveNow ? '#7c5821' : '#746753'}">${aStatusTxt}</text>
+    <!-- Right Node: Synology DS213j -->
+    <rect x="558" y="8" width="194" height="50" rx="12" fill="${synoBg}" stroke="${synoColor}" stroke-width="${synoSt === 'ok' ? 2.2 : 1.5}"/>
+    <text x="655" y="29" text-anchor="middle" font-size="12" font-weight="800" fill="#2c241b">🗄️ Synology DS213j</text>
+    <text x="655" y="46" text-anchor="middle" font-size="9.4" font-weight="700" fill="${synoColor}">${synoSub}</text>
   `;
 }
 

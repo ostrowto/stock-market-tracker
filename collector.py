@@ -8,7 +8,9 @@ from analytics import compute_direction
 from config import (
     BASE_DIR,
     COLLECTOR_MODE,
+    COLLECTOR_NODE,
     INGEST_PAUSE_SECONDS,
+    ORANGE_PI_URL,
     REFRESH_SECONDS,
     floor_to_bucket,
     make_candle_uid,
@@ -42,18 +44,29 @@ collector_status = {
     "refresh_seconds": REFRESH_SECONDS,
     "cycle_count": 0,
 }
+VALID_SOURCES = ("orange_pi", "pc", "phone")
+_DEFAULT_PRIORITY = "orange_pi" if COLLECTOR_NODE == "orange_pi" else "orange_pi"
+_SOURCE_LABELS = {
+    "orange_pi": "Orange Pi",
+    "pc": "Komputer",
+    "phone": "Telefon",
+}
+_SYNOLOGY_STATUS_FILE = BASE_DIR / "logs" / "synology_backup_status.json"
+_CONTROL_SYNC_TTL_SEC = 10
+
 _control_state = {
-    "active_source": "pc",       # "pc" | "phone"
-    "auto_switch": False,        # False = always ask user first on PC
-    "source_priority": "phone",  # "phone" | "pc" (used when auto_switch=True)
+    "active_source": COLLECTOR_NODE,      # "orange_pi" | "pc" | "phone"
+    "auto_switch": True,                  # True = honor priority automatically when node is online
+    "source_priority": _DEFAULT_PRIORITY, # "orange_pi" | "pc" | "phone"
     "active_device_id": None,
     "last_sync_info": None,
     "updated_at": None,
 }
 _connected_phones = {}   # device_id -> dict
-_dismissed_devices = set()  # device_ids user chose "Stay on PC" for in current session
+_dismissed_devices = set()  # device_ids user chose to keep current source for in session
 _pending_switch = None   # dict describing phone requesting handover
 _control_loaded = False
+_control_loaded_at = None
 collector_logs = deque(maxlen=60)
 _status_lock = threading.Lock()
 _backfilled_ids = set()
@@ -291,23 +304,103 @@ def _compute_delta_volume(db, instrument, bucket_utc, new_cum_volume):
     return round(delta, 2) if delta >= 0 else None
 
 
-def _load_control_state_locked():
-    """Load persisted handover configuration once from DB app_settings."""
-    global _control_loaded
-    if _control_loaded:
+def get_synology_backup_status():
+    """Read latest hourly Orange Pi -> Synology DS213j backup status JSON."""
+    if not _SYNOLOGY_STATUS_FILE.exists():
+        return {
+            "configured": False,
+            "ok": False,
+            "state": "unconfigured" if COLLECTOR_NODE == "orange_pi" else "none",
+            "last_ok_at": None,
+            "age_seconds": None,
+            "size_mb": None,
+            "file": None,
+            "target": "//10.124.50.188/d2t/.../hourly",
+            "schedule": "co 1 h (:05)",
+            "error": None,
+            "message": "Synology DS213j: brak pliku statusu (nie uruchomiono jeszcze synchronizacji)" if COLLECTOR_NODE == "orange_pi" else "Kopia DS213j raportowana przez Orange Pi",
+        }
+    try:
+        data = json.loads(_SYNOLOGY_STATUS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Invalid JSON object")
+    except Exception as exc:
+        return {
+            "configured": True,
+            "ok": False,
+            "state": "error",
+            "last_ok_at": None,
+            "age_seconds": None,
+            "size_mb": None,
+            "file": None,
+            "target": "//10.124.50.188/d2t/.../hourly",
+            "schedule": "co 1 h (:05)",
+            "error": str(exc),
+            "message": f"Błąd odczytu statusu kopii DS213j: {exc}",
+        }
+
+    configured = bool(data.get("configured", False))
+    ok = bool(data.get("ok", False))
+    last_ok_at = data.get("last_ok_at")
+    age_seconds = None
+    if last_ok_at:
+        try:
+            dt = datetime.fromisoformat(str(last_ok_at).replace("Z", "")).replace(tzinfo=None)
+            age_seconds = max(0, int((utc_now_naive() - dt).total_seconds()))
+        except Exception:
+            age_seconds = None
+
+    state = str(data.get("state") or ("ok" if ok else ("unconfigured" if not configured else "error"))).lower()
+    if configured and ok and age_seconds is not None and age_seconds > 5400:
+        state = "warn"
+    msg = data.get("message")
+    if not msg:
+        if not configured:
+            msg = "Synology DS213j: czeka na konfigurację SMB (/etc/synology-smb.cred)"
+        elif state == "ok":
+            msg = f"Synology DS213j OK · {data.get('size_mb') or '?'} MB"
+        elif state == "warn":
+            msg = f"Synology DS213j: kopia sprzed {int((age_seconds or 0) // 60)} min"
+        else:
+            msg = f"Synology DS213j: błąd ({data.get('error') or 'nieznany'})"
+
+    return {
+        "configured": configured,
+        "ok": ok,
+        "state": state,
+        "last_ok_at": last_ok_at,
+        "age_seconds": age_seconds,
+        "size_mb": data.get("size_mb"),
+        "file": data.get("file"),
+        "local_backup_ok": bool(data.get("local_backup_ok", False)),
+        "local_size_mb": data.get("local_size_mb"),
+        "target": data.get("target") or "//10.124.50.188/d2t/.../hourly",
+        "schedule": data.get("schedule") or "co 1 h (:05)",
+        "error": data.get("error"),
+        "updated_at": data.get("updated_at"),
+        "message": msg,
+    }
+
+
+def _load_control_state_locked(force=False):
+    """Load persisted handover configuration from DB app_settings (with short TTL so shared-DB nodes stay in sync)."""
+    global _control_loaded, _control_loaded_at
+    now = utc_now_naive()
+    if not force and _control_loaded and _control_loaded_at and (now - _control_loaded_at).total_seconds() < _CONTROL_SYNC_TTL_SEC:
         return
     _control_loaded = True
+    _control_loaded_at = now
     db = SessionLocal()
     try:
         row = db.get(AppSetting, _CONTROL_SETTING_KEY)
         if row and row.value_json:
             data = json.loads(row.value_json)
             if isinstance(data, dict):
-                if data.get("active_source") in ("pc", "phone"):
+                if data.get("active_source") in VALID_SOURCES:
                     _control_state["active_source"] = data["active_source"]
                 if "auto_switch" in data:
                     _control_state["auto_switch"] = bool(data["auto_switch"])
-                if data.get("source_priority") in ("phone", "pc"):
+                if data.get("source_priority") in VALID_SOURCES:
                     _control_state["source_priority"] = data["source_priority"]
                 _control_state["active_device_id"] = data.get("active_device_id")
                 _control_state["last_sync_info"] = data.get("last_sync_info")
@@ -368,17 +461,17 @@ def _phone_is_collecting(info):
 
 def _is_fed_by_phone(instrument):
     """
-    Skip direct PC API polling only when:
+    Skip direct node API polling only when:
     - collector is NOT forced to 'pull'
     - active_source is 'phone' (confirmed handover or auto-switch)
     - AND this instrument received a recent push from Stock Clock One.
-    If active_source == 'pc', PC always collects directly so no duplication or stale gap occurs.
+    If active_source == COLLECTOR_NODE, this node always collects directly so no duplication or stale gap occurs.
     """
     if COLLECTOR_MODE == "pull":
         return False
     with _status_lock:
         _load_control_state_locked()
-        active_src = _control_state.get("active_source", "pc")
+        active_src = _control_state.get("active_source", COLLECTOR_NODE)
     if active_src != "phone":
         return False
     if not instrument.last_ingest_at:
@@ -825,6 +918,22 @@ def run_collection_cycle():
         return
 
     with _status_lock:
+        _load_control_state_locked(force=True)
+        active_src = _control_state.get("active_source", COLLECTOR_NODE)
+
+    # Stand down cleanly when another node (e.g. Komputer vs Orange Pi) owns polling
+    if COLLECTOR_MODE != "pull" and active_src not in (COLLECTOR_NODE, "phone"):
+        owner_lbl = _SOURCE_LABELS.get(active_src, active_src)
+        self_lbl = _SOURCE_LABELS.get(COLLECTOR_NODE, COLLECTOR_NODE)
+        now_utc = utc_now_naive()
+        with _status_lock:
+            collector_status["state"] = "ready"
+            collector_status["message"] = f"Wstrzymano (dane zbiera {owner_lbl} — {self_lbl} odpoczywa)"
+            collector_status["last_cycle_at"] = now_utc.isoformat(timespec="seconds") + "Z"
+            collector_status["next_cycle_at"] = (now_utc + timedelta(seconds=REFRESH_SECONDS)).isoformat(timespec="seconds") + "Z"
+        return
+
+    with _status_lock:
         collector_status["state"] = "collecting"
         collector_status["message"] = "Pobieranie świec z API…"
 
@@ -967,10 +1076,10 @@ def _sanitize_phone_public(info):
 
 
 def _check_auto_fallback_to_pc():
-    """If active_source is 'phone' but no enabled/alive phone remains, automatically resume PC collection."""
+    """If active_source is 'phone' but no enabled/alive phone remains, resume preferred node (Orange Pi or PC)."""
     global _pending_switch
     now_utc = utc_now_naive()
-    reverted = False
+    reverted_to = None
     with _status_lock:
         _load_control_state_locked()
         _prune_stale_phones_locked(now_utc)
@@ -984,14 +1093,17 @@ def _check_auto_fallback_to_pc():
                 ing_alive = False
         enabled_phones = [p for p in _connected_phones.values() if p.get("enabled")]
         if _control_state.get("active_source") == "phone" and not enabled_phones and not ing_alive:
-            _control_state["active_source"] = "pc"
+            prio = _control_state.get("source_priority", COLLECTOR_NODE)
+            fallback = prio if prio in ("orange_pi", "pc") else COLLECTOR_NODE
+            _control_state["active_source"] = fallback
             _control_state["active_device_id"] = None
             _pending_switch = None
-            reverted = True
-    if reverted:
+            reverted_to = fallback
+    if reverted_to:
         _persist_control_state()
-        trigger_immediate_refresh()
-        add_log("HANDOVER", "Telefon przestał wysyłać dane (>180 s) — automatyczny powrót pobierania na PC", "OK", "ok")
+        if reverted_to == COLLECTOR_NODE:
+            trigger_immediate_refresh()
+        add_log("HANDOVER", f"Telefon przestał wysyłać dane (>180 s) — automatyczny powrót pobierania na {_SOURCE_LABELS.get(reverted_to, reverted_to)}", "OK", "ok")
 
 
 def handle_phone_handshake(payload, client_ip=""):
@@ -1034,11 +1146,13 @@ def handle_phone_handshake(payload, client_ip=""):
                 _pending_switch = None
             remaining = [p for p in _connected_phones.values() if p.get("enabled")]
             if was_active and not remaining:
-                _control_state["active_source"] = "pc"
+                prio = _control_state.get("source_priority", COLLECTOR_NODE)
+                fallback = prio if prio in ("orange_pi", "pc") else COLLECTOR_NODE
+                _control_state["active_source"] = fallback
                 _control_state["active_device_id"] = None
                 should_persist = True
-                should_refresh_pc = True
-                log_msg = f"Telefon {dev_name} ({ip or 'LAN'}) wyłączył PC/NAS — automatyczny powrót zbierania na PC"
+                should_refresh_pc = (fallback == COLLECTOR_NODE)
+                log_msg = f"Telefon {dev_name} ({ip or 'LAN'}) wyłączył PC/NAS — automatyczny powrót zbierania na {_SOURCE_LABELS.get(fallback, fallback)}"
             else:
                 log_msg = f"Telefon {dev_name} ({ip or 'LAN'}) rozłączył PC/NAS"
         else:
@@ -1072,21 +1186,21 @@ def handle_phone_handshake(payload, client_ip=""):
                 )
 
             if _control_state.get("auto_switch") and version_ok and phone_ready:
-                prio = _control_state.get("source_priority", "phone")
+                prio = _control_state.get("source_priority", _DEFAULT_PRIORITY)
                 if prio == "phone" and _control_state.get("active_source") != "phone":
                     _control_state["active_source"] = "phone"
                     _control_state["active_device_id"] = dev_id
                     _pending_switch = None
                     should_persist = True
                     log_msg = f"Auto-przełączenie na telefon {dev_name} ({ip or 'LAN'}) — wersja zgodna i dane płyną"
-                elif prio == "pc" and _control_state.get("active_source") != "pc":
-                    _control_state["active_source"] = "pc"
+                elif prio in ("orange_pi", "pc") and _control_state.get("active_source") == "phone":
+                    _control_state["active_source"] = prio
                     _control_state["active_device_id"] = None
                     _pending_switch = None
                     should_persist = True
-                    should_refresh_pc = True
-                    log_msg = f"Auto-tryb: priorytet PC — pobieranie zostaje na komputerze (telefon {dev_name} w gotowości)"
-            elif _control_state.get("active_source") == "pc" and dev_id not in _dismissed_devices:
+                    should_refresh_pc = (prio == COLLECTOR_NODE)
+                    log_msg = f"Auto-tryb: priorytet {_SOURCE_LABELS.get(prio, prio)} — telefon {dev_name} działa jako podgląd"
+            elif _control_state.get("active_source") == "pc" and dev_id not in _dismissed_devices and not _control_state.get("auto_switch"):
                 _pending_switch = {
                     "device_id": dev_id,
                     "device_name": dev_name,
@@ -1106,12 +1220,12 @@ def handle_phone_handshake(payload, client_ip=""):
                 _control_state["active_device_id"] = dev_id
                 _pending_switch = None
 
-        active_src = _control_state.get("active_source", "pc")
-        auto_sw = bool(_control_state.get("auto_switch", False))
-        prio = _control_state.get("source_priority", "phone")
+        active_src = _control_state.get("active_source", COLLECTOR_NODE)
+        auto_sw = bool(_control_state.get("auto_switch", True))
+        prio = _control_state.get("source_priority", _DEFAULT_PRIORITY)
         pc_last_cycle = collector_status.get("last_cycle_at")
         pc_state = collector_status.get("state")
-        pc_collecting = active_src == "pc" and pc_state in ("ready", "collecting")
+        pc_collecting = active_src == COLLECTOR_NODE and pc_state in ("ready", "collecting")
         has_pending = _pending_switch is not None and _pending_switch.get("device_id") == dev_id
 
     if should_persist:
@@ -1126,6 +1240,7 @@ def handle_phone_handshake(payload, client_ip=""):
         "protocol_version": PROTOCOL_VERSION,
         "server_version": APP_VERSION_LABEL,
         "version_compatible": version_ok,
+        "collector_node": COLLECTOR_NODE,
         "active_source": active_src,
         "auto_switch": auto_sw,
         "source_priority": prio,
@@ -1133,23 +1248,29 @@ def handle_phone_handshake(payload, client_ip=""):
         "pc_last_cycle_at": pc_last_cycle,
         "pending_switch": has_pending,
         "sync_recommended": enabled,
+        "synology_backup": get_synology_backup_status(),
         "message": (
-            "Telefon zasila bazę (PC w gotowości)" if active_src == "phone"
-            else ("PC zbiera dane — czeka na potwierdzenie w aplikacji PC" if has_pending else "PC zbiera dane bezpośrednio")
+            "Telefon zasila bazę (serwer w gotowości)" if active_src == "phone"
+            else (
+                "Orange Pi zbiera dane 24/7 — telefon i komputer w trybie podglądu" if active_src == "orange_pi"
+                else ("PC zbiera dane — czeka na potwierdzenie" if has_pending else "Komputer zbiera dane bezpośrednio")
+            )
         ),
     }
 
 
 def switch_active_source(target, device_id=None, force=False, triggered_by="web"):
-    """Safely switch collection ownership between 'pc' and 'phone' with data-loss guard."""
+    """Safely switch collection ownership between 'orange_pi', 'pc', and 'phone' with data-loss guard."""
     global _pending_switch
     target = str(target or "").strip().lower()
-    if target not in ("pc", "phone"):
-        return {"ok": False, "error": "Invalid target (use 'pc' or 'phone').", "status_code": 400}
+    if target == "orangepi":
+        target = "orange_pi"
+    if target not in VALID_SOURCES:
+        return {"ok": False, "error": "Invalid target (use 'orange_pi', 'pc', or 'phone').", "status_code": 400}
 
     now_utc = utc_now_naive()
     with _status_lock:
-        _load_control_state_locked()
+        _load_control_state_locked(force=True)
         _prune_stale_phones_locked(now_utc)
         enabled_phones = [p for p in _connected_phones.values() if p.get("enabled")]
 
@@ -1171,7 +1292,7 @@ def switch_active_source(target, device_id=None, force=False, triggered_by="web"
                     "needs_confirmation": True,
                     "error": (
                         f"Telefon {chosen.get('device_name')} nie potwierdził jeszcze zbierania świeżych notowań. "
-                        "Poczekaj na pierwszy cykl albo potwierdź wymuszenie (PC nie zostanie wyłączony dla brakujących spółek)."
+                        "Poczekaj na pierwszy cykl albo potwierdź wymuszenie."
                     ),
                     "status_code": 409,
                 }
@@ -1181,24 +1302,28 @@ def switch_active_source(target, device_id=None, force=False, triggered_by="web"
             _pending_switch = None
             dev_label = f"{chosen.get('device_name')} ({chosen.get('ip') or 'LAN'})"
         else:
-            _control_state["active_source"] = "pc"
+            _control_state["active_source"] = target
             _control_state["active_device_id"] = None
             for dev in _connected_phones:
                 _dismissed_devices.add(dev)
             _pending_switch = None
-            dev_label = "PC"
+            dev_label = _SOURCE_LABELS.get(target, target)
 
     _persist_control_state()
-    if target == "pc":
+    if target == COLLECTOR_NODE:
         trigger_immediate_refresh()
-        add_log("HANDOVER", f"[{triggered_by}] Przełączono zbieranie danych na PC (ręcznie, bezpieczne przekazanie)", "OK", "ok")
-    else:
+        add_log("HANDOVER", f"[{triggered_by}] Przełączono zbieranie danych na {dev_label} (ten węzeł aktywny)", "OK", "ok")
+    elif target == "phone":
         add_log("HANDOVER", f"[{triggered_by}] Przełączono zbieranie danych na telefon {dev_label}" + (" (wymuszone)" if force else ""), "OK", "ok")
+    else:
+        add_log("HANDOVER", f"[{triggered_by}] Przełączono zbieranie danych na {dev_label} — {_SOURCE_LABELS.get(COLLECTOR_NODE, COLLECTOR_NODE)} wstrzymuje pobieranie (odpoczywa)", "OK", "ok")
+        if COLLECTOR_NODE != target:
+            trigger_immediate_refresh()
     return {"ok": True, "collector": get_collector_status()}
 
 
 def dismiss_switch_prompt(device_id=None):
-    """User declined switching to phone for this connection session — stay safely on PC."""
+    """User declined switching to phone for this connection session — stay safely on current source."""
     global _pending_switch
     with _status_lock:
         if device_id:
@@ -1206,18 +1331,20 @@ def dismiss_switch_prompt(device_id=None):
         elif _pending_switch and _pending_switch.get("device_id"):
             _dismissed_devices.add(_pending_switch["device_id"])
         _pending_switch = None
-    add_log("HANDOVER", "Odrzucono przełączenie na telefon — pobieranie pozostaje na PC", "OK", "ok")
+    add_log("HANDOVER", "Odrzucono przełączenie na telefon — pobieranie pozostaje bez zmian", "OK", "ok")
     return {"ok": True, "collector": get_collector_status()}
 
 
 def set_collector_control_config(auto_switch=None, source_priority=None, triggered_by="web"):
     changed = []
+    if source_priority == "orangepi":
+        source_priority = "orange_pi"
     with _status_lock:
-        _load_control_state_locked()
+        _load_control_state_locked(force=True)
         if auto_switch is not None:
             _control_state["auto_switch"] = bool(auto_switch)
             changed.append(f"auto_switch={'ON' if _control_state['auto_switch'] else 'OFF'}")
-        if source_priority in ("phone", "pc"):
+        if source_priority in VALID_SOURCES:
             _control_state["source_priority"] = source_priority
             changed.append(f"priority={source_priority}")
     _persist_control_state()
@@ -1499,9 +1626,9 @@ def get_collector_status():
         _load_control_state_locked()
         _prune_stale_phones_locked(now_utc)
         snap = dict(collector_status)
-        active_source = _control_state.get("active_source", "pc")
-        auto_switch = bool(_control_state.get("auto_switch", False))
-        source_priority = _control_state.get("source_priority", "phone")
+        active_source = _control_state.get("active_source", COLLECTOR_NODE)
+        auto_switch = bool(_control_state.get("auto_switch", True))
+        source_priority = _control_state.get("source_priority", _DEFAULT_PRIORITY)
         active_device_id = _control_state.get("active_device_id")
         last_sync_info = _control_state.get("last_sync_info")
         phones = [_sanitize_phone_public(p) for p in _connected_phones.values() if p.get("enabled")]
@@ -1519,10 +1646,11 @@ def get_collector_status():
     has_recent_push = bool(active_phone_syms) or (sec_since is not None and sec_since <= INGEST_PAUSE_SECONDS)
     phone_active = active_source == "phone" and (has_recent_push or bool(phones))
     if phone_active and snap.get("mode") == "auto":
-        # If PC still pulls non-phone symbols, label hybrid when active_phone_syms < total
         energy_mode = "phone_feeding" if has_recent_push else "hybrid"
     elif phone_active:
         energy_mode = "hybrid"
+    elif active_source != COLLECTOR_NODE and snap.get("mode") != "pull":
+        energy_mode = "standby"
     else:
         energy_mode = "server_pull"
 
@@ -1530,6 +1658,8 @@ def get_collector_status():
     snap["phone_active"] = phone_active
     snap["phone_connected"] = bool(phones)
     snap["connected_phones"] = phones
+    snap["collector_node"] = COLLECTOR_NODE
+    snap["orange_pi_url"] = ORANGE_PI_URL
     snap["active_source"] = active_source
     snap["active_device_id"] = active_device_id
     snap["auto_switch"] = auto_switch
@@ -1541,6 +1671,7 @@ def get_collector_status():
     snap["phone_active_count"] = len(active_phone_syms)
     snap["energy_mode"] = energy_mode
     snap["ingest_pause_seconds"] = INGEST_PAUSE_SECONDS
+    snap["synology_backup"] = get_synology_backup_status()
     return snap
 
 

@@ -56,6 +56,14 @@ if APP_ROLE not in ("full", "nas", "compute"):
     APP_ROLE = "full"
 COMPUTE_ENABLED = APP_ROLE != "nas"
 
+# Collector node identity ("orange_pi" on 24/7 SBC, "pc" on laptop/desktop)
+COLLECTOR_NODE = os.getenv("COLLECTOR_NODE", "orange_pi" if APP_ROLE == "nas" else "pc").strip().lower()
+if COLLECTOR_NODE not in ("orange_pi", "pc"):
+    COLLECTOR_NODE = "orange_pi" if APP_ROLE == "nas" else "pc"
+
+# Optional URL of the Orange Pi 24/7 collector (used for health/link display on compute laptop)
+ORANGE_PI_URL = os.getenv("ORANGE_PI_URL", "").strip().rstrip("/")
+
 # Optional override for disk-space & growth forecast reporting (e.g. /app/data or Z:\...)
 STORAGE_REPORT_PATH = os.getenv("STORAGE_REPORT_PATH", "").strip()
 

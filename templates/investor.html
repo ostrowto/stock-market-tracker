@@ -284,13 +284,15 @@
           <div style="display:flex;gap:8px;align-items:center">
             <label for="ho-priority-sel" style="font-size:.78rem;font-weight:700;color:var(--muted)">Priorytet:</label>
             <select id="ho-priority-sel" onchange="saveHandoverConfig()" style="flex:1;padding:6px 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:.82rem">
+              <option value="orange_pi">🍊 Orange Pi (priorytet 24/7)</option>
+              <option value="pc">💻 Komputer (PC / laptop)</option>
               <option value="phone">📱 Telefon (Stock Clock One)</option>
-              <option value="pc">💻 Komputer (PC / NAS)</option>
             </select>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button class="btn" type="button" onclick="hoQuickSwitch('phone')" id="ho-btn-phone" style="flex:1;font-size:.76rem">📱 Na telefon</button>
-            <button class="btn" type="button" onclick="hoQuickSwitch('pc')" id="ho-btn-pc" style="flex:1;font-size:.76rem">💻 Na PC</button>
+            <button class="btn" type="button" onclick="hoQuickSwitch('orange_pi')" id="ho-btn-opi" style="flex:1;font-size:.76rem">🍊 Orange Pi</button>
+            <button class="btn" type="button" onclick="hoQuickSwitch('pc')" id="ho-btn-pc" style="flex:1;font-size:.76rem">💻 PC</button>
+            <button class="btn" type="button" onclick="hoQuickSwitch('phone')" id="ho-btn-phone" style="flex:1;font-size:.76rem">📱 Tel</button>
             <a class="btn" href="/api/ingest/pairing-qr" target="_blank" rel="noopener" style="font-size:.76rem">📷 QR</a>
           </div>
         </div>
@@ -828,16 +830,21 @@ async function loadHandoverConfig() {
     const badge = document.getElementById('ho-active-badge');
     const txt = document.getElementById('ho-phones-txt');
     if (tog) tog.checked = Boolean(d.auto_switch);
-    if (sel) sel.value = d.source_priority === 'pc' ? 'pc' : 'phone';
+    const validPrio = ['orange_pi', 'pc', 'phone'];
+    if (sel) sel.value = validPrio.includes(d.source_priority) ? d.source_priority : 'orange_pi';
+    const labels = { orange_pi: 'Orange Pi 24/7', pc: 'Komputer', phone: 'Telefon' };
     if (badge) {
-      badge.textContent = d.active_source === 'phone' ? 'Aktywny: Telefon' : 'Aktywny: PC / NAS';
-      badge.className = 'badge ' + (d.active_source === 'phone' ? 'b-ok' : 'b-neu');
+      badge.textContent = 'Aktywny: ' + (labels[d.active_source] || d.active_source || '—');
+      badge.className = 'badge ' + (d.active_source === 'orange_pi' || d.active_source === 'phone' ? 'b-ok' : 'b-neu');
     }
     if (txt) {
       const phones = Array.isArray(d.connected_phones) ? d.connected_phones : [];
       let s = phones.length
-        ? 'Połączone: ' + phones.map(p => `${p.device_name} (${p.ip || 'LAN'}, v${p.app_version || '?'}, ${p.collecting ? 'zbiera dane ✓' : 'czeka…'})`).join(' · ')
+        ? 'Połączone: ' + phones.map(p => `${p.device_name} (${p.ip || 'LAN'}, v${p.app_version || '?'}, ${p.collecting ? 'zbiera dane ✓' : 'podgląd'})`).join(' · ')
         : 'Brak połączonego telefonu z włączonym trybem PC/NAS.';
+      if (d.synology_backup && d.synology_backup.message) {
+        s += ` | ${d.synology_backup.message}`;
+      }
       if (d.last_sync_info && d.last_sync_info.summary) {
         s += ` | Ostatni sync: ${d.last_sync_info.summary}`;
       }
@@ -849,13 +856,14 @@ async function loadHandoverConfig() {
 async function saveHandoverConfig() {
   const auto_switch = Boolean(document.getElementById('ho-auto-toggle').checked);
   const source_priority = document.getElementById('ho-priority-sel').value;
+  const labels = { orange_pi: 'Orange Pi', pc: 'Komputer', phone: 'Telefon' };
   const res = await fetch('/api/ingest/config', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ auto_switch, source_priority }),
   });
   if (res.ok) {
-    setMsg('ho-msg', `Zapisano: Auto-switch ${auto_switch ? 'WŁĄCZONY' : 'WYŁĄCZONY'}, priorytet = ${source_priority === 'pc' ? 'PC' : 'Telefon'} ✓`, true);
+    setMsg('ho-msg', `Zapisano: Auto-switch ${auto_switch ? 'WŁĄCZONY' : 'WYŁĄCZONY'}, priorytet = ${labels[source_priority] || source_priority} ✓`, true);
     await loadHandoverConfig();
   } else {
     setMsg('ho-msg', 'Nie udało się zapisać konfiguracji.', false);
