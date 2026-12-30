@@ -169,8 +169,52 @@
     refreshNow: pollTelemetry
   };
 
+  const FOOTER_TXT = {
+    en: {
+      note: '<strong>Educational Purposes Only:</strong> Stock Market Tracker is a research &amp; learning tool — calculations, projections, and signals may contain errors and are <strong>not</strong> financial advice. Quotes depend on publicly accessible third-party portals and remain subject to their respective terms of use.',
+      terms: 'Terms &amp; Disclaimer',
+      sources: 'Provider Terms &amp; Sources',
+      guide: 'Guide',
+    },
+    pl: {
+      note: '<strong>Wyłącznie do celów edukacyjnych:</strong> Stock Market Tracker jest narzędziem badawczo-edukacyjnym — obliczenia, projekcje i sygnały mogą się mylić i <strong>nie</strong> stanowią porady inwestycyjnej. Dane zależą od publicznie dostępnych portali zewnętrznych i podlegają ich warunkom użytkowania.',
+      terms: 'Warunki i zastrzeżenia',
+      sources: 'Warunki dostawców danych',
+      guide: 'Poradnik',
+    },
+    de: {
+      note: '<strong>Nur zu Bildungszwecken:</strong> Stock Market Tracker ist ein Lern- und Analyseprojekt — Berechnungen, Prognosen und Signale können Fehler enthalten und stellen <strong>keine</strong> Anlageberatung dar. Daten hängen von öffentlich zugänglichen Drittportalen und deren Nutzungsbedingungen ab.',
+      terms: 'Bedingungen &amp; Hinweis',
+      sources: 'Anbieterbedingungen &amp; Quellen',
+      guide: 'Handbuch',
+    },
+  };
+
+  function renderFooter() {
+    let ft = document.getElementById('smt-footer');
+    if (!ft) {
+      ft = document.createElement('footer');
+      ft.id = 'smt-footer';
+      ft.className = 'smt-footer';
+      document.body.appendChild(ft);
+    }
+    const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+    const f = FOOTER_TXT[lang] || FOOTER_TXT.en;
+    ft.innerHTML = `
+      <div class="smt-footer-text">⚠️ ${f.note}</div>
+      <div class="smt-footer-links">
+        <a href="/legal">${f.terms}</a>
+        <span>·</span>
+        <a href="/legal#sources">${f.sources}</a>
+        <span>·</span>
+        <a href="/guide">${f.guide}</a>
+      </div>`;
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     if (window.SMT_I18N) window.SMT_I18N.applyDom();
+    renderFooter();
+    window.addEventListener('smt:lang', renderFooter);
     pollTelemetry();
     setInterval(pollTelemetry, 4000);
     setInterval(tickCountdown, 1000);

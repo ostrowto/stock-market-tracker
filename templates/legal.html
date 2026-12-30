@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9b6b43">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Stock Market Tracker — Terms, Disclaimer & Data Sources</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    .hero-row h1 { margin:0 0 4px; font-size:clamp(1.35rem,2.8vw,1.9rem); letter-spacing:-.02em; }
+    .sub { color:var(--muted); font-size:.88rem; margin:0 0 14px; }
+    .warn-box {
+      background:linear-gradient(135deg,#fff6e5,#f5e4c3); border:1px solid #c9922c;
+      border-radius:14px; padding:15px 18px; margin-bottom:16px; line-height:1.55; font-size:.9rem;
+    }
+    .warn-box h2 { margin:0 0 6px; font-size:1.05rem; color:#6d4600; }
+    .prov-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-bottom:16px; }
+    @media(max-width:860px) { .prov-grid { grid-template-columns:1fr; } }
+    .prov-card {
+      background:var(--card); border:1px solid var(--line); border-radius:14px; padding:15px 16px;
+      display:flex; flex-direction:column; gap:8px; box-shadow:0 3px 12px rgba(63,53,40,.05);
+    }
+    .prov-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; }
+    .prov-head h3 { margin:0; font-size:1.02rem; }
+    .prov-badge {
+      font-size:.69rem; font-weight:800; padding:2px 8px; border-radius:999px;
+      background:#e7dac0; color:#524432; text-transform:uppercase;
+    }
+    .prov-card ul { margin:2px 0 6px; padding-left:18px; font-size:.84rem; line-height:1.5; }
+    .prov-card li { margin-bottom:4px; }
+    .prov-links { display:flex; flex-wrap:wrap; gap:8px; margin-top:auto; padding-top:6px; border-top:1px dashed var(--line); }
+    .meta-note { font-size:.76rem; color:var(--muted); margin-top:10px; line-height:1.5; }
+  </style>
+</head>
+<body>
+{% set active_page = 'legal' %}
+{% include '_topbar.html' %}
+<main class="smt-page">
+  <div class="hero-row">
+    <h1 id="lg-title">Educational Disclaimer, Terms of Use &amp; Data Sources</h1>
+    <p class="sub" id="lg-sub">Stock Market Tracker is an educational research tool. Market data originates from publicly accessible third-party portals and remains governed by each provider's own legal terms.</p>
+  </div>
+
+  <section class="warn-box" id="lg-warn"></section>
+
+  <section class="panel" id="sources">
+    <h2 id="lg-prov-h" style="margin:0 0 6px;font-size:1.1rem">Third-Party Data Providers — Key Terms Summary</h2>
+    <p class="sub" id="lg-prov-sub">Summaries below were reviewed directly against each provider's publicly published legal pages (checked 2026-12-30). This summary is informational only and does not replace reading the original terms.</p>
+    <div class="prov-grid" id="lg-prov-grid"></div>
+    <p class="meta-note" id="lg-note"></p>
+  </section>
+
+  <section class="panel" id="lg-privacy"></section>
+</main>
+<script>
+const LEGAL_TXT = {
+  en: {
+    title: 'Educational Disclaimer, Terms of Use & Data Sources',
+    sub: 'Stock Market Tracker is an educational research and analytics project. It does not constitute investment advice, and market data depends on publicly accessible third-party portals.',
+    warn_h: '⚠️ Important Notice — Educational Use Only & Error Risk',
+    warn_p: `
+      <p style="margin:0 0 8px"><strong>This application is built strictly for educational, analytical, and personal software engineering purposes.</strong> It does <strong>not</strong> provide financial, investment, tax, or legal advice, nor does it recommend buying or selling any security or cryptocurrency.</p>
+      <ul style="margin:0;padding-left:18px">
+        <li><strong>Calculations &amp; models may contain errors:</strong> candle projections (C++20 engine), hourly distributions, strategy backtests, indicators, and portfolio valuations are statistical estimates and can be inaccurate, delayed, or incomplete.</li>
+        <li><strong>Dependence on external public portals:</strong> quotes, OHLCV bars, and metadata rely on third-party web endpoints that may change, rate-limit, delay quotes (typically 15–20 min on several exchanges), or contain upstream errors without notice.</li>
+        <li><strong>No warranty &amp; user responsibility:</strong> the software is provided "as is" without warranty of any kind. Always verify prices directly with a licensed broker or official exchange feed before making any financial decision.</li>
+      </ul>`,
+    prov_h: 'Third-Party Data Providers — Key Terms Summary',
+    prov_sub: 'The table summarizes relevant clauses from each portal referenced in the app\'s collector (market_data.py). Checked against official pages on 2026-12-30. Links open the authoritative provider documents.',
+    btn_official: 'Official Terms ↗',
+    note: 'Attribution & copyright remain strictly with the respective exchanges and data publishers. Full copyrighted legal documents are linked directly above rather than copied verbatim. If you deploy Stock Market Tracker beyond personal learning or require guaranteed real-time data, purchase an official licensed market-data feed from each exchange or vendor.',
+    priv_h: '🔒 Local Profiles, PIN Security & Self-Hosting Privacy',
+    priv_p: `<p style="margin:0;font-size:.86rem;line-height:1.55">All portfolio holdings, profile preferences (starred symbols, chart style, layout, sort mode), and historical candles are stored strictly in <strong>your local MariaDB / Synology database</strong>. PINs are hashed with salted <strong>PBKDF2-HMAC-SHA256 (120,000 iterations)</strong> and never stored in plaintext. No personal portfolio data is transmitted to any external cloud service unless you explicitly configure Gmail SMTP for your own end-of-day summary emails.</p>`,
+    providers: [
+      {
+        name: 'Yahoo Finance',
+        role: 'Primary OHLCV / Search',
+        url: 'https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html',
+        extraUrl: 'https://finance.yahoo.com/',
+        extraLabel: 'Yahoo Finance ↗',
+        bullets: [
+          '<strong>Personal license (Sec. 21):</strong> grants a personal, royalty-free, non-transferable, non-exclusive license to use services and software subject to compliance with Yahoo Terms.',
+          '<strong>Automated access restriction (Sec. 6.15):</strong> restricts accessing or collecting data using automated means (bots, scrapers, spiders, data-mining tools) without permission.',
+          '<strong>Commercial use &amp; indemnity (Sec. 4):</strong> commercial/entity use carries additional indemnity obligations.',
+          '<strong>Liability limits (Sec. 9):</strong> Yahoo disclaims warranties and limits liability regarding accuracy or interruption of services.',
+        ],
+      },
+      {
+        name: 'TradingView',
+        role: 'Global Scanner Fallback',
+        url: 'https://www.tradingview.com/policies/',
+        extraUrl: 'https://www.tradingview.com/',
+        extraLabel: 'TradingView ↗',
+        bullets: [
+          '<strong>Redistribution &amp; non-display limits (Sec. 3):</strong> prohibits redistributing TradingView market data or using it for automated/algorithmic trading, order generation, or price referencing.',
+          '<strong>No investment advice (Sec. 7):</strong> content and data are informational only and must not be relied upon as investment advice or trading recommendations.',
+          '<strong>Hypothetical results disclaimer (Sec. 8):</strong> simulated/backtested performance does not guarantee future results and has inherent limitations.',
+        ],
+      },
+      {
+        name: 'Deutsche Börse / Xetra',
+        role: 'German Quotes Fallback',
+        url: 'https://www.deutsche-boerse.com/dbg-en/meta/disclaimer',
+        extraUrl: 'https://www.deutsche-boerse.com/dbg-de/meta/disclaimer',
+        extraLabel: 'Disclaimer (DE) ↗',
+        bullets: [
+          '<strong>Informational only:</strong> content is strictly for informational purposes and does not constitute investment advice, an offer to sell, or solicitation to buy any financial instrument.',
+          '<strong>No completeness or accuracy warranty:</strong> Deutsche Börse AG, Frankfurter Wertpapierbörse (FWB®) and Eurex do not represent information as complete or accurate and exclude liability.',
+          '<strong>External links:</strong> disclaims control and responsibility over third-party pages modified after linking.',
+        ],
+      },
+      {
+        name: 'onvista',
+        role: 'DE Search / Derivatives',
+        url: 'https://www.onvista.de/agb',
+        extraUrl: 'https://www.onvista.de/',
+        extraLabel: 'onvista.de ↗',
+        bullets: [
+          '<strong>Private investors only (§ 2.2.2):</strong> realtime quote information may only be retrieved by private individuals strictly for personal purposes (e.g., private asset overview).',
+          '<strong>No redistribution (§ 2.2.2):</strong> passing quote data on to third parties or granting non-private access is prohibited.',
+          '<strong>Liability (§ 10):</strong> governs scope and exclusions of liability for free and paid onvista media GmbH services; copyright remains with onvista/data providers.',
+        ],
+      },
+    ],
+  },
+  pl: {
+    title: 'Zastrzeżenie edukacyjne, warunki użytkowania i źródła danych',
+    sub: 'Stock Market Tracker jest projektem edukacyjnym i badawczym. Nie stanowi porady inwestycyjnej, a dane rynkowe zależą od publicznie dostępnych portali zewnętrznych.',
+    warn_h: '⚠️ Ważna informacja — wyłącznie cele edukacyjne i ryzyko błędów',
+    warn_p: `
+      <p style="margin:0 0 8px"><strong>Aplikacja służy wyłącznie celom edukacyjnym, analitycznym i hobbystycznym.</strong> Nie stanowi doradztwa finansowego, inwestycyjnego, podatkowego ani prawnego oraz nie jest rekomendacją kupna lub sprzedaży jakichkolwiek instrumentów finansowych czy kryptowalut.</p>
+      <ul style="margin:0;padding-left:18px">
+        <li><strong>Obliczenia i modele mogą się mylić:</strong> projekcje świecowe (silnik C++20), rozkład godzinowy, testy strategii, wskaźniki oraz wyceny portfela mają charakter statystyczny i mogą być błędne, opóźnione lub niekompletne.</li>
+        <li><strong>Zależność od zewnętrznych portali publicznych:</strong> notowania, świece OHLCV i metadane pochodzą z publicznie dostępnych serwisów trzecich, które mogą zmieniać API, nakładać limity, opóźniać dane (często 15–20 min) lub zwracać błędy bez powiadomienia.</li>
+        <li><strong>Brak gwarancji i odpowiedzialność użytkownika:</strong> oprogramowanie dostarczane jest w stanie „tak jak jest” (as-is). Przed podjęciem jakiejkolwiek decyzji finansowej zawsze weryfikuj kursy bezpośrednio u licencjonowanego brokera lub na oficjalnej giełdzie.</li>
+      </ul>`,
+    prov_h: 'Zewnętrzni dostawcy danych — podsumowanie warunków użytkowania',
+    prov_sub: 'Poniżej zestawiono kluczowe zapisy warunków użytkowania portali używanych w module collector (market_data.py). Sprawdzone bezpośrednio na oficjalnych stronach dnia 2026-12-30. Linki prowadzą do pełnych dokumentów źródłowych.',
+    btn_official: 'Oficjalne warunki ↗',
+    note: 'Prawa autorskie i znaki towarowe należą wyłącznie do odpowiednich giełd i wydawców danych. Pełne dokumenty prawne podlinkowano powyżej bez kopiowania chronionej treści w całości. W przypadku użycia komercyjnego lub potrzeby gwarantowanych notowań czasu rzeczywistego należy wykupić oficjalną licencję rynkową u dostawcy.',
+    priv_h: '🔒 Profile lokalne, bezpieczeństwo PIN i prywatność self-hostingu',
+    priv_p: `<p style="margin:0;font-size:.86rem;line-height:1.55">Wszystkie pozycje portfela, preferencje profilu (zagwiazdkowane spółki, typ wykresów: paski/torciki/słupki, układ, sortowanie) oraz historia świec są przechowywane wyłącznie w <strong>Twojej lokalnej bazie MariaDB / Synology</strong>. Kody PIN są haszowane za pomocą solonego <strong>PBKDF2-HMAC-SHA256 (120 000 iteracji)</strong> i nigdy nie są zapisywane w postaci jawnej. Dane portfela nie są wysyłane do chmury — wyjątkiem jest dobrowolnie skonfigurowany e-mail EOD przez Gmail SMTP.</p>`,
+    providers: [
+      {
+        name: 'Yahoo Finance',
+        role: 'Główne świece OHLCV / wyszukiwarka',
+        url: 'https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html',
+        extraUrl: 'https://finance.yahoo.com/',
+        extraLabel: 'Yahoo Finance ↗',
+        bullets: [
+          '<strong>Licencja osobista (Sec. 21):</strong> osobista, nieodpłatna, niezbywalna i niewyłączna licencja na korzystanie z usług zgodnie z regulaminem Yahoo.',
+          '<strong>Ograniczenia dostępu automatycznego (Sec. 6.15):</strong> zakaz automatycznego zbierania danych (boty, scrapery, narzędzia data-mining) bez zgody Yahoo.',
+          '<strong>Użycie komercyjne (Sec. 4):</strong> podlega dodatkowym obowiązkom odszkodowawczym (indemnity).',
+          '<strong>Ograniczenie odpowiedzialności (Sec. 9):</strong> brak gwarancji dokładności i ciągłości działania serwisu.',
+        ],
+      },
+      {
+        name: 'TradingView',
+        role: 'Zapasowy skaner globalny',
+        url: 'https://www.tradingview.com/policies/',
+        extraUrl: 'https://www.tradingview.com/',
+        extraLabel: 'TradingView ↗',
+        bullets: [
+          '<strong>Zakaz redystrybucji i użycia non-display (Sec. 3):</strong> zabrania redystrybucji danych oraz wykorzystywania ich do handlu automatycznego/algorytmicznego i generowania zleceń.',
+          '<strong>Brak porady inwestycyjnej (Sec. 7):</strong> materiały i notowania mają wyłącznie charakter informacyjny.',
+          '<strong>Wyniki hipotetyczne (Sec. 8):</strong> symulacje i backtesty nie gwarantują przyszłych wyników i podlegają istotnym ograniczeniom.',
+        ],
+      },
+      {
+        name: 'Deutsche Börse / Xetra',
+        role: 'Zapasowe notowania DE',
+        url: 'https://www.deutsche-boerse.com/dbg-en/meta/disclaimer',
+        extraUrl: 'https://www.deutsche-boerse.com/dbg-de/meta/disclaimer',
+        extraLabel: 'Disclaimer (DE) ↗',
+        bullets: [
+          '<strong>Wyłącznie informacyjnie:</strong> treści nie stanowią porady inwestycyjnej ani oferty kupna/sprzedaży instrumentów finansowych.',
+          '<strong>Brak gwarancji kompletności i dokładności:</strong> Deutsche Börse AG, Frankfurter Wertpapierbörse (FWB®) i Eurex wyłączają odpowiedzialność za dokładność danych.',
+          '<strong>Linki zewnętrzne:</strong> brak odpowiedzialności za treść stron trzecich zmienionych po zamieszczeniu odnośnika.',
+        ],
+      },
+      {
+        name: 'onvista',
+        role: 'Wyszukiwarka DE / derywaty',
+        url: 'https://www.onvista.de/agb',
+        extraUrl: 'https://www.onvista.de/',
+        extraLabel: 'onvista.de ↗',
+        bullets: [
+          '<strong>Tylko dla inwestorów prywatnych (§ 2.2.2):</strong> kursy w czasie rzeczywistym mogą być pobierane wyłącznie na użytek osobisty (np. zarządzanie majątkiem prywatnym).',
+          '<strong>Zakaz redystrybucji (§ 2.2.2):</strong> zakaz przekazywania danych osobom trzecim oraz udostępniania ich podmiotom nieprywatnym.',
+          '<strong>Odpowiedzialność (§ 10):</strong> reguluje zasady i wyłączenia odpowiedzialności onvista media GmbH; prawa autorskie pozostają przy dostawcy.',
+        ],
+      },
+    ],
+  },
+  de: {
+    title: 'Bildungshinweis, Nutzungsbedingungen & Datenquellen',
+    sub: 'Stock Market Tracker ist ein Bildungs- und Forschungsprojekt. Es stellt keine Anlageberatung dar; Marktdaten stammen von öffentlich zugänglichen Drittportalen.',
+    warn_h: '⚠️ Wichtiger Hinweis — Nur zu Bildungszwecken & Fehlerrisiko',
+    warn_p: `
+      <p style="margin:0 0 8px"><strong>Diese Anwendung dient ausschließlich Bildungs-, Analyse- und privaten Entwicklungszwecken.</strong> Sie bietet <strong>keine</strong> Finanz-, Anlage-, Steuer- oder Rechtsberatung und keine Kauf- oder Verkaufsempfehlungen.</p>
+      <ul style="margin:0;padding-left:18px">
+        <li><strong>Berechnungen können Fehler enthalten:</strong> Kerzenprognosen (C++20-Engine), Stundenverteilungen, Backtests, Indikatoren und Portfoliowerte sind statistische Schätzungen und können ungenau, verzögert oder unvollständig sein.</li>
+        <li><strong>Abhängigkeit von öffentlichen Portalen:</strong> Kurse und OHLCV-Daten hängen von Drittanbieter-Endpunkten ab, die ohne Vorankündigung geändert, gedrosselt oder verzögert (häufig 15–20 Min.) sein können.</li>
+        <li><strong>Keine Gewährleistung:</strong> Die Software wird „wie besehen“ (as-is) bereitgestellt. Prüfen Sie Kurse vor finanziellen Entscheidungen stets direkt bei einem lizenzierten Broker oder einer offiziellen Börse.</li>
+      </ul>`,
+    prov_h: 'Externe Datenanbieter — Zusammenfassung der Bedingungen',
+    prov_sub: 'Zusammenfassung der relevanten Klauseln aus den offiziellen Rechtsseiten der in market_data.py genutzten Portale (geprüft am 2026-12-30).',
+    btn_official: 'Offizielle Bedingungen ↗',
+    note: 'Urheber- und Markenrechte verbleiben vollständig bei den jeweiligen Börsen und Datenanbietern. Die vollständigen Rechtstexte sind direkt verlinkt. Für kommerzielle Nutzung oder garantierte Echtzeitdaten ist eine offizielle Marktdatenlizenz erforderlich.',
+    priv_h: '🔒 Lokale Profile, PIN-Sicherheit & Self-Hosting-Datenschutz',
+    priv_p: `<p style="margin:0;font-size:.86rem;line-height:1.55">Sämtliche Portfoliopositionen, Profileinstellungen (Favoriten-Sterne, Diagrammtyp, Raster, Sortierung) und historischen Kerzen verbleiben lokal in <strong>Ihrer MariaDB- / Synology-Datenbank</strong>. PINs werden mit gesalzenem <strong>PBKDF2-HMAC-SHA256 (120.000 Iterationen)</strong> gehasht.</p>`,
+    providers: [
+      {
+        name: 'Yahoo Finance',
+        role: 'Primäre OHLCV-Daten / Suche',
+        url: 'https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html',
+        extraUrl: 'https://finance.yahoo.com/',
+        extraLabel: 'Yahoo Finance ↗',
+        bullets: [
+          '<strong>Persönliche Lizenz (Abs. 21):</strong> Persönliche, nicht übertragbare, nicht ausschließliche Nutzung gemäß Yahoo-Bedingungen.',
+          '<strong>Einschränkung automatisierter Zugriffe (Abs. 6.15):</strong> Untersagt automatisiertes Auslesen/Scraping ohne Genehmigung.',
+          '<strong>Kommerzielle Nutzung (Abs. 4):</strong> Zusätzliche Freistellungspflichten bei geschäftlicher Nutzung.',
+          '<strong>Haftungsbegrenzung (Abs. 9):</strong> Keine Garantie für Genauigkeit oder Verfügbarkeit.',
+        ],
+      },
+      {
+        name: 'TradingView',
+        role: 'Globaler Scanner-Fallback',
+        url: 'https://www.tradingview.com/policies/',
+        extraUrl: 'https://www.tradingview.com/',
+        extraLabel: 'TradingView ↗',
+        bullets: [
+          '<strong>Weitergabe &amp; Non-Display-Verbot (Abs. 3):</strong> Keine Weiterverbreitung oder Nutzung für automatisierten/algorithmischen Handel und Ordergenerierung.',
+          '<strong>Keine Anlageberatung (Abs. 7):</strong> Inhalte dienen ausschließlich der Information.',
+          '<strong>Hypothetische Ergebnisse (Abs. 8):</strong> Backtest- und Simulationswerte garantieren keine künftigen Ergebnisse.',
+        ],
+      },
+      {
+        name: 'Deutsche Börse / Xetra',
+        role: 'DE-Kurs-Fallback',
+        url: 'https://www.deutsche-boerse.com/dbg-de/meta/disclaimer',
+        extraUrl: 'https://www.deutsche-boerse.com/dbg-en/meta/disclaimer',
+        extraLabel: 'Disclaimer (EN) ↗',
+        bullets: [
+          '<strong>Nur zu Informationszwecken:</strong> Keine Anlageberatung und kein Angebot zum Kauf oder Verkauf von Finanzinstrumenten.',
+          '<strong>Keine Gewähr für Vollständigkeit/Richtigkeit:</strong> Deutsche Börse AG, FWB® und Eurex schließen eine Haftung aus.',
+          '<strong>Externe Links:</strong> Keine Haftung für nachträglich geänderte Inhalte verlinkter Seiten.',
+        ],
+      },
+      {
+        name: 'onvista',
+        role: 'DE-Suche / Derivate',
+        url: 'https://www.onvista.de/agb',
+        extraUrl: 'https://www.onvista.de/',
+        extraLabel: 'onvista.de ↗',
+        bullets: [
+          '<strong>Nur für Privatanleger (§ 2.2.2):</strong> Realtime-Kursinformationen dürfen ausschließlich für den privaten Gebrauch abgerufen werden.',
+          '<strong>Kein Weiterverkauf (§ 2.2.2):</strong> Keine Weitergabe an Dritte oder nicht-private Nutzung.',
+          '<strong>Haftung (§ 10):</strong> Regelt Umfang und Ausschlüsse der Haftung der onvista media GmbH.',
+        ],
+      },
+    ],
+  }
+};
+
+function renderLegal() {
+  const l = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  const d = LEGAL_TXT[l] || LEGAL_TXT.en;
+  document.getElementById('lg-title').textContent = d.title;
+  document.getElementById('lg-sub').textContent = d.sub;
+  document.getElementById('lg-warn').innerHTML = `<h2>${d.warn_h}</h2>${d.warn_p}`;
+  document.getElementById('lg-prov-h').textContent = d.prov_h;
+  document.getElementById('lg-prov-sub').textContent = d.prov_sub;
+  document.getElementById('lg-note').textContent = d.note;
+  document.getElementById('lg-privacy').innerHTML = `<h2 style="margin:0 0 8px;font-size:1.05rem">${d.priv_h}</h2>${d.priv_p}`;
+  document.getElementById('lg-prov-grid').innerHTML = d.providers.map(p => `
+    <article class="prov-card">
+      <div class="prov-head">
+        <h3>${p.name}</h3>
+        <span class="prov-badge">${p.role}</span>
+      </div>
+      <ul>${p.bullets.map(b => `<li>${b}</li>`).join('')}</ul>
+      <div class="prov-links">
+        <a class="btn primary" href="${p.url}" target="_blank" rel="noopener noreferrer">${d.btn_official}</a>
+        <a class="btn" href="${p.extraUrl}" target="_blank" rel="noopener noreferrer">${p.extraLabel}</a>
+      </div>
+    </article>`).join('');
+}
+
+window.addEventListener('smt:lang', renderLegal);
+document.addEventListener('DOMContentLoaded', renderLegal);
+</script>
+</body>
+</html>

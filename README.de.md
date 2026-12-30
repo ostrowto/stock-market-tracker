@@ -1,39 +1,55 @@
-# Stock Market Tracker (DE · v6.1)
+# Stock Market Tracker (DE · v6.3)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) *(Standard)* · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
 > 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
 > Sprachumschalter in der Navigationsleiste: **`EN | PL | DE`** (Standard: **Englisch**).
 
-Selbst gehostete **Flask + MariaDB + Waitress + C++20**-Anwendung für **58 globale Werte** (**USA, DAX 40, GPW Warschau, Krypto 24/7, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`**), **marktübergreifende Stundenanalyse (`/hourly`)**, **Investor-Zone (10 PIN-Profile, 33 globale Broker, Depot-Modus, Gmail-EOD-Bericht)**, **C++20-Kerzenprojektionen**, **Stock Clock One v2.0.0**, **Options- / `HEBEL`-Analyse**, **Stern-Pins (`★`)** und **tägliche DB-Statistiken**.
+**Sehen, *wann* sich Märkte wirklich bewegen — nicht nur, wo sie geschlossen haben.**
+Stock Market Tracker ist eine selbst gehostete **Flask + MariaDB + Waitress + C++20**-Analyseplattform für **58 globale Instrumente** (USA, DAX 40, GPW Warschau, Krypto 24/7, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`). Sie vereint eigene historische Intraday-Datenhaltung, **10 private PIN-Benutzerprofile** und eine **marktübergreifende Stundenanalyse** in Warschauer Zeit sowie lokaler Börsenzeit.
 
 ---
 
-## Neuerungen in v6.1
+## Warum Stock Market Tracker? (Stärken im Überblick)
 
-- **Eigene Seite für Stundenverteilung & Musteranalyse (`/hourly`):** Marktübergreifende Auswertung über **alle 58 Werte und jede Börse** (`US`, `DE`, `GPW`, `CRYPTO`, `ASIA`, `ME`) in Warschauer Zeit — erkennt automatisch die stärksten Aufwärts-, Abwärts-, Volumen- und Nettorendite-Stunden.
-- **Automatische Tagesendanalyse (EOD-Snapshot):** Läuft täglich um `EMAIL_SCHEDULE_TIME` (`22:15 MEZ/MESZ`) oder manuell per Button (`logs/eod_hourly_latest.json`).
-- **Vollständige Versionshistorie ([CHANGELOG.md](CHANGELOG.md)):** Alle Entwicklungsschritte von **v1.0 bis v6.1**.
-- **Sachliche Strategie-Dokumentation:** Einheitlicher, professioneller Ton auf `/strategies`, in [docs/STRATEGIES.md](docs/STRATEGIES.md) und allen READMEs.
+### 1. Herzstück — Marktübergreifende Stundenverteilung (`/hourly`)
+Klassische Kursportale zeigen nur einen Tageswert. **Stock Market Tracker macht aus jeder Kerze eine präzise Tageszeit-Statistik:**
+- **Doppelte Uhrzeit:** Jede Stunde wird parallel in **Warschauer Zeit (MEZ/MESZ)** und der **lokalen Börsenzeit** (`NY`, `DE`, `PL`, `UTC`, `TYO`, `RUH`, inkl. Sommer-/Winterzeit) angezeigt.
+- **`% Anteil`-Spalte & `Gesamt = 100.0%`:** Rechts neben jeder Stunde sehen Sie den prozentualen Anteil am gesamten Kerzenbestand, unten fasst eine Summenzeile alle Kerzen, die gewichtete Nettorendite, das Gesamtvolumen und exakt **`100.0%`** zusammen.
+- **Automatische Tagesendanalyse (EOD):** Läuft täglich um `22:15 MEZ/MESZ` oder manuell auf Abruf und hebt die stärksten Aufwärts-, Abwärts-, Volumen- und Nettorendite-Stunden über alle Börsen hinweg hervor.
+
+### 2. Persönliche PIN-Profile & gespeicherte Benutzerdaten (`/investor`)
+Eine einzelne Synology-NAS- oder PC-Installation dient als **privates Cockpit für bis zu 10 Personen**:
+- **10 PIN-geschützte Profile** (`Slot #1 Master` + 9 Investoren) mit gesalzenen `PBKDF2-HMAC-SHA256`-Hashes (120.000 Iterationen).
+- **Profilgebundene Oberfläche:** Nach dem PIN-Login werden **Stern-Favoriten (`★`)**, **Diagrammtyp (Balken / Donuts / Säulen)**, **Raster (`1 / 2 / 3 Spalten`)**, **Sortierung**, **Marktfilter**, **Fokus-Modus** sowie der **Ein-/Ausklapp- und Sticky-Zustand** im Profil gespeichert und automatisch wiederhergestellt.
+- **Lückenlose Live-Logs:** Jede Profilaktion (Login, Profilwechsel, Favoriten, Einstellungen, Depot-Änderungen) erscheint sofort in der oberen Live-Ticker-Leiste.
+- **Eigene Depotdaten bei 33 globalen Brokern:** Nach Bestätigung des Bildungshinweises können Bestände erfasst, im **Depot-Modus** auf `/home` überblendet und optional täglich per **Gmail-SMTP** zusammengefasst werden.
+
+### 3. Native C++20-Quantitative-Engine (`cpp/`)
+Ein abhängigkeitsfreies **C++20-Paket** (`candle_engine.cpp`, `hourly_stats.hpp`, `pattern_scanner.hpp`, `hourly_analyzer_cli.cpp`) im cachefreundlichen **SoA**-Layout berechnet Kerzengeometrie, `EMA(9/21)`, `RSI(14)`, `ATR(14)`, Bollinger-Bänder, MACD, Stochastic `%K/%D`, VWAP, OBV, Risikokennzahlen (`Sharpe`, `Sortino`, `Max Drawdown`, `Calmar`), Kerzenmuster sowie stationäre Log-Return ±1σ-Projektionen im Mikrosekundenbereich.
+
+### 4. So funktioniert die Anwendung
+1. **Einmal erfassen, überall nutzen:** Entweder ruft der Server OHLCV-Daten von öffentlichen Portalen ab (`Yahoo Finance`, Fallback: `Deutsche Börse`, `TradingView`, `onvista`), **oder** die Begleit-App **Stock Clock One v2.0.0** liefert sie per LAN und pausiert Server-Polls automatisch.
+2. **Dauerhafte Speicherung in MariaDB:** Jede Kerze (`1m/5m/15m/1h`) erhält eine eindeutige `candle_uid` ohne Duplikate.
+3. **Auswerten & personalisieren:** Kompaktes, einklappbares/fixierbares `/home`-Cockpit, Tiefenanalyse auf **`/hourly`**, Detailcharts & `HEBEL`-Daten auf **`/details`**, Methodik in **`/strategies`**, Profile & Depot in **`/investor`**.
+4. **Transparenz & Rechtliches:** Eine globale Fußzeile auf jeder Seite verlinkt direkt auf **`/legal`** mit Bildungshinweis und zusammengefassten Nutzungsbedingungen aller angebundenen Datenportale.
 
 ---
 
-## Neuerungen in v6.0
+## Highlights der Versionen
 
-- **Investor-Zone (`/investor`) mit 10 PIN-Profilen (1 Master + 9 Investoren):** gesalzene `PBKDF2-HMAC-SHA256`-Hashes (120.000 Runden). Slot **#1 (Master)** kann alle 10 Profile betreten, umbenennen, E-Mails pflegen und PINs zurücksetzen.
-- **Bildungshinweis & 33 globale Broker:** Erstmalige Positionserfassung erfordert Bestätigung des Bildungshinweises. Broker aus **USA, Europa, Deutschland, Polen, Japan, Asien & Krypto**.
-- **Depot-Modus auf `/home`:** Ein Schalter blendet den **Depot-Gesamtwert** (nach Währung) sowie Bestand, Broker, Marktwert und G/V direkt auf den passenden Karten ein.
-- **Täglicher Gmail-Bericht (SMTP TLS):** Sofortversand oder automatischer Versand um `EMAIL_SCHEDULE_TIME` (`22:15` Warschau) via Gmail-**App-Passwort**.
-- **C++20-Kerzenprojektions-Engine (`cpp/candle_engine.cpp`):** Cache-freundliche **SoA**-Pipeline mit `EMA(9/21)`, `RSI(14)`, `ATR(14)`, Kerzenmuster-Erkennung (`DOJI`, `HAMMER`, `SHOOTING_STAR`, `ENGULFING`) und **stationärem Log-Return ±1σ-Kegel (`+1 / +5 / +15` Kerzen)** inkl. `μs`-Messung. Details in [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md).
+### v6.3
+- **Profilgebundene Speicherung (`prefs_json`):** Favoriten-Sterne, Diagrammtyp, Spaltenanzahl, Sortierung, Filter und Panel-Zustand werden pro PIN-Profil in MariaDB gespeichert und im Log protokolliert.
+- **`% Anteil`-Spalte & `Gesamt = 100.0%`** auf `/hourly` und `/details`.
+- **Globale Fußzeile & Unterseite `/legal`:** Bildungshinweis, Fehlerhinweis sowie Zusammenfassung & Direktlinks zu **Yahoo Finance**, **TradingView**, **Deutsche Börse / Xetra** und **onvista**.
+- **Ausführliche Produktbeschreibung (EN / PL / DE)** & lokale C++20-Kompilierung verifiziert.
 
----
+### v6.2
+- Erweiterte C++20-Suite (`hourly_stats.hpp`, `pattern_scanner.hpp`, `hourly_analyzer_cli.cpp`), `.gitattributes` für GitHub-Languages-Erkennung (`~5,4%` C++).
+- Einklappbares/fixierbares Steuerpanel auf `/home` sowie doppelte Uhrzeit (**Warschau PL · Ortszeit**) auf `/hourly`.
 
-## Neuerungen in v5.2
-
-- **Krypto 24/7:** `BTC-USD`, `ETH-USD`, `SOL-USD` inkl. Filter **`Krypto (24/7)`** und UTC-Profil.
-- **Asien, Nahost, China & Biotech-ETF live verifiziert:** `7203.T` (TSE), `005930.KS` (KRX), `2222.SR` (Tadawul), `0700.HK` (HKEX), `IBB` (**iShares Biotechnology ETF**) sowie korrekte Zeitzonen/Indizes für `.SS`, `.SZ`, `.HK`, `.T`, `.KS`, `.SR`.
-- **Anpinnen per Stern (`★` / `☆`) auf `/home`:** direkt unter der **Top-Bewegung-Fokuskarte** fixiert (persistent in MariaDB `instruments.pinned`).
-- **Tägliche DB-Übersicht (`GET /api/db/today`):** Leiste auf `/home` + KPI-Karte auf `/synology` (heutige Kerzen `1m/5m/15m/1h`, Telefon vs. API, aktive Symbole, Logs).
-- **Verständliche Strategie-Methodik (A–D) mit Formeln & Δt:** direkt in **`/strategies`** (`EN / PL / DE`) und ausführlich in [docs/STRATEGIES.md](docs/STRATEGIES.md).
+### v6.1 & v6.0
+- Eigene `/hourly`-Seite + automatischer EOD-Snapshot + vollständiges [CHANGELOG.md](CHANGELOG.md).
+- Investor-Zone (`/investor`, 10 PIN-Profile, 33 Broker, Depot-Modus, Gmail-EOD) & `cpp/candle_engine.cpp`.
 
 ---
 
@@ -61,11 +77,16 @@ Selbst gehostete **Flask + MariaDB + Waitress + C++20**-Anwendung für **58 glob
 
 ---
 
-## Schnellstart & Tests
+## Schnellstart, C++20-Build & Tests
 
 - **Windows:** `start.bat` (Stopp: `stop.bat`).
 - **Synology / Docker 24/7:** `cp .env.example .env` → Passwort setzen → `docker compose up -d --build`.
+- **C++20 lokal bauen:** `cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build`
 - **Tests:** `python tests/smoke_test.py`
+
+## Bildungshinweis & Datenquellen
+
+Diese Anwendung dient ausschließlich **Bildungs-, Analyse- und privaten Entwicklungszwecken** — Berechnungen und Signale können Fehler enthalten und stellen **keine Anlageberatung** dar. Marktdaten stammen von öffentlich zugänglichen Portalen (`Yahoo Finance`, `TradingView`, `Deutsche Börse / Xetra`, `onvista`). Zusammenfassungen und offizielle Links finden Sie auf **`/legal`**.
 
 ## Mitwirkung
 

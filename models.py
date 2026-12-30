@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import os
 import secrets
 from datetime import timedelta
@@ -215,7 +216,17 @@ class InvestorProfile(Base):
     is_master = Column(Integer, default=0, nullable=False)
     pin_hash = Column(String(200))  # salted PBKDF2-HMAC-SHA256; NULL = PIN not yet set
     edu_ack = Column(Integer, default=0, nullable=False)
+    prefs_json = Column(Text)  # per-user UI preferences (pinned stars, chart style, cols, sort, etc.)
     updated_at = Column(DateTime)
+
+    def get_prefs(self):
+        if not self.prefs_json:
+            return {}
+        try:
+            data = json.loads(self.prefs_json)
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
 
     def to_public_dict(self):
         return {
@@ -226,6 +237,7 @@ class InvestorProfile(Base):
             "is_master": bool(self.is_master),
             "pin_configured": bool(self.pin_hash),
             "edu_ack": bool(self.edu_ack),
+            "prefs": self.get_prefs(),
             "updated_at": self.updated_at.isoformat(timespec="seconds") + "Z" if self.updated_at else None,
         }
 
@@ -360,6 +372,7 @@ def init_database(seed_defaults=True):
 
         _ensure_column(conn, "candles", "candle_uid", "candle_uid VARCHAR(100) NULL")
         _ensure_column(conn, "candles", "ingest_origin", "ingest_origin VARCHAR(30) NULL DEFAULT 'pull'")
+        _ensure_column(conn, "investor_profiles", "prefs_json", "prefs_json TEXT NULL")
 
         now = utc_now_naive()
         conn.execute(text("UPDATE instruments SET main_view = 1 WHERE main_view IS NULL"))

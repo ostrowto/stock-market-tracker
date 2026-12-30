@@ -9,4 +9,6 @@ KONTYNUACJA.txt
 logs/
 cpp/candle_engine
 cpp/candle_engine.exe
+cpp/hourly_analyzer
+cpp/hourly_analyzer.exe
 cpp/build/

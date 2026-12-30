@@ -415,12 +415,40 @@ def api_overview():
                     ).start()
                 payload = dict(hit[1])
                 payload["collector"] = get_collector_status()
-                return jsonify(payload)
+                return jsonify(_overlay_profile_prefs_on_overview(payload))
 
     payload = _build_overview_payload(mode, window_size)
     with _overview_cache_lock:
         _overview_cache[cache_key] = (datetime.now(timezone.utc).timestamp(), payload)
-    return jsonify(payload)
+    return jsonify(_overlay_profile_prefs_on_overview(dict(payload)))
+
+
+def _overlay_profile_prefs_on_overview(payload):
+    """Attach active PIN profile metadata and per-user starred symbols without mutating shared cache."""
+    if not session.get("auth_slot"):
+        payload["active_profile"] = None
+        return payload
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof or not act_prof:
+            payload["active_profile"] = None
+            return payload
+        prefs = act_prof.get_prefs()
+        payload["active_profile"] = act_prof.to_public_dict()
+        if "pinned_symbols" in prefs and isinstance(prefs["pinned_symbols"], list):
+            pin_set = {str(s).upper() for s in prefs["pinned_symbols"]}
+            items = []
+            for it in payload.get("items", []):
+                it_copy = dict(it)
+                inst_copy = dict(it["instrument"])
+                inst_copy["pinned"] = str(inst_copy.get("symbol") or "").upper() in pin_set
+                it_copy["instrument"] = inst_copy
+                items.append(it_copy)
+            payload["items"] = items
+        return payload
+    finally:
+        db.close()
 
 
 def _refresh_overview_cache(mode, window_size):
@@ -635,6 +663,28 @@ def api_toggle_pin(instrument_id):
         inst = db.get(Instrument, instrument_id)
         if not inst:
             return jsonify(error="Instrument not found"), 404
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if auth_prof and act_prof:
+            prefs = act_prof.get_prefs()
+            pinned_list = [str(s).upper() for s in prefs.get("pinned_symbols", []) if s]
+            sym = inst.symbol.upper()
+            want_pin = (bool(body["pinned"]) if "pinned" in body else (sym not in pinned_list))
+            if want_pin and sym not in pinned_list:
+                pinned_list.append(sym)
+            elif not want_pin and sym in pinned_list:
+                pinned_list = [s for s in pinned_list if s != sym]
+            prefs["pinned_symbols"] = pinned_list
+            act_prof.prefs_json = json.dumps(prefs, ensure_ascii=False)
+            act_prof.updated_at = utc_now_naive()
+            db.commit()
+            add_log(
+                "PROFILE",
+                f"[{act_prof.display_name}] {'Pinned ★' if want_pin else 'Unpinned'} {inst.symbol} (total starred: {len(pinned_list)})",
+                "OK",
+                "ok",
+            )
+            return jsonify(status="ok", id=inst.id, symbol=inst.symbol, pinned=want_pin, scope="profile")
+
         if "pinned" in body:
             inst.pinned = 1 if body["pinned"] else 0
         else:
@@ -643,7 +693,8 @@ def api_toggle_pin(instrument_id):
         db.commit()
         with _overview_cache_lock:
             _overview_cache.clear()
-        return jsonify(status="ok", id=inst.id, symbol=inst.symbol, pinned=bool(inst.pinned))
+        add_log("UI", f"{'Pinned ★' if inst.pinned else 'Unpinned'} {inst.symbol} (guest view)", "OK", "ok")
+        return jsonify(status="ok", id=inst.id, symbol=inst.symbol, pinned=bool(inst.pinned), scope="global")
     finally:
         db.close()
 
@@ -1919,6 +1970,7 @@ def api_auth_login():
             return jsonify(error="Invalid PIN."), 401
         session["auth_slot"] = prof.slot_no
         session["active_slot"] = prof.slot_no
+        add_log("PROFILE", f"PIN login: #{prof.slot_no} {prof.display_name}{' (Master)' if prof.is_master else ''}", "OK", "ok")
         return jsonify(
             status="ok",
             auth_profile=prof.to_public_dict(),
@@ -1930,7 +1982,10 @@ def api_auth_login():
 
 @app.route("/api/auth/logout", methods=["POST"])
 def api_auth_logout():
+    prev_slot = session.get("auth_slot")
     session.clear()
+    if prev_slot:
+        add_log("PROFILE", f"Logged out from profile slot #{prev_slot}", "OK", "ok")
     return jsonify(status="ok")
 
 
@@ -1944,6 +1999,7 @@ def api_auth_ack_edu():
         act_prof.edu_ack = 1
         act_prof.updated_at = utc_now_naive()
         db.commit()
+        add_log("PROFILE", f"[{act_prof.display_name}] Accepted educational disclaimer", "OK", "ok")
         return jsonify(status="ok", active_profile=act_prof.to_public_dict())
     finally:
         db.close()
@@ -1964,6 +2020,7 @@ def api_auth_switch():
         if not target:
             return jsonify(error="Profile not found"), 404
         session["active_slot"] = target.slot_no
+        add_log("PROFILE", f"[Master] Switched active view to #{target.slot_no} {target.display_name}", "OK", "ok")
         return jsonify(status="ok", active_profile=target.to_public_dict())
     finally:
         db.close()
@@ -1984,20 +2041,105 @@ def api_auth_update_profile():
         if not target:
             return jsonify(error="Profile not found"), 404
 
+        changes = []
         if body.get("display_name") is not None:
             nm = str(body["display_name"]).strip()[:80]
-            if nm:
+            if nm and nm != target.display_name:
                 target.display_name = nm
+                changes.append(f"name={nm}")
         if body.get("email") is not None:
-            target.email = str(body["email"]).strip()[:160] or None
+            em = str(body["email"]).strip()[:160] or None
+            if em != target.email:
+                target.email = em
+                changes.append("email updated")
         new_pin = str(body.get("new_pin") or "").strip()
         if new_pin:
             if len(new_pin) < 4 or len(new_pin) > 12 or not new_pin.isdigit():
                 return jsonify(error="PIN must be 4–12 digits."), 400
             target.pin_hash = hash_pin(new_pin)
+            changes.append("PIN reset")
         target.updated_at = utc_now_naive()
         db.commit()
+        if changes:
+            add_log("PROFILE", f"[{auth_prof.display_name}] Updated slot #{target.slot_no}: {', '.join(changes)}", "OK", "ok")
         return jsonify(status="ok", profile=target.to_public_dict())
+    finally:
+        db.close()
+
+
+_ALLOWED_PREF_KEYS = {
+    "pinned_symbols",
+    "smt_mode",
+    "smt_cols",
+    "smt_chart_style",
+    "smt_sort",
+    "smt_spotlight",
+    "smt_deck_collapsed",
+    "smt_deck_sticky",
+    "smt_flow_open",
+    "smt_pf_mode",
+    "smt_market",
+}
+
+
+@app.route("/api/investor/preferences", methods=["GET", "POST"])
+def api_investor_preferences():
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof or not act_prof:
+            return jsonify(authenticated=False, prefs={}), 200 if request.method == "GET" else 401
+        if request.method == "GET":
+            return jsonify(
+                authenticated=True,
+                profile=act_prof.to_public_dict(),
+                prefs=act_prof.get_prefs(),
+            )
+        body = request.get_json(silent=True) or {}
+        prefs = act_prof.get_prefs()
+        summary = []
+        for k, v in body.items():
+            if k not in _ALLOWED_PREF_KEYS:
+                continue
+            if k == "pinned_symbols":
+                clean = [str(s).strip().upper()[:24] for s in (v if isinstance(v, list) else []) if str(s).strip()]
+                # Deduplicate preserving order
+                seen = []
+                for s in clean:
+                    if s not in seen:
+                        seen.append(s)
+                prefs[k] = seen[:100]
+                summary.append(f"starred={len(seen)}")
+            elif k == "smt_cols":
+                try:
+                    c = int(v)
+                    if c in (1, 2, 3):
+                        prefs[k] = c
+                        summary.append(f"cols={c}")
+                except (TypeError, ValueError):
+                    pass
+            elif k == "smt_chart_style":
+                if v in ("bars", "donuts", "columns"):
+                    prefs[k] = v
+                    summary.append(f"chart={v}")
+            elif k == "smt_mode":
+                if v in ("session", "rolling"):
+                    prefs[k] = v
+                    summary.append(f"mode={v}")
+            elif k in ("smt_spotlight", "smt_deck_collapsed", "smt_deck_sticky", "smt_flow_open", "smt_pf_mode"):
+                sv = "1" if str(v) in ("1", "true", "True") else "0"
+                prefs[k] = sv
+                summary.append(f"{k.replace('smt_', '')}={sv}")
+            else:
+                sv = str(v).strip()[:40]
+                prefs[k] = sv
+                summary.append(f"{k.replace('smt_', '')}={sv}")
+        if summary:
+            act_prof.prefs_json = json.dumps(prefs, ensure_ascii=False)
+            act_prof.updated_at = utc_now_naive()
+            db.commit()
+            add_log("PROFILE", f"[{act_prof.display_name}] Saved UI prefs: {', '.join(summary)}", "OK", "ok")
+        return jsonify(status="ok", prefs=prefs, profile=act_prof.to_public_dict())
     finally:
         db.close()
 
@@ -2068,6 +2210,7 @@ def api_investor_save_position():
                 )
             )
         db.commit()
+        add_log("PROFILE", f"[{act_prof.display_name}] Saved holding: {shares:g} × {inst.symbol} @ {broker}", "OK", "ok")
         return jsonify(status="ok", portfolio=_build_portfolio_payload(db, act_prof))
     finally:
         db.close()
@@ -2083,8 +2226,11 @@ def api_investor_delete_position(pos_id):
         pos = db.get(InvestorPosition, pos_id)
         if not pos or pos.profile_id != act_prof.id:
             return jsonify(error="Position not found"), 404
+        inst = db.get(Instrument, pos.instrument_id)
+        sym = inst.symbol if inst else f"#{pos.instrument_id}"
         db.delete(pos)
         db.commit()
+        add_log("PROFILE", f"[{act_prof.display_name}] Deleted holding: {sym} ({pos.broker})", "OK", "ok")
         return jsonify(status="ok", portfolio=_build_portfolio_payload(db, act_prof))
     finally:
         db.close()
@@ -2143,6 +2289,11 @@ def api_cpp_forecast(instrument_id):
 @app.route("/hourly")
 def page_hourly():
     return render_template("hourly.html", active_page="hourly")
+
+
+@app.route("/legal")
+def page_legal():
+    return render_template("legal.html", active_page="legal")
 
 
 @app.route("/api/hourly/discovery")

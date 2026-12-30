@@ -211,6 +211,9 @@ const TXT = {
     b_net: 'Best Avg Net Return',
     th_vol: 'Volume',
     th_local: 'Local Time',
+    th_share: '% Share',
+    row_total: 'Total',
+    bars_word: 'bars',
   },
   pl: {
     title: 'Analiza rozkładu godzinowego (czas warszawski PL · czas lokalny)',
@@ -232,6 +235,9 @@ const TXT = {
     b_net: 'Najwyższa średnia stopa netto',
     th_vol: 'Wolumen',
     th_local: 'Czas lokalny',
+    th_share: '% dnia',
+    row_total: 'Razem',
+    bars_word: 'świec',
   },
   de: {
     title: 'Stundenverteilung (Warschau PL · Ortszeit)',
@@ -253,6 +259,9 @@ const TXT = {
     b_net: 'Höchste Ø-Nettorendite',
     th_vol: 'Volumen',
     th_local: 'Ortszeit',
+    th_share: '% Anteil',
+    row_total: 'Gesamt',
+    bars_word: 'Kerzen',
   }
 };
 
@@ -330,22 +339,34 @@ function renderInsightsPills(ins) {
 
 function renderHoursTable(hours, marketCode) {
   if (!hours || !hours.length) return `<div style="color:var(--muted);padding:12px;font-size:.82rem">No candles for selected filter.</div>`;
+  const totalCandles = hours.reduce((s, r) => s + Number(r.candles || 0), 0);
+  const totalUp = hours.reduce((s, r) => s + Number(r.up || 0), 0);
+  const totalDown = hours.reduce((s, r) => s + Number(r.down || 0), 0);
+  const totalFlat = hours.reduce((s, r) => s + Number(r.flat || 0), 0);
+  const totalVol = hours.reduce((s, r) => s + Number(r.total_volume || 0), 0);
+  const wNetSum = hours.reduce((s, r) => s + Number(r.avg_net_pct || 0) * Number(r.candles || 0), 0);
+  const weightedNet = totalCandles > 0 ? wNetSum / totalCandles : 0;
+  const upAllPct = totalCandles > 0 ? (totalUp / totalCandles * 100) : 0;
+  const dnAllPct = totalCandles > 0 ? (totalDown / totalCandles * 100) : 0;
+  const flAllPct = Math.max(0, 100 - upAllPct - dnAllPct);
+  const wNetCls = weightedNet > 0 ? 'up' : (weightedNet < 0 ? 'down' : 'flat');
   return `
     <div class="hm-wrap">
       <table class="hm-tbl">
         <thead>
           <tr>
-            <th>Hour (PL)</th><th>${tx('th_local')}</th><th>▲ / ▼ / —</th><th>▲ / ▼ · net</th><th>avg +Δ% / -Δ%</th><th>${tx('th_vol')}</th>
+            <th>Hour (PL)</th><th>${tx('th_local')}</th><th>▲ / ▼ / —</th><th>▲ / ▼ · net</th><th>avg +Δ% / -Δ%</th><th>${tx('th_vol')}</th><th style="text-align:right">${tx('th_share')}</th>
           </tr>
         </thead>
         <tbody>
           ${hours.map(r => {
             const netCls = (r.avg_net_pct || 0) > 0 ? 'up' : ((r.avg_net_pct || 0) < 0 ? 'down' : 'flat');
+            const sharePct = totalCandles > 0 ? (Number(r.candles || 0) / totalCandles * 100) : 0;
             return `
               <tr>
                 <td class="hm-hour">${r.label}</td>
                 <td style="color:var(--muted);font-size:.76rem;white-space:nowrap">${formatLocalFromWarsaw(r.hour, marketCode)}</td>
-                <td style="width:48%">
+                <td style="width:42%">
                   <div class="hm-bar" title="${r.up} up (${r.up_pct}%) · ${r.down} down (${r.down_pct}%) · ${r.flat} flat (${r.flat_pct}%) · ${r.candles} bars / ${r.days}d">
                     <span class="u" style="width:${r.up_pct}%"></span>
                     <span class="d" style="width:${r.down_pct}%"></span>
@@ -355,9 +376,29 @@ function renderHoursTable(hours, marketCode) {
                 <td><strong class="up">${r.up}</strong>/<strong class="down">${r.down}</strong> · <span class="${netCls}">${fmtSigned(r.avg_net_pct, 3)}</span></td>
                 <td><span class="up">${r.avg_up_pct !== null ? '+' + r.avg_up_pct.toFixed(2) + '%' : '—'}</span> / <span class="down">${r.avg_down_pct !== null ? r.avg_down_pct.toFixed(2) + '%' : '—'}</span></td>
                 <td>${fmtVol(r.total_volume)}</td>
+                <td style="text-align:right;font-weight:700" title="${r.candles} / ${totalCandles} ${tx('bars_word')}">
+                  <span>${sharePct.toFixed(1)}%</span>
+                  <span style="display:block;font-size:.66rem;font-weight:500;color:var(--muted)">${Number(r.candles || 0).toLocaleString()}</span>
+                </td>
               </tr>`;
           }).join('')}
         </tbody>
+        <tfoot>
+          <tr style="background:#eadcc1;font-weight:800;border-top:2px solid var(--line)">
+            <td colspan="2">${tx('row_total')} (${hours.length}h)</td>
+            <td>
+              <div class="hm-bar" title="${totalUp} up (${upAllPct.toFixed(1)}%) · ${totalDown} down (${dnAllPct.toFixed(1)}%) · ${totalFlat} flat (${flAllPct.toFixed(1)}%)">
+                <span class="u" style="width:${upAllPct.toFixed(2)}%"></span>
+                <span class="d" style="width:${dnAllPct.toFixed(2)}%"></span>
+                <span class="f" style="width:${flAllPct.toFixed(2)}%"></span>
+              </div>
+            </td>
+            <td><span class="up">${totalUp}</span>/<span class="down">${totalDown}</span> · <span class="${wNetCls}">${fmtSigned(weightedNet, 3)}</span></td>
+            <td style="color:var(--muted);font-weight:600">${totalCandles.toLocaleString()} ${tx('bars_word')}</td>
+            <td>${fmtVol(totalVol)}</td>
+            <td style="text-align:right;color:var(--ink)">100.0%</td>
+          </tr>
+        </tfoot>
       </table>
     </div>`;
 }

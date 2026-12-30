@@ -251,6 +251,7 @@
       <div class="smt-deck-summary" id="smt-deck-summary">
         <strong data-i18n="deck_title">Controls</strong>
         <span id="deck-sum-text">—</span>
+        <span id="deck-prof-badge" style="display:none;background:#e8f3ea;color:#2f7d42;border:1px solid rgba(47,125,66,.35);border-radius:999px;padding:1px 8px;font-size:.71rem;font-weight:700"></span>
       </div>
       <div class="smt-deck-actions">
         <button class="deck-btn" type="button" id="deck-sticky-btn" onclick="toggleDeckSticky()" title="Pin controls while scrolling">📌 <span data-i18n="deck_sticky">Sticky</span></button>
@@ -365,9 +366,86 @@ let deckSticky = localStorage.getItem('smt_deck_sticky') === '1';
 let portfolioMode = localStorage.getItem('smt_pf_mode') === '1';
 let portfolioData = null;
 let portfolioAuthNeeded = false;
+let activeProfile = null;
+let profilePrefsHydrated = false;
 let cachedData = null;
 
 if (![1, 2, 3].includes(currentCols)) currentCols = 3;
+
+function persistPref(patch) {
+  if (!activeProfile) return;
+  fetch('/api/investor/preferences', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  }).then(r => {
+    if (r.ok && window.SMT_SHELL && window.SMT_SHELL.refreshNow) {
+      window.SMT_SHELL.refreshNow();
+    }
+  }).catch(() => {});
+}
+
+function hydrateProfilePrefs(prof) {
+  activeProfile = prof || null;
+  const badge = document.getElementById('deck-prof-badge');
+  if (badge) {
+    if (activeProfile) {
+      badge.style.display = 'inline-block';
+      badge.textContent = `👤 #${activeProfile.slot_no} ${activeProfile.display_name} · synced`;
+      badge.title = 'Pinned stars, chart style, layout, sort, and deck settings are saved to this PIN profile.';
+    } else {
+      badge.style.display = 'none';
+    }
+  }
+  if (!activeProfile || profilePrefsHydrated) return;
+  profilePrefsHydrated = true;
+  const p = activeProfile.prefs || {};
+  let needReload = false;
+  if (p.smt_mode === 'session' || p.smt_mode === 'rolling') {
+    if (currentMode !== p.smt_mode) needReload = true;
+    currentMode = p.smt_mode;
+    localStorage.setItem('smt_mode', p.smt_mode);
+  }
+  if ([1, 2, 3].includes(Number(p.smt_cols))) {
+    currentCols = Number(p.smt_cols);
+    localStorage.setItem('smt_cols', String(currentCols));
+  }
+  if (['bars', 'donuts', 'columns'].includes(p.smt_chart_style)) {
+    currentChartStyle = p.smt_chart_style;
+    localStorage.setItem('smt_chart_style', currentChartStyle);
+  }
+  if (p.smt_sort) {
+    currentSort = p.smt_sort;
+    localStorage.setItem('smt_sort', currentSort);
+  }
+  if (p.smt_spotlight !== undefined) {
+    showSpotlight = String(p.smt_spotlight) === '1';
+    localStorage.setItem('smt_spotlight', showSpotlight ? '1' : '0');
+  }
+  if (p.smt_deck_collapsed !== undefined) {
+    deckCollapsed = String(p.smt_deck_collapsed) === '1';
+    localStorage.setItem('smt_deck_collapsed', deckCollapsed ? '1' : '0');
+  }
+  if (p.smt_deck_sticky !== undefined) {
+    deckSticky = String(p.smt_deck_sticky) === '1';
+    localStorage.setItem('smt_deck_sticky', deckSticky ? '1' : '0');
+  }
+  if (p.smt_pf_mode !== undefined) {
+    portfolioMode = String(p.smt_pf_mode) === '1';
+    localStorage.setItem('smt_pf_mode', portfolioMode ? '1' : '0');
+  }
+  if (p.smt_flow_open !== undefined) {
+    localStorage.setItem('smt_flow_open', String(p.smt_flow_open) === '1' ? '1' : '0');
+    const strip = document.getElementById('ev-strip');
+    if (strip) strip.classList.toggle('open', String(p.smt_flow_open) === '1');
+  }
+  if (p.smt_market) {
+    currentMarket = p.smt_market;
+    document.querySelectorAll('#mkt-filters button').forEach(b => b.classList.toggle('active', b.dataset.mkt === currentMarket));
+  }
+  syncControlButtons();
+  if (needReload) loadOverview();
+}
 if (!['bars', 'donuts', 'columns'].includes(currentChartStyle)) currentChartStyle = 'bars';
 
 function t(k) { return window.SMT_I18N.t(k); }
@@ -410,6 +488,7 @@ function toggleFlowAccordion() {
   const el = document.getElementById('ev-strip');
   const open = el.classList.toggle('open');
   localStorage.setItem('smt_flow_open', open ? '1' : '0');
+  persistPref({ smt_flow_open: open ? '1' : '0' });
 }
 
 function renderEvFlow(collector) {
@@ -856,6 +935,7 @@ async function togglePin(ev, instId) {
     const hit = cachedData.items.find(x => x.instrument.id === instId);
     if (hit) hit.instrument.pinned = Boolean(d.pinned);
   }
+  if (window.SMT_SHELL && window.SMT_SHELL.refreshNow) window.SMT_SHELL.refreshNow();
   renderOverview();
 }
 
@@ -897,6 +977,7 @@ async function loadPortfolioOverlay() {
 async function togglePortfolioMode() {
   portfolioMode = !portfolioMode;
   localStorage.setItem('smt_pf_mode', portfolioMode ? '1' : '0');
+  persistPref({ smt_pf_mode: portfolioMode ? '1' : '0' });
   await loadPortfolioOverlay();
   renderOverview();
 }
@@ -904,6 +985,7 @@ async function togglePortfolioMode() {
 async function loadOverview() {
   const res = await fetch('/api/overview?mode=' + currentMode);
   cachedData = await res.json();
+  hydrateProfilePrefs(cachedData.active_profile || null);
   await loadPortfolioOverlay();
   renderOverview();
   loadTodayDbStats();
@@ -912,36 +994,43 @@ async function loadOverview() {
 function setMode(m) {
   currentMode = m;
   localStorage.setItem('smt_mode', m);
+  persistPref({ smt_mode: m });
   loadOverview();
 }
 function setCols(n) {
   currentCols = n;
   localStorage.setItem('smt_cols', String(n));
+  persistPref({ smt_cols: n });
   renderOverview();
 }
 function setChartStyle(s) {
   currentChartStyle = s;
   localStorage.setItem('smt_chart_style', s);
+  persistPref({ smt_chart_style: s });
   renderOverview();
 }
 function setSort(s) {
   currentSort = s;
   localStorage.setItem('smt_sort', s);
+  persistPref({ smt_sort: s });
   renderOverview();
 }
 function toggleSpotlight() {
   showSpotlight = !showSpotlight;
   localStorage.setItem('smt_spotlight', showSpotlight ? '1' : '0');
+  persistPref({ smt_spotlight: showSpotlight ? '1' : '0' });
   renderOverview();
 }
 function toggleDeckCollapse() {
   deckCollapsed = !deckCollapsed;
   localStorage.setItem('smt_deck_collapsed', deckCollapsed ? '1' : '0');
+  persistPref({ smt_deck_collapsed: deckCollapsed ? '1' : '0' });
   syncControlButtons();
 }
 function toggleDeckSticky() {
   deckSticky = !deckSticky;
   localStorage.setItem('smt_deck_sticky', deckSticky ? '1' : '0');
+  persistPref({ smt_deck_sticky: deckSticky ? '1' : '0' });
   syncControlButtons();
 }
 
@@ -949,6 +1038,7 @@ document.querySelectorAll('#mkt-filters button').forEach(btn => {
   btn.addEventListener('click', () => {
     currentMarket = btn.dataset.mkt;
     document.querySelectorAll('#mkt-filters button').forEach(b => b.classList.toggle('active', b === btn));
+    persistPref({ smt_market: currentMarket });
     renderOverview();
   });
 });

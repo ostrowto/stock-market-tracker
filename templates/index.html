@@ -156,9 +156,10 @@
     .insights-row { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 10px; }
     .insight-chip { background:var(--card); border:1px solid var(--line); border-radius:999px; padding:5px 11px; font-size:.8rem; font-weight:600; }
     .hm-row {
-      display:grid; grid-template-columns:56px 1fr 120px 130px 76px; gap:8px; align-items:center;
+      display:grid; grid-template-columns:56px 1fr 120px 124px 74px 74px; gap:8px; align-items:center;
       padding:5px 8px; border-bottom:1px solid #e6dac2; font-size:.8rem; font-variant-numeric:tabular-nums;
     }
+    .hm-row.hm-total { background:#eadcc1; font-weight:800; border-top:2px solid var(--line); border-bottom:0; }
     .hm-bar { display:flex; height:14px; border-radius:5px; overflow:hidden; background:#e2d7c1; }
     .hm-bar .u { background:var(--up); } .hm-bar .d { background:var(--down); } .hm-bar .f { background:#9d927f; }
 
@@ -397,7 +398,7 @@
     <div class="insights-row" id="hm-insights"></div>
     <div style="background:var(--card);border:1px solid var(--line);border-radius:11px;overflow:hidden">
       <div class="hm-row" style="background:#eadcc1;font-weight:700">
-        <span>Hour</span><span>▲ / ▼ / —</span><span>▲ / ▼ / net</span><span class="hm-hide">avg +Δ% / -Δ%</span><span class="hm-hide" data-i18n="th_vol">Volume</span>
+        <span>Hour</span><span>▲ / ▼ / —</span><span>▲ / ▼ / net</span><span class="hm-hide">avg +Δ% / -Δ%</span><span class="hm-hide" data-i18n="th_vol">Volume</span><span class="hm-hide" style="text-align:right">% Share</span>
       </div>
       <div id="hm-body"></div>
     </div>
@@ -894,12 +895,27 @@ async function loadHeatmap() {
     body.innerHTML = `<div style="padding:14px;color:var(--muted);text-align:center">Brak danych dla wybranego zakresu.</div>`;
     return;
   }
+  const totalCandles = data.hours.reduce((s, h) => s + Number(h.candles || 0), 0);
+  const totalUp = data.hours.reduce((s, h) => s + Number(h.up || 0), 0);
+  const totalDown = data.hours.reduce((s, h) => s + Number(h.down || 0), 0);
+  const totalFlat = data.hours.reduce((s, h) => s + Number(h.flat || 0), 0);
+  const totalVol = data.hours.reduce((s, h) => s + Number(h.total_volume || 0), 0);
+  const wNet = totalCandles > 0 ? data.hours.reduce((s, h) => s + Number(h.avg_net_pct || 0) * Number(h.candles || 0), 0) / totalCandles : 0;
+  const upAll = totalCandles > 0 ? totalUp / totalCandles * 100 : 0;
+  const dnAll = totalCandles > 0 ? totalDown / totalCandles * 100 : 0;
+  const flAll = Math.max(0, 100 - upAll - dnAll);
+  const wNetCls = wNet > 0 ? 'up' : (wNet < 0 ? 'down' : 'flat');
+  const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  const lblTotal = lang === 'pl' ? 'Razem' : (lang === 'de' ? 'Gesamt' : 'Total');
+  const lblBars = lang === 'pl' ? 'świec' : (lang === 'de' ? 'Kerzen' : 'bars');
+
   body.innerHTML = data.hours.map(h => {
     const netCls = h.avg_net_pct > 0 ? 'up' : (h.avg_net_pct < 0 ? 'down' : 'flat');
+    const sharePct = totalCandles > 0 ? (Number(h.candles || 0) / totalCandles * 100) : 0;
     return `
       <div class="hm-row">
         <strong>${h.label}</strong>
-        <div class="hm-bar" title="${h.candles} świec z ${h.days} dni: ▲ ${h.up} (${h.up_pct}%), ▼ ${h.down} (${h.down_pct}%), — ${h.flat} (${h.flat_pct}%)">
+        <div class="hm-bar" title="${h.candles} ${lblBars} (${h.days}d): ▲ ${h.up} (${h.up_pct}%), ▼ ${h.down} (${h.down_pct}%), — ${h.flat} (${h.flat_pct}%)">
           <div class="u" style="width:${h.up_pct}%"></div>
           <div class="d" style="width:${h.down_pct}%"></div>
           <div class="f" style="width:${h.flat_pct}%"></div>
@@ -907,8 +923,21 @@ async function loadHeatmap() {
         <span><strong class="up">${h.up}</strong>/<strong class="down">${h.down}</strong> · <span class="${netCls}">${fmtPct(h.avg_net_pct, 3)}</span></span>
         <span class="hm-hide"><span class="up">${h.avg_up_pct!==null?'+'+h.avg_up_pct.toFixed(2)+'%':'—'}</span> / <span class="down">${h.avg_down_pct!==null?h.avg_down_pct.toFixed(2)+'%':'—'}</span></span>
         <span class="hm-hide">${fmtVol(h.total_volume)}</span>
+        <span class="hm-hide" style="text-align:right;font-weight:700" title="${h.candles} / ${totalCandles} ${lblBars}">${sharePct.toFixed(1)}%</span>
       </div>`;
-  }).join('');
+  }).join('') + `
+      <div class="hm-row hm-total">
+        <span>${lblTotal}</span>
+        <div class="hm-bar" title="${totalUp} up (${upAll.toFixed(1)}%) · ${totalDown} down (${dnAll.toFixed(1)}%) · ${totalFlat} flat (${flAll.toFixed(1)}%)">
+          <div class="u" style="width:${upAll.toFixed(2)}%"></div>
+          <div class="d" style="width:${dnAll.toFixed(2)}%"></div>
+          <div class="f" style="width:${flAll.toFixed(2)}%"></div>
+        </div>
+        <span><span class="up">${totalUp}</span>/<span class="down">${totalDown}</span> · <span class="${wNetCls}">${fmtPct(wNet, 3)}</span></span>
+        <span class="hm-hide" style="color:var(--muted);font-weight:600">${totalCandles.toLocaleString()} ${lblBars}</span>
+        <span class="hm-hide">${fmtVol(totalVol)}</span>
+        <span class="hm-hide" style="text-align:right">100.0%</span>
+      </div>`;
 }
 
 function drawChart() {

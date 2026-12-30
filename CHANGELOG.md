@@ -7,6 +7,28 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.3] — Per-Profile Preferences & Logs, Hourly `% Share` Totals, Global Legal Footer & C++20 Verified
+
+### Added
+- **Per-User Saved Preferences & Action Logs (`models.py`, `app.py`, `templates/home.html`)**
+  - Added auto-migrated `investor_profiles.prefs_json` column storing each PIN user's workspace: starred/pinned symbols (`★`), chart style (`bars`/`donuts`/`columns`), grid columns (`1/2/3`), sort mode, market filter, session/rolling mode, Spotlight toggle, Data Flow accordion state, Portfolio Mode toggle, and collapsible/sticky deck state.
+  - Added `GET/POST /api/investor/preferences` and profile-scoped overlay inside `/api/overview` (without mutating shared cache) plus profile-scoped pinning in `POST /api/instruments/<id>/pin`.
+  - Added active profile sync badge (`#1 Master · synced`) inside the `/home` deck summary bar.
+  - Logged every user action (`PROFILE` / `UI`: PIN login, logout, Master profile switch, disclaimer acknowledgment, profile update, preference save, star pin/unpin, holding save/delete) straight to the top live ticker bar and Logs drawer.
+- **Hourly `% Share` Column & `100.0%` Total Row (`templates/hourly.html`, `templates/index.html`)**
+  - Added a right-aligned **`% Share` / `% dnia` / `% Anteil`** column showing the exact share of total candles represented by each trading hour.
+  - Added a bottom **Total (`Razem` / `Total` / `Gesamt`)** row summarizing total candles, aggregate green/red/flat stacked bar, weighted net return, total volume, and **`100.0%`**.
+- **Global Educational Disclaimer Footer & `/legal` Subpage (`static/shell.js`, `static/shell.css`, `templates/legal.html`)**
+  - Added a permanent EN/PL/DE footer across every page explaining that the app is strictly for educational use, calculations may contain errors, and data depends on publicly accessible portals.
+  - Added dedicated **`/legal`** page with concise clause summaries (checked 2026-12-30) and direct official links to **Yahoo Finance**, **TradingView**, **Deutsche Börse / Xetra**, and **onvista** Terms of Use.
+- **Expanded Product READMEs (`README.md`, `README.pl.md`, `README.de.md`)**
+  - Added engaging product/how-it-works narratives highlighting Hourly Distribution Analysis and multi-user PIN workspaces while preserving all existing diagrams and screenshots.
+
+### Verified
+- Installed **LLVM-MinGW (Clang C++20)** locally on Windows and compiled + executed both `cpp/candle_engine.cpp` and `cpp/hourly_analyzer_cli.cpp` with `-O3 -std=c++20 -Wall -Wextra`.
+
+---
+
 ## [v6.2] — C++20 Quantitative Suite, Collapsible/Sticky `/home` Deck & Local Exchange Time
 
 ### Added

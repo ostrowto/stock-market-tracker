@@ -1,40 +1,55 @@
-# Stock Market Tracker (PL · v6.1)
+# Stock Market Tracker (PL · v6.3)
 
 > 🌍 **Języki:** [English (README.md)](README.md) *(domyślny)* · **Polski** · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategie:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Historia wersji:** [CHANGELOG.md](CHANGELOG.md)
 > Przełącznik języka w górnym pasku: **`EN | PL | DE`** (domyślnie startuje po **angielsku**).
 
-Samodzielnie hostowana aplikacja **Flask + MariaDB + Waitress + C++20** obejmująca **58 globalnych instrumentów** (**USA, DAX 40, GPW, Krypto 24/7, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`**), **analizę rozkładu godzinowego dla wszystkich giełd i spółek (`/hourly`)**, **Strefę Inwestora (10 profili PIN, 33 globalnych brokerów, Tryb Portfela, raporty Gmail EOD)**, **silnik projekcji świec C++20**, integrację z **Stock Clock One v2.0.0**, karty **Opcji / `HEBEL`**, **przypinanie gwiazdką `★`** i **dzienne statystyki zapisów w bazie**.
+**Zobacz *kiedy* rynek naprawdę się porusza — nie tylko na jakiej cenie się zamknął.**
+Stock Market Tracker to samodzielnie hostowana platforma analityczna **Flask + MariaDB + Waitress + C++20** stworzona dla inwestorów, pasjonatów danych i inżynierów, którzy chcą budować **własną bazę wiedzy rynkowej**, prowadzić **prywatne profile użytkowników na PIN** i odkrywać **statystyczny rytm godzinowy** na **58 globalnych instrumentach** (USA, DAX 40, GPW, Krypto 24/7, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`).
 
 ---
 
-## Nowości w v6.1
+## Dlaczego Stock Market Tracker? (Największe atuty)
 
-- **Dedykowana strona Analizy Rozkładu Godzinowego (`/hourly`):** przekrojowa analiza paskowa dla **wszystkich 58 spółek i każdej giełdy** (`US`, `DE`, `GPW`, `CRYPTO`, `ASIA`, `ME`) w strefie `Europe/Warsaw` — automatycznie wskazuje **najsilniejsze godziny wzrostowe, spadkowe, wolumenowe oraz o najwyższej średniej stopie zwrotu netto**.
-- **Automatyczna analiza końca dnia (EOD Snapshot):** moduł [`hourly_discovery.py`](hourly_discovery.py) uruchamia się codziennie o `EMAIL_SCHEDULE_TIME` (`22:15 CET/CEST`) lub ręcznie z przycisku **Uruchom analizę EOD i zapisz snapshot** (zapis do `logs/eod_hourly_latest.json`).
-- **Pełna historia wydań ([CHANGELOG.md](CHANGELOG.md)):** udokumentowany rozwój wszystkich wersji od **v1.0 do v6.1**.
-- **Profesjonalny opis metodologii strategii:** jednolity, rzeczowy styl na `/strategies`, w [docs/STRATEGIES.md](docs/STRATEGIES.md) oraz w dokumentacji README.
+### 1. Największy atut — Rozkład Godzinowy i analiza powtarzalnych zachowań (`/hourly`)
+Większość serwisów giełdowych pokazuje jedną zmianę dzienną i gubi cały rytm dnia sesyjnego. **Stock Market Tracker zamienia każdą zapisaną świecę w precyzyjną mapę czasu:**
+- **Podwójny zegar:** każda godzina widoczna jest jednocześnie w **czasie warszawskim (CET/CEST)** oraz w **lokalnym czasie danej giełdy** (`NY`, `DE`, `PL`, `UTC`, `TYO`, `RUH`, z automatyczną obsługą zmiany czasu DST).
+- **Udział `% dnia` z prawej strony i wiersz `Razem = 100.0%`:** przy każdej godzinie widzisz dokładny procent wszystkich świec przypadający na daną godzinę, a na dole tabeli pełne podsumowanie: łączną liczbę świec, ważony wynik netto, sumę wolumenu oraz **`100.0%`**.
+- **Automatyczne wykrywanie wzorców na koniec dnia:** codziennie o `22:15 CET/CEST` (lub jednym kliknięciem) system analizuje wszystkie giełdy i spółki, wskazując najsilniejsze godziny wzrostowe, spadkowe, wolumenowe oraz o najwyższej średniej stopie zwrotu netto — z filtrami dnia tygodnia, typu dnia (`OpEx`, koniec miesiąca, rozliczenia) i minimalnej liczby świec.
+
+### 2. Prywatne profile PIN i zapis ustawień użytkownika (`/investor`)
+Jedna instancja na domowym PC lub Synology NAS obsługuje aż **10 niezależnych użytkowników**:
+- **10 profili chronionych PIN-em** (Slot **#1 Master** + 9 kont inwestorów) z bezpiecznym hashowaniem `PBKDF2-HMAC-SHA256` (120 tys. iteracji + sól).
+- **Trwały zapis preferencji na koncie:** po zalogowaniu PIN-em Twoje **zagwiazdkowane spółki (`★`)**, styl wykresów (**Paski / Torciki / Słupki**), układ siatki (**1 / 2 / 3 kolumny**), sortowanie, filtr rynku, przycisk **Fokus** oraz stan zwinięcia/przypięcia panelu zapisują się w bazie MariaDB w Twoim profilu i odtwarzają się po kolejnym zalogowaniu.
+- **Przejrzyste logi każdej akcji:** logowanie PIN, przełączenie profilu, zmiana gwiazdek, zapis preferencji oraz dodawanie/usuwanie pozycji trafiają natychmiast do paska logów na górze ekranu.
+- **Własne dane portfela (33 globalnych brokerów):** po zaakceptowaniu komunikatu edukacyjnego możesz wprowadzić liczbę akcji, brokera i średnią cenę zakupu, a następnie jednym przełącznikiem aktywować **Tryb Portfela** na `/home` oraz włączyć dzienne podsumowanie **email przez Gmail SMTP**.
+
+### 3. Natywny pakiet ilościowy C++20 (`cpp/`)
+W repozytorium znajduje się **bezzależnościowy silnik C++20** (`candle_engine.cpp`, `hourly_stats.hpp`, `pattern_scanner.hpp`, `hourly_analyzer_cli.cpp`) oparty o strukturę **SoA** (przyjazną dla pamięci cache CPU): liczy cechy geometryczne świec, `EMA(9/21)`, `RSI(14)`, `ATR(14)`, wstęgi Bollingera, MACD, Stochastic `%K/%D`, VWAP, OBV, metryki ryzyka (`Sharpe`, `Sortino`, `Max Drawdown`, `Calmar`), wykrywanie formacji świecowych oraz projekcję log-zwrotów ±1σ (`+1 / +5 / +15` świec) z pomiarem czasu w mikrosekundach.
+
+### 4. Jak działa aplikacja krok po kroku
+1. **Zbieranie danych bez duplikatów:** komputer/Synology pobiera świece z publicznych portali (`Yahoo Finance`, fallback: `Deutsche Börse`, `TradingView`, `onvista`) **albo** telefon (**Stock Clock One v2.0.0**) przesyła je przez LAN i automatycznie wstrzymuje pobieranie z serwera.
+2. **Budowanie bazy wiedzy w MariaDB:** każda świeca `1m / 5m / 15m / 1h` otrzymuje unikalny identyfikator `candle_uid`, więc historia rośnie bez powtórek.
+3. **Analiza i personalizacja:** na zwijanym i przypinanym panelu `/home` obserwujesz rynek na żywo, na **`/hourly`** odkrywasz rozkład godzinowy, w **`/details`** przeglądasz wykresy i `HEBEL` / Opcje, w **`/strategies`** testujesz strategie, a w **`/investor`** zarządzasz własnym profilem i portfelem.
+4. **Transparentność prawna:** na samym dole każdej strony znajduje się stopka edukacyjna z bezpośrednimi linkami do podstrony **`/legal`**, która zawiera podsumowanie warunków użytkowania dostawców danych wraz z oficjalnymi odnośnikami.
 
 ---
 
-## Nowości w v6.0
+## Najważniejsze nowości
 
-- **Strefa Inwestora (`/investor`) — 10 profili na PIN (1 Master + 9 Inwestorów):** bezpieczne hashowanie `PBKDF2-HMAC-SHA256` (120 tys. iteracji + sól). Slot **#1 (Master)** może wchodzić na wszystkie 10 kont, zmieniać nazwy, maile oraz resetować/ustawiać PIN-y.
-- **Zastrzeżenie edukacyjne i lista 33 globalnych brokerów:** pierwsze dodanie pozycji wymaga akceptacji komunikatu edukacyjnego. Lista obejmuje brokerów z **USA, Europy, Niemiec, Polski, Japonii, Azji i Krypto**.
-- **Tryb Portfela na `/home`:** przełącznik **`Portfel`** pokazuje **zbiorczy baner wartości portfela** (wg waluty) oraz na każdym posiadanym kafelku liczbę akcji, brokera, wycenę na żywo i niezrealizowany zysk/stratę (P&L).
-- **Email EOD z Gmaila (SMTP TLS):** wysyłka ręczna (**Wyślij podsumowanie teraz**) oraz automatyczna codziennie o `EMAIL_SCHEDULE_TIME` (domyślnie `22:15` czasu warszawskiego) przez **Hasło aplikacji Google**.
-- **Silnik predykcji świec w C++20 (`cpp/candle_engine.cpp`):** zoptymalizowana struktura **SoA** obliczająca cechy świec, `EMA(9/21)`, `RSI(14)`, `ATR(14)`, rozpoznawanie formacji (`DOJI`, `HAMMER`, `SHOOTING_STAR`, `ENGULFING`) oraz **projekcję log-zwrotów z stożkiem zmienności ±1σ (`+1 / +5 / +15` świec)** i pomiarem czasu w `μs`. Kompilowany automatycznie w Dockerze (`g++ -O3 -std=c++20`), z dokładnym odpowiednikiem Pythona na komputerach bez kompilatora C++. Szczegóły w [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md).
+### v6.3
+- **Zapis ustawień użytkownika w profilu PIN (`prefs_json`):** zagwiazdkowane spółki (`★`), paski/torciki/słupki, układ `1/2/3 col`, sortowanie, filtr rynku, Fokus i stan panelu zapisywane są bezpośrednio w profilu użytkownika z wpisem w górnych logach.
+- **Kolumna `% dnia` i wiersz `Razem = 100.0%`:** dodane na `/hourly` i w szczegółach spółki (`/details`) — pokazują procentowy udział każdej godziny oraz sumę świec i `100.0%` na dole tabeli.
+- **Globalna stopka edukacyjna i podstrona `/legal`:** jasna informacja, że aplikacja służy celom edukacyjnym, może się mylić i zależy od portali publicznych — z linkami do podsumowanych warunków **Yahoo Finance**, **TradingView**, **Deutsche Börse / Xetra** oraz **onvista**.
+- **Rozbudowana dokumentacja (EN / PL / DE)** oraz lokalna kompilacja silnika C++20.
 
----
+### v6.2
+- Rozszerzony pakiet C++20 (`hourly_stats.hpp`, `pattern_scanner.hpp`, `hourly_analyzer_cli.cpp`), `.gitattributes` dla wykrywania C++ w GitHub Languages (`~5,4%`).
+- Zwijany/przypinany panel sterujący na `/home` (**`▾ Ukryj / ▸ Pokaż`**, **`📌 Przypnij`**) oraz podwójny zegar **PL + czas lokalny giełdy** na `/hourly`.
 
-## Nowości w v5.2
-
-- **Kryptowaluty 24/7:** `BTC-USD` (Bitcoin), `ETH-USD` (Ethereum), `SOL-USD` (Solana) z osobną zakładką **`Krypto (24/7)`** na `/home` i profilem UTC 24/7.
-- **Azja, Arabia Saudyjska, Chiny i ETF biotechnologiczny:** dodane `7203.T` (Toyota, TSE), `005930.KS` (Samsung, KRX), `2222.SR` (Saudi Aramco, Tadawul), `0700.HK` (Tencent, HKEX) oraz **`IBB`** (**iShares Biotechnology ETF**).
-- **Co się stanie po dodaniu chińskiej spółki lub `IBB`?** Sprawdzone na żywo! Zarówno `0700.HK` (`HKD`, `1 474` świece), `600519.SS` (`CNY`, `1 191` świec), chińskie ADR `BABA` (`USD`, `2 791` świec + live **Opcje OI** P/C `0.65`), jak i `IBB` (`USD`, `1 667` świec + live **Opcje OI** P/C `1.24`) działają od strzału! Pełna tabela w [docs/STRATEGIES.md](docs/STRATEGIES.md).
-- **Przypinanie gwiazdką (`★` / `☆`) na `/home`:** kliknij gwiazdkę na dowolnym kafelku, aby przypiąć go **bezpośrednio pod liderem ruchu** (zapisywane trwale w MariaDB `instruments.pinned`).
-- **Dzienna przeglądówka zapisów w bazie (`GET /api/db/today`):** pasek na `/home` oraz karta KPI na `/synology` pokazują, **ile świec zapisało się dzisiaj (`1m/5m/15m/1h`)**, podział **Telefon vs API**, liczbę zaktualizowanych symboli i logów.
-- **Przystępna metodologia strategii (A–D) z wzorami i $\Delta t$:** wbudowane w **`/strategies`** (`EN / PL / DE`) oraz opisane w [docs/STRATEGIES.md](docs/STRATEGIES.md).
+### v6.1 i v6.0
+- Dedykowana strona `/hourly` + automatyczny snapshot EOD + pełny [CHANGELOG.md](CHANGELOG.md).
+- Strefa Inwestora (`/investor`, 10 profili PIN, 33 brokerów, Tryb Portfela, Gmail EOD) i silnik `cpp/candle_engine.cpp`.
 
 ---
 
@@ -62,11 +77,16 @@ Samodzielnie hostowana aplikacja **Flask + MariaDB + Waitress + C++20** obejmuj�
 
 ---
 
-## Uruchomienie i testy
+## Uruchomienie, kompilacja C++20 i testy
 
 - **Windows (cicho):** `start.bat` (zatrzymanie: `stop.bat`).
 - **Synology / Docker 24/7:** `cp .env.example .env` → wpisz hasło MariaDB → `docker compose up -d --build`.
+- **Kompilacja C++20:** `cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build`
 - **Testy:** `python tests/smoke_test.py`
+
+## Zastrzeżenie edukacyjne i źródła danych
+
+Aplikacja służy wyłącznie celom **edukacyjnym, analitycznym i badawczym** — obliczenia, projekcje i sygnały mogą się mylić i **nie stanowią porady inwestycyjnej**. Dane rynkowe zależą od publicznie dostępnych portali (`Yahoo Finance`, `TradingView`, `Deutsche Börse / Xetra`, `onvista`). Pełne podsumowanie oraz linki do oficjalnych regulaminów znajdują się w aplikacji na podstronie **`/legal`**.
 
 ## Autorstwo
 
