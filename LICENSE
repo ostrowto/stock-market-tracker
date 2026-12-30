@@ -57,3 +57,22 @@ which is licensed under the MIT License:
 NOTE: Market data retrieved from third-party portals (Yahoo Finance,
 TradingView, Deutsche Börse / Xetra, onvista) is NOT covered by this MIT
 License and remains governed by each provider's respective Terms of Use.
+
+-------------------------------------------------------------------------------
+ADDITIONAL CONCEPTUAL REFERENCES (MIT LICENSED)
+-------------------------------------------------------------------------------
+
+The candlestick pattern taxonomy and trend-context filtering design in
+`cpp/pattern_monitor.cpp` (v6.6 preview and planned v6.7+ modules) were
+conceptually inspired by the following MIT-licensed open-source projects:
+
+  1. OHLC_Candlestick_Patterns
+     https://github.com/przemyslawbak/OHLC_Candlestick_Patterns
+     Licensed under the MIT License (pattern taxonomy & accuracy evaluation idea)
+
+  2. motivewave-candlestick-pattern-study
+     https://github.com/RauchenwaldC/motivewave-candlestick-pattern-study
+     Licensed under the MIT License (MA trend-context filtering idea)
+
+All C++20 and Python code in `cpp/pattern_monitor.cpp` and `pattern_monitor.py`
+is an original clean-room implementation.

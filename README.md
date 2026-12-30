@@ -1,7 +1,7 @@
-# Stock Market Tracker (v6.5)
+# Stock Market Tracker (v6.6)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
-> 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
+> 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Pattern Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
 > Built-in UI language switcher: **`EN | PL | DE`** (defaults to **English**).
 
 **See *when* markets actually move — not just where they closed.**
@@ -9,7 +9,11 @@ Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** mar
 
 ---
 
-## What's New in v6.5
+## What's New in v6.6
+- **Lightweight C++20 Candlestick Pattern Preview (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** clean-room native engine detecting **21 classical 1/2/3-bar patterns** with **`EMA20/EMA50` trend-context matching**, `1.5s` subprocess timeout, `60s` bounded cache, automatic Python fallback, and zero DB impact.
+- **Lazy-Loaded UI Panel & Modular Roadmap:** collapsible `#pat-panel` on `/instrument/<id>` (`GET /api/instruments/<id>/patterns?tf=15m`) with `1m` noise warning, `/docs#candlestick-patterns` documentation, MIT conceptual reference notices in `LICENSE`, and the modular **[`v6.6` → `v6.11` roadmap](docs/PATTERN_ROADMAP.md)**.
+
+### Previous Highlight — v6.5
 - **Live Deutsche Börse (`XETR` / `XFRA`) Feed for all 20 DAX Stocks:** verified ISIN backfill (e.g., Rheinmetall `RHM.DE` → `DE0007030009`), official day change & turnover, `equity_key_data` fundamentals, automatic **Yahoo vs XETRA close-mismatch warning**, and 1-click live venue tracking for `/compare`.
 - **Hourly Distribution Bar Counts:** taller `20px` stacked bars with exact candle counts printed in crisp black font centered inside each segment (keeping all table columns intact).
 - **Clickable `candle_uid` Preview & Single-Page `/docs`:** click any signature in column 2 of the candle table to inspect a proportional OHLC SVG candlestick modal; circled **`i`** icons open anchored sections of the comprehensive `/docs` reference page in a new tab.
@@ -52,9 +56,13 @@ Under the hood, Stock Market Tracker includes a **zero-dependency C++20 suite** 
 | :---: | :---: |
 | ![Rheinmetall Deutsche Börse](docs/screenshots/rheinmetall_deutsche_boerse.png) | ![Hourly Bar Counts](docs/screenshots/hourly_bars_counts.png) |
 
-| Clickable `candle_uid` OHLC Modal | Single-Page Documentation (`/docs#candle-table`) |
+| C++20 Candlestick Pattern Preview (`RHM.DE`, `EMA20/50`) | Single-Page Documentation (`/docs#candle-table`) |
 | :---: | :---: |
-| ![Candle UID Modal](docs/screenshots/candle_uid_modal.png) | ![Docs Reference](docs/screenshots/docs_candle_table.png) |
+| ![C++20 Pattern Preview](docs/screenshots/cpp_patterns_preview.png) | ![Docs Reference](docs/screenshots/docs_candle_table.png) |
+
+| Clickable `candle_uid` OHLC Modal | Synology NAS & MariaDB Hub (Saved Today + Exports) |
+| :---: | :---: |
+| ![Candle UID Modal](docs/screenshots/candle_uid_modal.png) | ![Synology Hub](docs/screenshots/synology_hub.png) |
 
 | Details View (`RHM.DE`) with Live Onvista `HEBEL` Card | Synology NAS & MariaDB Hub (Saved Today + Exports) |
 | :---: | :---: |

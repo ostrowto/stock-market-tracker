@@ -7,6 +7,28 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.6] — Lightweight C++20 Candlestick Pattern Preview & Modular Roadmap (`v6.6` → `v6.11`)
+
+### Added
+- **Clean-Room C++20 Pattern Monitor (`cpp/pattern_monitor.cpp`, `cpp/CMakeLists.txt`)**
+  - Added a standalone, zero-dependency C++20 module reusing `cpp/pattern_scanner.hpp` (`smt::compute_ema_series`) with a hard `1200`-bar cap and strict JSON output including `elapsed_us`.
+  - Detects **21 classical 1/2/3-bar candlestick patterns** (`THREE_WHITE_SOLDIERS`, `THREE_BLACK_CROWS`, `MORNING_STAR`, `EVENING_STAR`, `BULLISH_ENGULFING`, `BEARISH_ENGULFING`, `PIERCING_LINE`, `DARK_CLOUD_COVER`, `BULLISH_HARAMI`, `BEARISH_HARAMI`, `DRAGONFLY_DOJI`, `GRAVESTONE_DOJI`, `LONG_LEGGED_DOJI`, `DOJI`, `BULLISH_MARUBOZU`, `BEARISH_MARUBOZU`, `HAMMER`, `HANGING_MAN`, `INVERTED_HAMMER`, `SHOOTING_STAR`, `SPINNING_TOP`).
+  - Evaluates **`EMA20/EMA50` trend context** (`UP` / `DOWN` / `NEUTRAL`) and flags `trend_matched` signals; scans the newest 80 bars and returns up to 12 most recent hits.
+- **Isolated Read-Only Bridge & API (`pattern_monitor.py`, `app.py`)**
+  - `pattern_monitor.py` wraps `cpp/pattern_monitor.exe` with a **`1.5s` subprocess timeout**, bounded **`60s` thread-safe in-memory cache** (max 256 entries), EN/PL/DE labels & educational notes, `1m` noise warning, and a full Python fallback when the native binary is absent.
+  - Added read-only endpoint `GET /api/instruments/<int:instrument_id>/patterns?tf=15m` supporting `1m` / `5m` / `15m` / `1h` (defaults to `15m`). Zero DB schema changes and zero collector impact.
+- **Collapsible Preview Panel & Modular Roadmap (`templates/index.html`, `templates/docs.html`, `docs/PATTERN_ROADMAP.md`, `LICENSE`)**
+  - Added collapsible, asynchronously lazy-loaded **`#pat-panel`** below `#dbo-panel` on `/instrument/<id>` showing `EMA20/50` badge, hit/trend-match counters, `cpp-20 · X µs` runtime badge, `1m` noise warning, pattern cards, and circled `i` link to `/docs#candlestick-patterns`.
+  - Created [`docs/PATTERN_ROADMAP.md`](docs/PATTERN_ROADMAP.md) detailing modular milestones **`v6.6` → `v6.11`** (33+ patterns & C++ unit tests, *AccuracyTrials*-style hit rates, chart markers & `/patterns` scanner, deduplicated live/EOD alerts, ZigZag/Fibonacci formations).
+  - Appended **MIT conceptual reference notices** to `LICENSE` crediting `przemyslawbak/OHLC_Candlestick_Patterns` and `RauchenwaldC/motivewave-candlestick-pattern-study`.
+
+### Verified
+- Local MinGW GCC `-O3 -std=c++20 -Wall -Wextra -static` build: **0 warnings**; native smoke test **~89 µs**.
+- Live Waitress API check on `RHM.DE` (`/api/instruments/48/patterns`): `15m` (`300` bars, `2.7 ms`, `UP`), `5m` (`300` bars, `2.5 ms`, `DOWN`), `1m` (`1000` bars, `7.7 ms`, `noise_warning=true`).
+- Playwright E2E on `/instrument/48` and `/docs#candlestick-patterns`: **0 console/page errors**; captured `docs/screenshots/cpp_patterns_preview.png`.
+
+---
+
 ## [v6.5] — Deutsche Börse Live Feed (20 DAX ISINs), Hourly Bar Counts, Clickable Candle UID Modal & Full `/docs` Reference
 
 ### Added

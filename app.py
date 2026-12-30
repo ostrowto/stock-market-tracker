@@ -53,6 +53,7 @@ from market_data import (
     search_yahoo,
 )
 from cpp_forecast import run_cpp_forecast
+from pattern_monitor import scan_patterns_preview
 from emailer import send_portfolio_summary_email, smtp_status
 from models import (
     DAX_ISINS,
@@ -825,6 +826,32 @@ def api_instrument_options(instrument_id):
             exchange=inst.exchange,
         )
         return jsonify(snap)
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/patterns")
+def api_instrument_patterns(instrument_id):
+    tf = (request.args.get("tf") or "15m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "15m"
+    db = SessionLocal()
+    try:
+        inst = db.get(Instrument, instrument_id)
+        if not inst or inst.deleted_at is not None:
+            return jsonify(error="Instrument not found"), 404
+        rows = (
+            db.query(Candle)
+            .filter(Candle.instrument_id == inst.id, Candle.timeframe == tf, Candle.status == "ok")
+            .order_by(Candle.bucket_start.desc())
+            .limit(1200)
+            .all()
+        )
+        rows.reverse()
+        payload = scan_patterns_preview(inst.id, tf, rows)
+        payload["symbol"] = inst.symbol
+        payload["name"] = inst.name
+        return jsonify(payload)
     finally:
         db.close()
 

@@ -1,7 +1,7 @@
-# Stock Market Tracker (PL · v6.5)
+# Stock Market Tracker (PL · v6.6)
 
 > 🌍 **Języki:** [English (README.md)](README.md) *(domyślny)* · **Polski** · [Deutsch (README.de.md)](README.de.md)
-> 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategie:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Historia wersji:** [CHANGELOG.md](CHANGELOG.md)
+> 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategie:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Plan formacji:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Historia wersji:** [CHANGELOG.md](CHANGELOG.md)
 > Przełącznik języka w górnym pasku: **`EN | PL | DE`** (domyślnie startuje po **angielsku**).
 
 **Zobacz *kiedy* rynek naprawdę się porusza — nie tylko na jakiej cenie się zamknął.**
@@ -36,6 +36,10 @@ W repozytorium znajduje się **bezzależnościowy silnik C++20** (`candle_engine
 ---
 
 ## Najważniejsze nowości
+
+### v6.6
+- **Lekki moduł podglądowy formacji świecowych w C++20 (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** autorska implementacja bez zewnętrznych zależności rozpoznająca **21 klasycznych formacji 1/2/3-świecowych** wraz z kontekstem trendu **`EMA20/EMA50`**, twardym timeoutem `1.5s`, cache'em `60s` i automatycznym fallbackiem Pythona.
+- **Zwijany panel podglądu i modułowa mapa zmian (`v6.6` → `v6.11`):** asynchroniczny panel `#pat-panel` na `/instrument/<id>` (`GET /api/instruments/<id>/patterns?tf=15m`) z ostrzeżeniem o szumie na `1m`, opisem na `/docs#candlestick-patterns`, notami licencji MIT w `LICENSE` oraz planem kolejnych wersji w [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md). Podgląd: ![Podgląd formacji C++20](docs/screenshots/cpp_patterns_preview.png)
 
 ### v6.5
 - **Oficjalne notowania na żywo Deutsche Börse (`XETR` / `XFRA`) dla 20 spółek DAX:** zweryfikowane ISIN-y (w tym Rheinmetall `RHM.DE` → `DE0007030009`), oficjalna zmiana dzienna, obrót w EUR, liczba fixingów, wskaźniki fundamentalne `equity_key_data`, ostrzeżenie o rozbieżności kursu odniesienia Yahoo vs XETRA (np. `+11.01%` vs `+1.33%`) oraz przycisk `+ Śledź XETR/XFRA live` pod `/compare`.

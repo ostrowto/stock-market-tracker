@@ -1,7 +1,7 @@
-# Stock Market Tracker (DE · v6.5)
+# Stock Market Tracker (DE · v6.6)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) *(Standard)* · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
-> 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
+> 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Muster-Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
 > Sprachumschalter in der Navigationsleiste: **`EN | PL | DE`** (Standard: **Englisch**).
 
 **Sehen, *wann* sich Märkte wirklich bewegen — nicht nur, wo sie geschlossen haben.**
@@ -36,6 +36,10 @@ Ein abhängigkeitsfreies **C++20-Paket** (`candle_engine.cpp`, `hourly_stats.hpp
 ---
 
 ## Highlights der Versionen
+
+### v6.6
+- **Schlankes C++20-Kerzenmuster-Vorschaumodul (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** eigenständige Clean-Room-Implementierung ohne externe Abhängigkeiten zur Erkennung von **21 klassischen 1/2/3-Kerzen-Formationen** inkl. **`EMA20/EMA50`-Trendkontext**, `1.5s`-Timeout, `60s`-Cache und Python-Fallback.
+- **Einklappbares Vorschau-Panel & modulare Roadmap (`v6.6` → `v6.11`):** asynchron geladenes Panel `#pat-panel` auf `/instrument/<id>` (`GET /api/instruments/<id>/patterns?tf=15m`), `1m`-Rauschwarnung, Dokumentation unter `/docs#candlestick-patterns`, MIT-Hinweise in `LICENSE` und vollständiger Stufenplan in [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md). Vorschau: ![C++20-Muster-Vorschau](docs/screenshots/cpp_patterns_preview.png)
 
 ### v6.5
 - **Offizieller Deutsche-Börse-Live-Feed (`XETR` / `XFRA`) für alle 20 DAX-Aktien:** verifizierte ISINs (inkl. Rheinmetall `RHM.DE` → `DE0007030009`), offizielle Tagesveränderung, EUR-Umsatz, `equity_key_data`-Kennzahlen, automatische Warnung bei Vortagesschluss-Abweichungen zwischen Yahoo und XETRA sowie 1-Klick-Tracking für `/compare`.

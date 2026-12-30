@@ -108,6 +108,7 @@
     <a href="#hourly-distribution">🕒 Rozkład godzinowy</a>
     <a href="#deutsche-boerse">🇩🇪 Deutsche Börse</a>
     <a href="#signals">🧠 Sygnały A–D &amp; HEBEL</a>
+    <a href="#candlestick-patterns">⚡ Formacje C++20 (v6.6)</a>
     <a href="#data-sources">⚙ Źródła &amp; Master/Slave</a>
     <a href="#database">🗄 MariaDB &amp; Stock Clock One</a>
     <a href="#disclaimer">⚠ Licencja &amp; Ograniczenia</a>
@@ -334,7 +335,21 @@
     </ul>
   </section>
 
-  <!-- 8. DISCLAIMER -->
+  <!-- 8. CANDLESTICK PATTERNS C++20 -->
+  <section class="doc-sec" id="candlestick-patterns">
+    <h2>⚡ Formacje świecowe C++20 — podgląd v6.6 i mapa modułów <a class="sec-anchor" href="#candlestick-patterns">#candlestick-patterns</a></h2>
+    <p>
+      Lekki moduł podglądowy <code>cpp/pattern_monitor.cpp</code> (tylko do odczytu, zero zapisów do bazy, limit czasu <code>1.5s</code> + fallback Python)
+      wykrywa <strong>21 klasycznych formacji 1/2/3-świecowych</strong> w czasie liczonym w mikrosekundach i oznacza zgodność z kontekstem trendu (<code>EMA20 / EMA50</code>).
+    </p>
+    <ul>
+      <li><strong>Wersja v6.6 (aktywna):</strong> podgląd ostatnich 80 świec (do 12 wykrytych formacji) w zwijanym panelu na karcie spółki (<code>GET /api/instruments/&lt;id&gt;/patterns</code>).</li>
+      <li><strong>Kolejne etapy modułowe:</strong> <code>v6.7</code> katalog 33+ formacji + testy · <code>v6.8</code> skuteczność historyczna (<code>% trafień +1/+5/+15</code>) · <code>v6.9</code> znaczniki na wykresie i skaner 61 spółek <code>/patterns</code> · <code>v6.10</code> alerty bez spamu + mail EOD · <code>v6.11</code> ZigZag / formacje klasyczne i Fibonacciego.</li>
+      <li><strong>Inspiracje MIT:</strong> <a href="https://github.com/przemyslawbak/OHLC_Candlestick_Patterns" target="_blank" rel="noopener">OHLC_Candlestick_Patterns</a> oraz <a href="https://github.com/RauchenwaldC/motivewave-candlestick-pattern-study" target="_blank" rel="noopener">motivewave-candlestick-pattern-study</a> (oba na licencji MIT, odnotowane w pliku <code>LICENSE</code>).</li>
+    </ul>
+  </section>
+
+  <!-- 9. DISCLAIMER -->
   <section class="doc-sec" id="disclaimer">
     <h2>⚠ Licencja MIT, cele edukacyjne i ograniczenia modeli <a class="sec-anchor" href="#disclaimer">#disclaimer</a></h2>
     <div class="callout">
