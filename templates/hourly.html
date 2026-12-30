@@ -156,10 +156,11 @@
         <option value="60">min 60 bars</option>
       </select>
       <div class="chip-row" id="days-chips">
-        <button class="btn" type="button" data-days="1">1d</button>
-        <button class="btn active" type="button" data-days="7">7d</button>
-        <button class="btn" type="button" data-days="30">30d</button>
-        <button class="btn" type="button" data-days="0">All</button>
+        <button class="btn" type="button" data-scope="today" data-days="1">Today</button>
+        <button class="btn" type="button" data-scope="prev_session" data-days="1">Last session</button>
+        <button class="btn active" type="button" data-scope="rolling" data-days="7">7d</button>
+        <button class="btn" type="button" data-scope="rolling" data-days="30">30d</button>
+        <button class="btn" type="button" data-scope="all" data-days="0">All</button>
       </div>
     </div>
   </div>
@@ -220,6 +221,9 @@ const TXT = {
     th_share: '% Share',
     row_total: 'Total',
     bars_word: 'bars',
+    scope_today: 'Today',
+    scope_prev: 'Last session',
+    scope_all: 'All',
   },
   pl: {
     title: 'Analiza rozkładu godzinowego (czas warszawski PL · czas lokalny)',
@@ -244,6 +248,9 @@ const TXT = {
     th_share: '% dnia',
     row_total: 'Razem',
     bars_word: 'świec',
+    scope_today: 'Dziś',
+    scope_prev: 'Ost. sesja',
+    scope_all: 'Wszystko',
   },
   de: {
     title: 'Stundenverteilung (Warschau PL · Ortszeit)',
@@ -268,6 +275,9 @@ const TXT = {
     th_share: '% Anteil',
     row_total: 'Gesamt',
     bars_word: 'Kerzen',
+    scope_today: 'Heute',
+    scope_prev: 'Letzte Sitzung',
+    scope_all: 'Alle',
   }
 };
 
@@ -285,6 +295,12 @@ function applyTexts() {
   document.getElementById('mkt-agg-sub').textContent = tx('mkt_sub');
   document.getElementById('comp-title').textContent = tx('comp_title');
   document.getElementById('comp-sub').textContent = tx('comp_sub');
+  const bToday = document.querySelector('#days-chips button[data-scope="today"]');
+  const bPrev = document.querySelector('#days-chips button[data-scope="prev_session"]');
+  const bAll = document.querySelector('#days-chips button[data-scope="all"]');
+  if (bToday) bToday.textContent = tx('scope_today');
+  if (bPrev) bPrev.textContent = tx('scope_prev');
+  if (bAll) bAll.textContent = tx('scope_all');
 }
 function esc(t) { const d = document.createElement('div'); d.textContent = t ?? ''; return d.innerHTML; }
 function fmtVol(v) {
@@ -302,6 +318,7 @@ function fmtSigned(v, dec=3) {
 
 let currentMarket = 'ALL';
 let currentDays = 7;
+let currentScope = 'rolling';
 let selectedAggMarket = null;
 let lastData = null;
 let openIds = new Set();
@@ -532,6 +549,7 @@ async function loadDiscovery() {
   const params = new URLSearchParams({
     tf: document.getElementById('hr-tf').value,
     days: String(currentDays),
+    scope: currentScope,
     market: currentMarket,
     weekday: document.getElementById('hr-wd').value,
     day_filter: document.getElementById('hr-df').value,
@@ -540,7 +558,12 @@ async function loadDiscovery() {
   const res = await fetch('/api/hourly/discovery?' + params);
   if (!res.ok) return;
   lastData = await res.json();
-  document.getElementById('hr-meta').textContent = `${lastData.instruments_analyzed} symbols · ${lastData.timeframe} · ${lastData.days || 'All'}d · Europe/Warsaw`;
+  const dateSpan = lastData.date_from
+    ? (lastData.date_from === lastData.date_to
+        ? `${lastData.date_from} (${lastData.first_time_pl || ''}–${lastData.last_time_pl || ''} PL)`
+        : `${lastData.date_from}–${lastData.date_to}`)
+    : (lastData.scope === 'today' ? `${lastData.today_date} (no bars yet)` : `${lastData.days || 'All'}d`);
+  document.getElementById('hr-meta').textContent = `${lastData.instruments_analyzed} symbols · ${lastData.timeframe} · ${dateSpan} · Europe/Warsaw`;
   renderEodBar(lastData.eod_snapshot);
   renderLeaderboard();
   renderAggMarkets();
@@ -578,6 +601,7 @@ document.querySelectorAll('#mkt-chips button').forEach(btn => {
 document.querySelectorAll('#days-chips button').forEach(btn => {
   btn.addEventListener('click', () => {
     currentDays = Number(btn.dataset.days);
+    currentScope = btn.dataset.scope || 'rolling';
     document.querySelectorAll('#days-chips button').forEach(b => b.classList.toggle('active', b === btn));
     loadDiscovery();
   });

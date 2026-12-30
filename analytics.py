@@ -290,17 +290,48 @@ def compute_window_stats(
     }
 
 
-def compute_hourly_pattern(candles_asc, days=7, weekday=None, day_filter="all"):
+def compute_hourly_pattern(candles_asc, days=7, weekday=None, day_filter="all", scope=None):
     """
-    Group candles by hour of day in Europe/Warsaw time (00..23) over the last `days` days (0 = all).
+    Group candles by hour of day in Europe/Warsaw time (00..23).
+    Scopes:
+      - 'today': strictly current calendar date in Europe/Warsaw (never mixes yesterday!)
+      - 'prev_session': strictly the most recent calendar date < today with valid candles
+      - 'rolling': rolling last `days` * 24h ending now
+      - 'all': all available valid candles
+    When `scope` is None: days == 1 -> 'today', days == 0 -> 'all', else -> 'rolling'.
     Supports optional calendar filtering:
-      - weekday: None (all) or 0..4 (Mon..Fri)
+      - weekday: None (all) or 0..6 (Mon..Sun)
       - day_filter: 'all' | 'settlement' (5/10/15/20/25/30) | 'month_end' | 'opex' | 'normal'
     """
     from strategies import matches_day_filter
 
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    cutoff = (now_utc - timedelta(days=days)) if days and days > 0 else None
+    now_pl = to_warsaw(now_utc)
+    today_pl = now_pl.date()
+
+    scope_clean = (scope or "").strip().lower()
+    if scope_clean in ("today", "prev_session", "rolling", "all"):
+        effective_scope = scope_clean
+    elif days == 1:
+        effective_scope = "today"
+    elif not days or days <= 0:
+        effective_scope = "all"
+    else:
+        effective_scope = "rolling"
+
+    cutoff = (now_utc - timedelta(days=days)) if (effective_scope == "rolling" and days and days > 0) else None
+
+    # First pass for prev_session: find most recent Warsaw date strictly before today with valid candles.
+    prev_session_date = None
+    for c in candles_asc:
+        if c.status != "ok" or c.close is None:
+            continue
+        w = to_warsaw(c.bucket_start)
+        if w is None or w > now_pl:
+            continue
+        if w.date() < today_pl:
+            if prev_session_date is None or w.date() > prev_session_date:
+                prev_session_date = w.date()
 
     hours = {
         h: {
@@ -318,18 +349,37 @@ def compute_hourly_pattern(candles_asc, days=7, weekday=None, day_filter="all"):
         for h in range(24)
     }
 
+    matched_dates = set()
+    first_dt_pl = None
+    last_dt_pl = None
+
     for c in candles_asc:
         if c.status != "ok" or c.close is None:
             continue
-        if cutoff and c.bucket_start < cutoff:
-            continue
         w = to_warsaw(c.bucket_start)
+        if w is None or w > now_pl:
+            continue
+        if effective_scope == "today":
+            if w.date() != today_pl:
+                continue
+        elif effective_scope == "prev_session":
+            if prev_session_date is None or w.date() != prev_session_date:
+                continue
+        elif cutoff and c.bucket_start < cutoff:
+            continue
         if weekday is not None and w.weekday() != weekday:
             continue
         if day_filter and day_filter != "all" and not matches_day_filter(w.date(), day_filter):
             continue
+        d_str = w.strftime("%Y-%m-%d")
+        matched_dates.add(d_str)
+        if first_dt_pl is None or w < first_dt_pl:
+            first_dt_pl = w
+        if last_dt_pl is None or w > last_dt_pl:
+            last_dt_pl = w
+
         b = hours[w.hour]
-        b["days"].add(w.strftime("%Y-%m-%d"))
+        b["days"].add(d_str)
         d = c.direction if c.direction is not None else compute_direction(c.open, c.close)
         pct = _body_change_pct(c)
         if d == 2:
@@ -380,6 +430,15 @@ def compute_hourly_pattern(candles_asc, days=7, weekday=None, day_filter="all"):
 
     return {
         "days": days,
+        "scope": effective_scope,
+        "today_date": today_pl.isoformat(),
+        "prev_session_date": prev_session_date.isoformat() if prev_session_date else None,
+        "date_from": min(matched_dates) if matched_dates else None,
+        "date_to": max(matched_dates) if matched_dates else None,
+        "session_days": len(matched_dates),
+        "first_time_pl": first_dt_pl.strftime("%H:%M") if first_dt_pl else None,
+        "last_time_pl": last_dt_pl.strftime("%H:%M") if last_dt_pl else None,
+        "current_time_pl": now_pl.strftime("%H:%M"),
         "weekday": weekday,
         "day_filter": day_filter,
         "timezone": "Europe/Warsaw",

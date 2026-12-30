@@ -85,7 +85,7 @@ def _hour_insights(rows, min_bars=10):
     }
 
 
-def compute_hourly_discovery(tf="1m", days=7, market="ALL", weekday=None, day_filter="all", min_bars=15):
+def compute_hourly_discovery(tf="1m", days=7, market="ALL", weekday=None, day_filter="all", min_bars=15, scope=None):
     from strategies import matches_day_filter
 
     if tf not in ("1m", "5m", "15m"):
@@ -95,7 +95,28 @@ def compute_hourly_discovery(tf="1m", days=7, market="ALL", weekday=None, day_fi
     min_bars = max(1, min(int(min_bars or 15), 500))
 
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    cutoff = (now_utc - timedelta(days=days)) if days and days > 0 else None
+    now_pl = to_warsaw(now_utc)
+    today_pl = now_pl.date()
+    today_start_utc = (
+        now_pl.replace(hour=0, minute=0, second=0, microsecond=0)
+        .astimezone(timezone.utc)
+        .replace(tzinfo=None)
+    )
+
+    scope_clean = (scope or "").strip().lower()
+    if scope_clean in ("today", "prev_session", "rolling", "all"):
+        effective_scope = scope_clean
+    elif days == 1:
+        effective_scope = "today"
+    elif not days or days <= 0:
+        effective_scope = "all"
+    else:
+        effective_scope = "rolling"
+
+    cutoff = (now_utc - timedelta(days=days)) if (effective_scope == "rolling" and days and days > 0) else None
+    matched_dates = set()
+    first_dt_pl = None
+    last_dt_pl = None
 
     db = SessionLocal()
     try:
@@ -141,19 +162,51 @@ def compute_hourly_discovery(tf="1m", days=7, market="ALL", weekday=None, day_fi
                     Candle.close.isnot(None),
                 )
             )
-            if cutoff is not None:
+            if effective_scope == "today":
+                q = q.filter(Candle.bucket_start >= today_start_utc, Candle.bucket_start <= now_utc)
+            elif effective_scope == "prev_session":
+                q = q.filter(
+                    Candle.bucket_start >= (now_utc - timedelta(days=10)),
+                    Candle.bucket_start < today_start_utc,
+                )
+            elif cutoff is not None:
                 q = q.filter(Candle.bucket_start >= cutoff)
 
+            if effective_scope == "prev_session":
+                rows_buf = []
+                prev_date_by_inst = {}
+                for row in q.yield_per(2000):
+                    iid, bts = row[0], row[1]
+                    w = to_warsaw(bts)
+                    if w is None or w.date() >= today_pl:
+                        continue
+                    cur = prev_date_by_inst.get(iid)
+                    if cur is None or w.date() > cur:
+                        prev_date_by_inst[iid] = w.date()
+                    rows_buf.append((row, w))
+                row_iter = (
+                    (row, w) for row, w in rows_buf
+                    if prev_date_by_inst.get(row[0]) == w.date()
+                )
+            else:
+                row_iter = ((row, to_warsaw(row[1])) for row in q.yield_per(2000))
+
             # Stream rows cleanly to minimize memory footprint
-            for iid, bts, op, cl, vol, dire in q.yield_per(2000):
-                w = to_warsaw(bts)
-                if w is None:
+            for (iid, bts, op, cl, vol, dire), w in row_iter:
+                if w is None or w > now_pl:
+                    continue
+                if effective_scope == "today" and w.date() != today_pl:
                     continue
                 if weekday is not None and w.weekday() != weekday:
                     continue
                 if day_filter != "all" and not matches_day_filter(w.date(), day_filter):
                     continue
                 d_str = w.strftime("%Y-%m-%d")
+                matched_dates.add(d_str)
+                if first_dt_pl is None or w < first_dt_pl:
+                    first_dt_pl = w
+                if last_dt_pl is None or w > last_dt_pl:
+                    last_dt_pl = w
                 h = w.hour
                 inst_b = per_inst[iid][h]
                 mcode = inst_profiles[iid][1]["market"]
@@ -263,6 +316,13 @@ def compute_hourly_discovery(tf="1m", days=7, market="ALL", weekday=None, day_fi
             "timezone": "Europe/Warsaw",
             "timeframe": tf,
             "days": days,
+            "scope": effective_scope,
+            "today_date": today_pl.isoformat(),
+            "date_from": min(matched_dates) if matched_dates else None,
+            "date_to": max(matched_dates) if matched_dates else None,
+            "first_time_pl": first_dt_pl.strftime("%H:%M") if first_dt_pl else None,
+            "last_time_pl": last_dt_pl.strftime("%H:%M") if last_dt_pl else None,
+            "current_time_pl": now_pl.strftime("%H:%M"),
             "market": market,
             "weekday": weekday,
             "day_filter": day_filter,

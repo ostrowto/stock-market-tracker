@@ -621,10 +621,11 @@
           <option value="normal">Zwykłe dni</option>
         </select>
         <div style="display:flex;gap:5px;flex-wrap:wrap" id="hm-days">
-          <button class="btn" data-days="1" data-i18n="det_d1">Today</button>
-          <button class="btn active" data-days="7" data-i18n="det_d7">7 days</button>
-          <button class="btn" data-days="30" data-i18n="det_d30">30 days</button>
-          <button class="btn" data-days="0" data-i18n="det_dall">All</button>
+          <button class="btn" data-scope="today" data-days="1" data-i18n="det_d1">Today</button>
+          <button class="btn" data-scope="prev_session" data-days="1" data-i18n="det_prev">Last session</button>
+          <button class="btn active" data-scope="rolling" data-days="7" data-i18n="det_d7">7 days</button>
+          <button class="btn" data-scope="rolling" data-days="30" data-i18n="det_d30">30 days</button>
+          <button class="btn" data-scope="all" data-days="0" data-i18n="det_dall">All</button>
         </div>
       </div>
     </div>
@@ -707,6 +708,7 @@ let currentMode = "{{ initial_mode }}";
 let windowSize = {{ window_size }};
 let chartMode = 'candles';
 let hmDays = 7;
+let hmScope = 'rolling';
 let instruments = [];
 let lastReport = null;
 let lastOrb = null;
@@ -1805,13 +1807,26 @@ async function loadHeatmap() {
   if (!currentId) return;
   const wd = document.getElementById('hm-weekday')?.value || '';
   const df = document.getElementById('hm-day-filter')?.value || 'all';
-  const params = new URLSearchParams({tf: currentTf, days: String(hmDays), day_filter: df});
+  const params = new URLSearchParams({tf: currentTf, days: String(hmDays), scope: hmScope, day_filter: df});
   if (wd !== '') params.set('weekday', wd);
   const res = await fetch(`/api/instruments/${currentId}/hourly-pattern?${params}`);
   if (!res.ok) return;
   const data = await res.json();
   const ins = data.insights || {};
+  const rangeBadge = (() => {
+    if (!data.date_from) {
+      if (data.scope === 'today') return `<span class="insight-chip">📅 ${data.today_date} PL (teraz ${data.current_time_pl || ''} PL)</span>`;
+      return '';
+    }
+    const span = data.date_from === data.date_to
+      ? `${data.date_from} (${data.first_time_pl || ''}–${data.last_time_pl || ''} PL)`
+      : `${data.date_from} – ${data.date_to} (${data.session_days || 0}d)`;
+    const tag = data.scope === 'today' ? `Dziś · ` : (data.scope === 'prev_session' ? `Ostatnia sesja · ` : '');
+    const nowTxt = (data.scope === 'today' && data.current_time_pl) ? ` · teraz ${data.current_time_pl}` : '';
+    return `<span class="insight-chip">📅 ${tag}${span}${nowTxt}</span>`;
+  })();
   document.getElementById('hm-insights').innerHTML = [
+    rangeBadge,
     ins.strongest_up_hour ? `<span class="insight-chip up">▲ Najczęstsze wzrosty: ${ins.strongest_up_hour} PL (${ins.strongest_up_pct}%)</span>` : '',
     ins.strongest_down_hour ? `<span class="insight-chip down">▼ Najczęstsze spadki: ${ins.strongest_down_hour} PL (${ins.strongest_down_pct}%)</span>` : '',
     ins.peak_volume_hour ? `<span class="insight-chip">📊 Największy wolumen: ${ins.peak_volume_hour} PL (${fmtVol(ins.peak_volume)})</span>` : '',
@@ -1819,7 +1834,11 @@ async function loadHeatmap() {
 
   const body = document.getElementById('hm-body');
   if (!data.hours || !data.hours.length) {
-    body.innerHTML = `<div style="padding:14px;color:var(--muted);text-align:center">Brak danych dla wybranego zakresu.</div>`;
+    if (data.scope === 'today' && data.prev_session_date) {
+      body.innerHTML = `<div style="padding:14px;color:var(--muted);text-align:center">Brak świec z dzisiaj (${data.today_date} PL). Dane z poprzedniej sesji są zachowane — <button class="btn" type="button" onclick="selectHmScope('prev_session', 1)" style="margin-left:6px">Pokaż ostatnią sesję (${data.prev_session_date})</button></div>`;
+    } else {
+      body.innerHTML = `<div style="padding:14px;color:var(--muted);text-align:center">Brak danych dla wybranego zakresu.</div>`;
+    }
     return;
   }
   const totalCandles = data.hours.reduce((s, h) => s + Number(h.candles || 0), 0);
@@ -2107,10 +2126,18 @@ document.querySelectorAll('#tf-buttons .tf-btn').forEach(btn => {
     syncUrl(); loadReport(); loadHeatmap();
   };
 });
+function selectHmScope(scope, days) {
+  hmScope = scope;
+  hmDays = days;
+  document.querySelectorAll('#hm-days button').forEach(b => {
+    const match = (b.dataset.scope || '') === scope && Number(b.dataset.days) === Number(days);
+    b.classList.toggle('active', match);
+  });
+  loadHeatmap();
+}
 document.querySelectorAll('#hm-days button').forEach(btn => {
   btn.onclick = () => {
-    document.querySelectorAll('#hm-days button').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active'); hmDays = Number(btn.dataset.days); loadHeatmap();
+    selectHmScope(btn.dataset.scope || 'rolling', Number(btn.dataset.days));
   };
 });
 document.getElementById('window-select').onchange = e => { windowSize = Number(e.target.value); loadReport(); };

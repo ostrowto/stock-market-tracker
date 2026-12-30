@@ -1298,6 +1298,9 @@ def api_hourly_pattern(instrument_id):
     wd_raw = request.args.get("weekday", "").strip()
     weekday = int(wd_raw) if wd_raw.isdigit() and 0 <= int(wd_raw) <= 6 else None
     day_filter = request.args.get("day_filter", "all").strip().lower() or "all"
+    scope = request.args.get("scope", "").strip().lower() or None
+    if scope not in (None, "today", "prev_session", "rolling", "all"):
+        scope = None
     db = SessionLocal()
     try:
         inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.deleted_at.is_(None)).first()
@@ -1313,7 +1316,7 @@ def api_hourly_pattern(instrument_id):
             "instrument_id": inst.id,
             "symbol": inst.symbol,
             "timeframe": tf,
-            **compute_hourly_pattern(rows, days=days, weekday=weekday, day_filter=day_filter),
+            **compute_hourly_pattern(rows, days=days, weekday=weekday, day_filter=day_filter, scope=scope),
         })
     finally:
         db.close()
@@ -2454,13 +2457,17 @@ def api_v1_hub_brokers():
 
 @app.route("/api/auth/me")
 def api_auth_me():
+    minimal = request.args.get("minimal", "").strip() in ("1", "true", "yes")
     db = SessionLocal()
     try:
-        all_profiles = [
-            p.to_public_dict()
-            for p in db.query(InvestorProfile).order_by(InvestorProfile.slot_no.asc()).all()
-        ]
         auth_prof, act_prof = _get_auth_profiles(db)
+        if minimal and (not auth_prof or not auth_prof.is_master):
+            all_profiles = [act_prof.to_public_dict()] if act_prof else []
+        else:
+            all_profiles = [
+                p.to_public_dict()
+                for p in db.query(InvestorProfile).order_by(InvestorProfile.slot_no.asc()).all()
+            ]
         return jsonify({
             "authenticated": bool(auth_prof),
             "auth_profile": auth_prof.to_public_dict() if auth_prof else None,
@@ -2475,17 +2482,42 @@ def api_auth_me():
 @app.route("/api/auth/login", methods=["POST"])
 def api_auth_login():
     body = request.get_json(silent=True) or {}
-    slot_no = int(body.get("slot_no") or 1)
+    raw_ident = str(body.get("identifier") or body.get("name") or body.get("email") or "").strip()
+    slot_raw = body.get("slot_no")
     pin = str(body.get("pin") or "").strip()
-    if slot_no < 1 or slot_no > 10 or not pin:
-        return jsonify(error="Select a profile slot (1–10) and enter PIN."), 400
+    if not pin:
+        return jsonify(error="Podaj nazwę profilu lub e-mail oraz PIN."), 400
     db = SessionLocal()
     try:
-        prof = db.query(InvestorProfile).filter(InvestorProfile.slot_no == slot_no).first()
+        prof = None
+        if raw_ident:
+            ident_low = raw_ident.lower()
+            ident_num = ident_low.lstrip("#").strip()
+            all_profs = db.query(InvestorProfile).order_by(InvestorProfile.slot_no.asc()).all()
+            matches = [p for p in all_profs if (p.email or "").strip().lower() == ident_low]
+            if not matches:
+                matches = [p for p in all_profs if (p.display_name or "").strip().lower() == ident_low]
+            if not matches and ident_num.isdigit():
+                sn = int(ident_num)
+                if 1 <= sn <= 10:
+                    matches = [p for p in all_profs if p.slot_no == sn]
+            if len(matches) > 1:
+                return jsonify(error="Znaleziono więcej niż jeden profil o tej nazwie — podaj adres e-mail."), 409
+            if not matches:
+                return jsonify(error="Nieprawidłowa nazwa profilu / e-mail lub PIN."), 401
+            prof = matches[0]
+        else:
+            try:
+                slot_no = int(slot_raw or 1)
+            except (TypeError, ValueError):
+                return jsonify(error="Podaj nazwę profilu lub e-mail oraz PIN."), 400
+            if slot_no < 1 or slot_no > 10:
+                return jsonify(error="Select a profile slot (1–10) and enter PIN."), 400
+            prof = db.query(InvestorProfile).filter(InvestorProfile.slot_no == slot_no).first()
         if not prof or not prof.pin_hash:
             return jsonify(error="PIN is not configured for this profile yet. Ask Master (Slot #1) to set it."), 403
         if not verify_pin(pin, prof.pin_hash):
-            return jsonify(error="Invalid PIN."), 401
+            return jsonify(error="Nieprawidłowy PIN." if raw_ident else "Invalid PIN."), 401
         session["auth_slot"] = prof.slot_no
         session["active_slot"] = prof.slot_no
         add_log("PROFILE", f"PIN login: #{prof.slot_no} {prof.display_name}{' (Master)' if prof.is_master else ''}", "OK", "ok")
@@ -3303,8 +3335,11 @@ def api_hourly_discovery():
     min_bars = int(request.args.get("min_bars", 15) or 15)
     wd_raw = request.args.get("weekday", "").strip()
     weekday = int(wd_raw) if wd_raw.isdigit() and 0 <= int(wd_raw) <= 6 else None
+    scope = request.args.get("scope", "").strip().lower() or None
+    if scope not in (None, "today", "prev_session", "rolling", "all"):
+        scope = None
     data = compute_hourly_discovery(
-        tf=tf, days=days, market=market, weekday=weekday, day_filter=day_filter, min_bars=min_bars
+        tf=tf, days=days, market=market, weekday=weekday, day_filter=day_filter, min_bars=min_bars, scope=scope
     )
     data["eod_snapshot"] = load_eod_snapshot_meta()
     return jsonify(data)
