@@ -2439,7 +2439,7 @@ def api_v1_hub_info():
             "zigzag": "/api/instruments/{id}/zigzag",
             "news": None,
         },
-        "scanner_parsers": ["REVOLUT", "T212", "XTB", "UNIVERSAL"],
+        "scanner_parsers": ["REVOLUT", "T212", "XTB", "SAXO", "UNIVERSAL"],
         "stats": {
             "active_instruments": active_instruments,
             "brokers_count": len(GLOBAL_BROKERS),

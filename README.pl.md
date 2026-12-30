@@ -139,4 +139,9 @@ Dane rynkowe zależą od publicznie dostępnych portali (`Yahoo Finance`, `Tradi
 Projekt udostępniany na **[Licencji MIT](LICENSE)** (`Copyright (c) 2026 ostrowto`).
 Koncepcje 4 strategii zaadaptowano z [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) (**Licencja MIT**, `Copyright (c) 2026 Revelio-Trading`) — pełna nota licencyjna znajduje się w pliku [LICENSE](LICENSE).
 
+## Aplikacja towarzysząca: Stock Scanner (Android, OCR kamerą)
+
+Portfel każdego użytkownika (slot `1–10` + PIN) można skanować bezpośrednio z ekranu drugiego telefonu (**Revolut, Trading 212, XTB, Saxo Bank, Uniwersalny**) dzięki aplikacji **[ostrowto/stock-scanner](https://github.com/ostrowto/stock-scanner)** (CameraX + ML Kit OCR 100% lokalnie na urządzeniu, integracja przez `/api/v1/hub/*` i `/api/investor/positions/batch`).
+Pełna instrukcja (jak to działa, po co jest i jak napisać do autora po gotowe paczki testowe / APK): **[docs/STOCK_SCANNER_GUIDE.md](docs/STOCK_SCANNER_GUIDE.md)**. Podgląd w aplikacji webowej: `/investor/scanner`.
+
 Tworzone we współpracy z **Antigravity (Google DeepMind)**.

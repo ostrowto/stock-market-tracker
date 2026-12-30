@@ -205,4 +205,9 @@ Market data depends on publicly accessible third-party portals (`Yahoo Finance`,
 Licensed under the **[MIT License](LICENSE)** (`Copyright (c) 2026 ostrowto`).
 Quantitative strategy concepts adapted from [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) (**MIT License**, `Copyright (c) 2026 Revelio-Trading`) — full third-party notice preserved in [LICENSE](LICENSE).
 
+## Companion App: Stock Scanner (Android, Camera OCR)
+
+Each user profile (slots `1–10` + PIN) can scan broker holdings directly from another phone (**Revolut, Trading 212, XTB, Saxo Bank, Universal**) using **[ostrowto/stock-scanner](https://github.com/ostrowto/stock-scanner)** (on-device CameraX + ML Kit OCR, connected via `/api/v1/hub/*` and `/api/investor/positions/batch`).
+Full Polish guide (purpose, setup, and how to contact the author for test packages / APK): **[docs/STOCK_SCANNER_GUIDE.md](docs/STOCK_SCANNER_GUIDE.md)**. Web overview: `/investor/scanner`.
+
 Built with **Antigravity (Google DeepMind)**.
