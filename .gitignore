@@ -11,4 +11,16 @@ cpp/candle_engine
 cpp/candle_engine.exe
 cpp/hourly_analyzer
 cpp/hourly_analyzer.exe
+cpp/pattern_monitor
+cpp/pattern_monitor.exe
+cpp/pattern_backtest
+cpp/pattern_backtest.exe
+cpp/zigzag_scanner
+cpp/zigzag_scanner.exe
+cpp/tests/test_patterns
+cpp/tests/test_patterns.exe
+cpp/tests/test_backtest
+cpp/tests/test_backtest.exe
+cpp/tests/test_zigzag
+cpp/tests/test_zigzag.exe
 cpp/build/
