@@ -108,7 +108,9 @@ fi
 mkdir -p "${MOUNT_POINT}"
 MOUNTED_NOW="false"
 if ! mountpoint -q "${MOUNT_POINT}"; then
-  if mount -t cifs "${SHARE}" "${MOUNT_POINT}" -o "credentials=${CRED_FILE},vers=2.0,iocharset=utf8,file_mode=0644,dir_mode=0755,timeo=20,noperm" 2>/tmp/opi_smb_mount.err      || mount -t cifs "${SHARE}" "${MOUNT_POINT}" -o "credentials=${CRED_FILE},vers=3.0,iocharset=utf8,file_mode=0644,dir_mode=0755,timeo=20,noperm" 2>>/tmp/opi_smb_mount.err; then
+  if mount -t cifs "${SHARE}" "${MOUNT_POINT}" -o "credentials=${CRED_FILE},vers=2.0,iocharset=utf8,file_mode=0644,dir_mode=0755,noperm" 2>/tmp/opi_smb_mount.err \
+     || mount -t cifs "${SHARE}" "${MOUNT_POINT}" -o "credentials=${CRED_FILE},vers=3.0,iocharset=utf8,file_mode=0644,dir_mode=0755,noperm" 2>>/tmp/opi_smb_mount.err \
+     || mount -t cifs "${SHARE}" "${MOUNT_POINT}" -o "credentials=${CRED_FILE},vers=2.1,iocharset=utf8,file_mode=0644,dir_mode=0755,noperm" 2>>/tmp/opi_smb_mount.err; then
     MOUNTED_NOW="true"
   else
     ERR_TXT="$(tail -n 2 /tmp/opi_smb_mount.err 2>/dev/null | tr '\n' ' ' | sed 's/"//g')"
