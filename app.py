@@ -54,6 +54,7 @@ from market_data import (
 from cpp_forecast import run_cpp_forecast
 from emailer import send_portfolio_summary_email, smtp_status
 from models import (
+    DEFAULT_INSTRUMENTS,
     GLOBAL_BROKERS,
     Candle,
     Instrument,
@@ -63,6 +64,7 @@ from models import (
     SessionLocal,
     hash_pin,
     init_database,
+    restore_default_instruments,
     verify_pin,
 )
 from strategies import (
@@ -237,7 +239,7 @@ def sources_page():
     try:
         instruments = (
             db.query(Instrument)
-            .filter(Instrument.active == 1)
+            .filter(Instrument.deleted_at.is_(None))
             .order_by(Instrument.sort_order.asc(), Instrument.name.asc())
             .all()
         )
@@ -251,7 +253,19 @@ def sources_page():
             d = inst.to_dict()
             d["candle_count"] = counts.get(inst.id, 0)
             rows.append(d)
-        return render_template("sources.html", instruments=rows, active_page="sources")
+        auth_prof, act_prof = _get_auth_profiles(db)
+        starter_status = _build_starter_status(db)
+        return render_template(
+            "sources.html",
+            instruments=rows,
+            active_page="sources",
+            is_authenticated=bool(auth_prof),
+            is_master=bool(auth_prof and auth_prof.is_master),
+            auth_name=(auth_prof.display_name if auth_prof else ""),
+            auth_slot=(auth_prof.slot_no if auth_prof else None),
+            active_name=(act_prof.display_name if act_prof else ""),
+            starter_status=starter_status,
+        )
     finally:
         db.close()
 
@@ -467,7 +481,7 @@ def _build_overview_payload(mode, window_size):
     try:
         instruments = (
             db.query(Instrument)
-            .filter(Instrument.active == 1)
+            .filter(Instrument.main_view == 1, Instrument.deleted_at.is_(None))
             .order_by(Instrument.sort_order.asc(), Instrument.name.asc())
             .all()
         )
@@ -598,7 +612,7 @@ def api_list_instruments():
     try:
         rows = (
             db.query(Instrument)
-            .filter(Instrument.active == 1)
+            .filter(Instrument.deleted_at.is_(None))
             .order_by(Instrument.sort_order.asc(), Instrument.name.asc())
             .all()
         )
@@ -626,7 +640,7 @@ def api_reorder_instruments():
 
         inst_map = {
             r.id: r
-            for r in db.query(Instrument).filter(Instrument.active == 1).all()
+            for r in db.query(Instrument).filter(Instrument.deleted_at.is_(None)).all()
         }
         now = utc_now_naive()
         order = 1
@@ -713,7 +727,7 @@ def api_instrument_report(instrument_id):
 
     db = SessionLocal()
     try:
-        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.deleted_at.is_(None)).first()
         if not inst:
             return jsonify(error="Instrument nie istnieje."), 404
 
@@ -815,7 +829,7 @@ def api_instrument_signals(instrument_id):
         tf = "5m"
     db = SessionLocal()
     try:
-        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.deleted_at.is_(None)).first()
         if not inst:
             return jsonify(error="Instrument nie istnieje."), 404
         profile = resolve_market_profile(inst.symbol, inst.mic, inst.exchange, inst.currency)
@@ -858,7 +872,7 @@ def api_hourly_pattern(instrument_id):
     day_filter = request.args.get("day_filter", "all").strip().lower() or "all"
     db = SessionLocal()
     try:
-        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.deleted_at.is_(None)).first()
         if not inst:
             return jsonify(error="Instrument nie istnieje."), 404
         rows = (
@@ -976,12 +990,13 @@ def api_add_instrument():
             Instrument.source == parsed["source"],
             Instrument.symbol == parsed["symbol"],
             Instrument.mic == parsed.get("mic"),
-            Instrument.active == 1,
+            Instrument.deleted_at.is_(None),
         ).first()
         if dup:
             return jsonify(error="Ten instrument z tego źródła jest już na liście."), 409
 
         now = utc_now_naive()
+        max_ord = db.query(func.max(Instrument.sort_order)).scalar() or 0
         inst = Instrument(
             name=custom_name or parsed["name"],
             symbol=parsed["symbol"],
@@ -993,12 +1008,16 @@ def api_add_instrument():
             currency=parsed.get("currency"),
             active=1,
             main_view=1,
+            is_default=0,
+            sort_order=int(max_ord) + 1,
             created_at=now,
             updated_at=now,
         )
         db.add(inst)
         db.commit()
-        add_log("Sources", f"Dodano {inst.name} ({inst.symbol})", "OK")
+        with _overview_cache_lock:
+            _overview_cache.clear()
+        add_log("SOURCES", f"Added custom instrument: {inst.name} ({inst.symbol})", "OK", "ok")
         invalidate_backfill(inst.id)
         trigger_immediate_refresh()
         return jsonify(status="added", instrument=inst.to_dict()), 201
@@ -1020,7 +1039,7 @@ def api_update_instrument(instrument_id):
 
     db = SessionLocal()
     try:
-        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.active == 1).first()
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.deleted_at.is_(None)).first()
         if not inst:
             return jsonify(error="Instrument nie istnieje."), 404
         inst.name = name or parsed["name"]
@@ -1034,9 +1053,11 @@ def api_update_instrument(instrument_id):
             inst.currency = parsed["currency"]
         inst.updated_at = utc_now_naive()
         db.commit()
+        with _overview_cache_lock:
+            _overview_cache.clear()
         invalidate_backfill(inst.id)
         trigger_immediate_refresh()
-        add_log("Sources", f"Zaktualizowano {inst.name} ({inst.symbol})", "OK")
+        add_log("SOURCES", f"Updated {inst.name} ({inst.symbol})", "OK", "ok")
         return jsonify(status="updated", instrument=inst.to_dict())
     finally:
         db.close()
@@ -1047,17 +1068,23 @@ def api_delete_instrument(instrument_id):
     purge = request.args.get("purge", "").lower() in ("1", "true", "yes")
     db = SessionLocal()
     try:
+        auth_prof, _ = _get_auth_profiles(db)
+        if auth_prof and not auth_prof.is_master and purge:
+            return jsonify(error="Only Master (Slot #1) can permanently purge instruments and candle history."), 403
         inst = db.query(Instrument).filter(Instrument.id == instrument_id).first()
         if not inst:
             return jsonify(error="Instrument nie istnieje."), 404
         inst.active = 0
+        inst.main_view = 0
         inst.deleted_at = utc_now_naive()
         inst.updated_at = utc_now_naive()
         purged = 0
         if purge:
             purged = db.query(Candle).filter(Candle.instrument_id == instrument_id).delete(synchronize_session=False)
         db.commit()
-        add_log("Sources", f"Usunięto {inst.name} (usunięte świece: {purged})", "OK")
+        with _overview_cache_lock:
+            _overview_cache.clear()
+        add_log("SOURCES", f"Removed {inst.name} ({inst.symbol}), purged candles: {purged}", "OK", "ok")
         return jsonify(status="deleted", candles_purged=purged)
     finally:
         db.close()
@@ -2282,6 +2309,268 @@ def api_cpp_forecast(instrument_id):
         res["timeframe"] = tf
         res["currency"] = inst.currency
         return jsonify(res)
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Master-Only Starter Data Management, Dated Backups & Collect/Show Flags (v6.4)
+# ---------------------------------------------------------------------------
+
+def _backup_dir() -> Path:
+    d = BASE_DIR / "logs" / "backups"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _list_backup_files():
+    bdir = _backup_dir()
+    items = []
+    for p in sorted(bdir.glob("instruments_backup_*.json"), reverse=True)[:25]:
+        try:
+            st = p.stat()
+            meta_count = None
+            meta_custom = None
+            meta_reason = None
+            try:
+                raw = json.loads(p.read_text(encoding="utf-8"))
+                meta_count = len(raw.get("instruments") or [])
+                meta_custom = sum(1 for r in (raw.get("instruments") or []) if not r.get("is_default"))
+                meta_reason = raw.get("reason")
+            except Exception:
+                pass
+            items.append({
+                "filename": p.name,
+                "size_bytes": st.st_size,
+                "created_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "instrument_count": meta_count,
+                "custom_count": meta_custom,
+                "reason": meta_reason,
+            })
+        except Exception:
+            continue
+    return items
+
+
+def _build_starter_status(db):
+    rows = db.query(Instrument).filter(Instrument.deleted_at.is_(None)).all()
+    starter_rows = [r for r in rows if r.is_default]
+    custom_rows = [r for r in rows if not r.is_default]
+    return {
+        "catalog_size": len(DEFAULT_INSTRUMENTS),
+        "starter_total": len(starter_rows),
+        "starter_visible": sum(1 for r in starter_rows if r.main_view),
+        "starter_collecting": sum(1 for r in starter_rows if r.active),
+        "custom_total": len(custom_rows),
+        "custom_visible": sum(1 for r in custom_rows if r.main_view),
+        "custom_collecting": sum(1 for r in custom_rows if r.active),
+        "backups": _list_backup_files(),
+    }
+
+
+def _write_instruments_backup(db, reason="snapshot_and_replace", actor="Master"):
+    now_pl = to_warsaw(utc_now_naive())
+    stamp = now_pl.strftime("%Y-%m-%d_%H%M%S")
+    filename = f"instruments_backup_{stamp}.json"
+    out_path = _backup_dir() / filename
+    rows = db.query(Instrument).filter(Instrument.deleted_at.is_(None)).order_by(Instrument.sort_order.asc(), Instrument.id.asc()).all()
+    counts = dict(
+        db.query(Candle.instrument_id, func.count(Candle.id))
+        .group_by(Candle.instrument_id)
+        .all()
+    )
+    payload = {
+        "schema_version": "6.4",
+        "saved_at_warsaw": now_pl.isoformat(timespec="seconds"),
+        "saved_date": now_pl.strftime("%Y-%m-%d"),
+        "actor": actor,
+        "reason": reason,
+        "instruments": [
+            {
+                **r.to_dict(),
+                "candle_count": int(counts.get(r.id, 0)),
+            }
+            for r in rows
+        ],
+    }
+    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {
+        "filename": filename,
+        "saved_date": payload["saved_date"],
+        "instrument_count": len(rows),
+        "custom_count": sum(1 for r in rows if not r.is_default),
+    }
+
+
+@app.route("/api/sources/starter-status")
+def api_sources_starter_status():
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        st = _build_starter_status(db)
+        return jsonify({
+            "authenticated": bool(auth_prof),
+            "is_master": bool(auth_prof and auth_prof.is_master),
+            "auth_slot": auth_prof.slot_no if auth_prof else None,
+            "auth_name": auth_prof.display_name if auth_prof else None,
+            "active_name": act_prof.display_name if act_prof else None,
+            **st,
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/sources/starter-remove", methods=["POST"])
+def api_sources_starter_remove():
+    body = request.get_json(silent=True) or {}
+    collect_in_bg = bool(body.get("collect_in_bg", True))
+    db = SessionLocal()
+    try:
+        auth_prof, _ = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required (Master Slot #1)."), 401
+        if not auth_prof.is_master:
+            return jsonify(error="Forbidden: Only Master (Slot #1) can remove or pause starter data."), 403
+
+        now = utc_now_naive()
+        starter_rows = db.query(Instrument).filter(Instrument.is_default == 1, Instrument.deleted_at.is_(None)).all()
+        for r in starter_rows:
+            r.main_view = 0
+            r.active = 1 if collect_in_bg else 0
+            r.updated_at = now
+        db.commit()
+        with _overview_cache_lock:
+            _overview_cache.clear()
+        mode_desc = "hidden from dashboard, still collecting in background" if collect_in_bg else "hidden from dashboard, background collection stopped"
+        add_log(
+            "MASTER",
+            f"[{auth_prof.display_name}] Starter data removed ({len(starter_rows)} assets): {mode_desc}",
+            "OK",
+            "ok",
+        )
+        return jsonify(
+            status="ok",
+            affected=len(starter_rows),
+            collect_in_bg=collect_in_bg,
+            starter_status=_build_starter_status(db),
+        )
+    finally:
+        db.close()
+
+
+@app.route("/api/sources/starter-restore", methods=["POST"])
+def api_sources_starter_restore():
+    body = request.get_json(silent=True) or {}
+    mode = str(body.get("mode") or "merge").strip().lower()
+    if mode not in ("merge", "snapshot_and_replace"):
+        return jsonify(error="Invalid mode. Use 'merge' or 'snapshot_and_replace'."), 400
+    db = SessionLocal()
+    try:
+        auth_prof, _ = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required (Master Slot #1)."), 401
+        if not auth_prof.is_master:
+            return jsonify(error="Forbidden: Only Master (Slot #1) can restore starter data."), 403
+
+        now = utc_now_naive()
+        backup_info = None
+        archived_custom = 0
+        if mode == "snapshot_and_replace":
+            backup_info = _write_instruments_backup(db, reason="pre_starter_restore", actor=auth_prof.display_name)
+            custom_rows = db.query(Instrument).filter(Instrument.is_default == 0, Instrument.deleted_at.is_(None)).all()
+            for r in custom_rows:
+                if r.main_view != 0 or r.active != 0:
+                    r.main_view = 0
+                    r.active = 0
+                    r.updated_at = now
+                    archived_custom += 1
+
+        res = restore_default_instruments(db, reactivate=True)
+        with _overview_cache_lock:
+            _overview_cache.clear()
+        trigger_immediate_refresh()
+
+        if mode == "snapshot_and_replace":
+            add_log(
+                "MASTER",
+                f"[{auth_prof.display_name}] Saved backup {backup_info['filename']} ({backup_info['saved_date']}), archived {archived_custom} custom assets (candles kept), restored starter set (+{res['created']} new, {res['reactivated']} reactivated)",
+                "OK",
+                "ok",
+            )
+        else:
+            add_log(
+                "MASTER",
+                f"[{auth_prof.display_name}] Restored starter set merged with custom assets (+{res['created']} new, {res['reactivated']} reactivated)",
+                "OK",
+                "ok",
+            )
+        return jsonify(
+            status="ok",
+            mode=mode,
+            backup=backup_info,
+            archived_custom=archived_custom,
+            restored=res,
+            starter_status=_build_starter_status(db),
+        )
+    finally:
+        db.close()
+
+
+@app.route("/api/sources/backups/<path:filename>")
+def api_sources_backup_download(filename):
+    db = SessionLocal()
+    try:
+        auth_prof, _ = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required (Master Slot #1)."), 401
+        if not auth_prof.is_master:
+            return jsonify(error="Forbidden: Only Master (Slot #1) can download backups."), 403
+        safe_name = Path(filename).name
+        if not safe_name.startswith("instruments_backup_") or not safe_name.endswith(".json"):
+            return jsonify(error="Invalid backup filename."), 400
+        target = (_backup_dir() / safe_name).resolve()
+        if target.parent != _backup_dir().resolve() or not target.exists():
+            return jsonify(error="Backup file not found."), 404
+        return send_file(str(target), as_attachment=True, download_name=safe_name, mimetype="application/json")
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/flags", methods=["POST"])
+def api_instrument_flags(instrument_id):
+    body = request.get_json(silent=True) or {}
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required to change collection or display flags."), 401
+
+        inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.deleted_at.is_(None)).first()
+        if not inst:
+            return jsonify(error="Instrument not found."), 404
+
+        changes = []
+        if "active" in body:
+            if not auth_prof.is_master:
+                return jsonify(error="Forbidden: Only Master (Slot #1) can start or stop background data collection."), 403
+            val = 1 if bool(body["active"]) else 0
+            if inst.active != val:
+                inst.active = val
+                changes.append(f"collect={'ON' if val else 'OFF'}")
+        if "main_view" in body:
+            val = 1 if bool(body["main_view"]) else 0
+            if inst.main_view != val:
+                inst.main_view = val
+                changes.append(f"show={'ON' if val else 'OFF'}")
+
+        if changes:
+            inst.updated_at = utc_now_naive()
+            db.commit()
+            with _overview_cache_lock:
+                _overview_cache.clear()
+            actor = act_prof.display_name if act_prof else auth_prof.display_name
+            add_log("SOURCES", f"[{actor}] {inst.symbol} flags updated: {', '.join(changes)}", "OK", "ok")
+        return jsonify(status="ok", instrument=inst.to_dict(), starter_status=_build_starter_status(db))
     finally:
         db.close()
 

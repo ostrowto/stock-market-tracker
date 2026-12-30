@@ -53,6 +53,7 @@ class Instrument(Base):
     currency = Column(String(10))
     active = Column(Integer, default=1, nullable=False)
     main_view = Column(Integer, default=1, nullable=False)
+    is_default = Column(Integer, default=0, nullable=False)
     pinned = Column(Integer, default=0, nullable=False)
     sort_order = Column(Integer, default=0, nullable=False)
     last_ingest_at = Column(DateTime)  # Last push received from Stock Clock One
@@ -89,6 +90,7 @@ class Instrument(Base):
             "currency": self.currency,
             "active": bool(self.active),
             "main_view": bool(self.main_view),
+            "is_default": bool(self.is_default),
             "pinned": bool(self.pinned),
             "sort_order": int(self.sort_order or 0),
             "last_ingest_at": self.last_ingest_at.isoformat(timespec="seconds") + "Z" if self.last_ingest_at else None,
@@ -331,6 +333,10 @@ DEFAULT_INSTRUMENTS = [
     _yahoo_entry("Bitcoin", "BTC-USD", "CRYPTO", "CRYPTO", "USD"),
     _yahoo_entry("Ethereum", "ETH-USD", "CRYPTO", "CRYPTO", "USD"),
     _yahoo_entry("Solana", "SOL-USD", "CRYPTO", "CRYPTO", "USD"),
+    # Commodities (Gold & Crude Oil Futures)
+    _yahoo_entry("Gold Futures", "GC=F", "COMEX", "CMX", "USD"),
+    _yahoo_entry("WTI Crude Oil", "CL=F", "NYMEX", "NYM", "USD"),
+    _yahoo_entry("Brent Crude Oil", "BZ=F", "NYMEX", "NYM", "USD"),
     # Global Showcase: Asia, Saudi Arabia, China & Biotech ETF
     _yahoo_entry("Toyota Motor Corp.", "7203.T", "XTKS", "TSE", "JPY"),
     _yahoo_entry("Samsung Electronics", "005930.KS", "XKRX", "KRX", "KRW"),
@@ -363,6 +369,7 @@ def init_database(seed_defaults=True):
         _ensure_column(conn, "instruments", "exchange", "exchange VARCHAR(40) NULL")
         _ensure_column(conn, "instruments", "url", "url VARCHAR(500) NULL")
         _ensure_column(conn, "instruments", "main_view", "main_view TINYINT NOT NULL DEFAULT 1")
+        _ensure_column(conn, "instruments", "is_default", "is_default TINYINT NOT NULL DEFAULT 0")
         _ensure_column(conn, "instruments", "pinned", "pinned TINYINT NOT NULL DEFAULT 0")
         _ensure_column(conn, "instruments", "sort_order", "sort_order INT NOT NULL DEFAULT 0")
         _ensure_column(conn, "instruments", "last_ingest_at", "last_ingest_at DATETIME NULL")
@@ -376,10 +383,21 @@ def init_database(seed_defaults=True):
 
         now = utc_now_naive()
         conn.execute(text("UPDATE instruments SET main_view = 1 WHERE main_view IS NULL"))
+        conn.execute(text("UPDATE instruments SET is_default = 0 WHERE is_default IS NULL"))
         conn.execute(text("UPDATE instruments SET currency = NULL WHERE currency = ''"))
         conn.execute(text("UPDATE instruments SET created_at = :now WHERE created_at IS NULL"), {"now": now})
         conn.execute(text("UPDATE instruments SET updated_at = created_at WHERE updated_at IS NULL"))
         conn.execute(text("UPDATE candles SET ingest_origin = 'pull' WHERE ingest_origin IS NULL"))
+
+        # Mark all pre-existing starter entries with is_default = 1
+        for item in DEFAULT_INSTRUMENTS:
+            conn.execute(
+                text(
+                    "UPDATE instruments SET is_default = 1 "
+                    "WHERE source = :src AND symbol = :sym AND (mic = :mic OR (:mic IS NULL AND mic IS NULL))"
+                ),
+                {"src": item["source"], "sym": item["symbol"], "mic": item["mic"]},
+            )
 
     # Backfill candle_uid for any existing candles created before this migration
     backfill_missing_candle_uids()
@@ -458,30 +476,64 @@ def apply_retention_policy():
         db.close()
 
 
+def restore_default_instruments(db, reactivate=True):
+    """Ensure all DEFAULT_INSTRUMENTS exist with is_default=1. If reactivate=True, also restore active=1, main_view=1, deleted_at=None."""
+    now = utc_now_naive()
+    existing_all = db.query(Instrument).all()
+    max_order = max((int(r.sort_order or 0) for r in existing_all), default=0)
+    created = 0
+    reactivated = 0
+    for item in DEFAULT_INSTRUMENTS:
+        existing = db.query(Instrument).filter(
+            Instrument.source == item["source"],
+            Instrument.symbol == item["symbol"],
+            Instrument.mic == item["mic"],
+        ).first()
+        if not existing:
+            max_order += 1
+            db.add(
+                Instrument(
+                    **item,
+                    active=1,
+                    main_view=1,
+                    is_default=1,
+                    sort_order=max_order,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            created += 1
+        else:
+            changed = False
+            if not existing.is_default:
+                existing.is_default = 1
+                changed = True
+            if reactivate:
+                if existing.active != 1 or existing.main_view != 1 or existing.deleted_at is not None:
+                    existing.active = 1
+                    existing.main_view = 1
+                    existing.deleted_at = None
+                    changed = True
+                    reactivated += 1
+            if changed:
+                existing.updated_at = now
+    # Also ensure any remaining is_default=1 rows (e.g. edited url) are reactivated when requested
+    if reactivate:
+        for row in db.query(Instrument).filter(Instrument.is_default == 1).all():
+            if row.active != 1 or row.main_view != 1 or row.deleted_at is not None:
+                row.active = 1
+                row.main_view = 1
+                row.deleted_at = None
+                row.updated_at = now
+                reactivated += 1
+    db.commit()
+    return {"created": created, "reactivated": reactivated}
+
+
 def seed_default_instruments():
     db = SessionLocal()
     try:
-        now = utc_now_naive()
-        max_order = db.query(Instrument).count()
-        for idx, item in enumerate(DEFAULT_INSTRUMENTS):
-            existing = db.query(Instrument).filter(
-                Instrument.source == item["source"],
-                Instrument.symbol == item["symbol"],
-                Instrument.mic == item["mic"],
-            ).first()
-            if not existing:
-                max_order += 1
-                db.add(
-                    Instrument(
-                        **item,
-                        active=1,
-                        main_view=1,
-                        sort_order=max_order,
-                        created_at=now,
-                        updated_at=now,
-                    )
-                )
-        db.commit()
+        restore_default_instruments(db, reactivate=False)
         # Ensure any pre-existing rows with sort_order == 0 get deterministic order
         zeros = db.query(Instrument).filter(Instrument.sort_order == 0).order_by(Instrument.name.asc()).all()
         if zeros:

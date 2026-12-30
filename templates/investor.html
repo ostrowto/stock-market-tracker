@@ -158,7 +158,7 @@
       </div>
       <div class="sub" id="add-pos-sub">If you save the same instrument + broker again, its shares and average cost are updated cleanly.</div>
       <div class="form-grid">
-        <label class="field"><span id="lbl-inst">Instrument (58 global assets)</span>
+        <label class="field"><span id="lbl-inst">Instrument (61 global assets)</span>
           <select id="pos-inst"></select>
         </label>
         <label class="field"><span id="lbl-broker">Broker (33 global brokers)</span>
@@ -248,6 +248,20 @@
         </table>
       </div>
       <div class="msg-bar" id="master-msg"></div>
+    </section>
+
+    <!-- Starter Data & Sources Access Card (visible to all logged-in users; actions Master-only) -->
+    <section class="panel" id="starter-access-panel" style="margin-top:14px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+        <div>
+          <h2 id="sa-title" style="margin-bottom:4px">🗄️ Starter Data &amp; Background Collection</h2>
+          <div class="sub" id="sa-desc">Loading starter dataset status…</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span class="badge b-neu" id="sa-role-badge">—</span>
+          <a class="btn primary" href="/sources" id="sa-open-btn">Manage Data Sources →</a>
+        </div>
+      </div>
     </section>
   </div>
 </main>
@@ -571,6 +585,19 @@ function renderDashboard() {
   } else {
     mp.style.display = 'none';
   }
+
+  // Starter Data & Sources Access card (Master vs Slave RBAC visibility)
+  fetch('/api/sources/starter-status').then(r => r.json()).then(st => {
+    const rb = document.getElementById('sa-role-badge');
+    const desc = document.getElementById('sa-desc');
+    if (!rb || !desc) return;
+    const isMasterAuth = Boolean(st.is_master);
+    rb.className = 'badge ' + (isMasterAuth ? 'b-master' : 'b-warn');
+    rb.textContent = isMasterAuth ? 'MASTER · Full Control' : 'SLAVE · Read-Only for Starter Data';
+    desc.textContent = isMasterAuth
+      ? `Starter set: ${st.starter_visible}/${st.starter_total} shown on Home, ${st.starter_collecting}/${st.starter_total} collecting in background · Custom: ${st.custom_total} · Backups: ${(st.backups || []).length}. Remove/restore starter set & toggle Collect in /sources.`
+      : `Starter set: ${st.starter_visible}/${st.starter_total} shown, ${st.starter_collecting}/${st.starter_total} collecting. Only Master (Slot #1) can remove/restore starter data or stop background collection. You may toggle dashboard visibility (Show) in /sources.`;
+  }).catch(() => {});
 }
 
 function prefillPos(p) {

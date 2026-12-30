@@ -1,11 +1,11 @@
-# Stock Market Tracker (v6.3)
+# Stock Market Tracker (v6.4)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
 > Built-in UI language switcher: **`EN | PL | DE`** (defaults to **English**).
 
 **See *when* markets actually move — not just where they closed.**
-Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** market intelligence platform built for traders, learners, and engineers who want full ownership of their historical intraday data, **private multi-user portfolio workspaces**, and **statistical time-of-day clarity** across **58 global instruments** (USA, Germany DAX 40, Poland GPW, Crypto 24/7, Japan, Korea, Hong Kong, Saudi Arabia & iShares Biotech ETF `IBB`).
+Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** market intelligence platform built for traders, learners, and engineers who want full ownership of their historical intraday data, **private multi-user portfolio workspaces**, and **statistical time-of-day clarity** across **61 global instruments** (USA, Germany DAX 40, Poland GPW, Crypto 24/7, **Gold & Crude Oil Futures**, Japan, Korea, Hong Kong, Saudi Arabia & iShares Biotech ETF `IBB`).
 
 ---
 
@@ -60,6 +60,11 @@ Under the hood, Stock Market Tracker includes a **zero-dependency C++20 suite** 
 ---
 
 ## Release Highlights
+
+### v6.4
+- **Master-Only Starter Data Management (`/sources`, `/investor`):** Only **Master (Slot #1)** can remove or restore the full starter dataset (61 stocks, ETFs, crypto, gold & oil) or stop/start background collection (`HTTP 403` enforced for Slave profiles). Removing asks whether to keep collecting silently in the background or pause; restoring asks whether to merge with custom instruments or save a dated JSON backup (`logs/backups/`) first without ever deleting candle history.
+- **Gold & Crude Oil Futures (`GC=F`, `CL=F`, `BZ=F`):** Added to the starter catalog with a dedicated **`Commodities (Gold/Oil)`** filter tab on `/home`.
+- **Per-Source `Show` & `Collect (BG)` Switches:** Independent toggles let logged-in users display an instrument without collecting, or collect silently while hidden from `/home`.
 
 ### v6.3
 - **Per-Profile Saved Workspace:** Starred symbols (`★`), chart style (`bars`/`donuts`/`columns`), grid (`1/2/3 col`), sort mode, market filter, Spotlight, and deck state persist per PIN profile in MariaDB (`investor_profiles.prefs_json`) with live log events in the top ticker bar.

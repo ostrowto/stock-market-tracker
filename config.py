@@ -150,6 +150,22 @@ def resolve_market_profile(symbol, mic=None, exchange=None, currency=None):
             "secondary_index_name": "Ethereum",
         }
 
+    if sym.endswith("=F") or m in ("CMX", "NYM", "COMEX", "NYMEX", "CBT", "ICE") or ex in ("CMX", "NYM", "COMEX", "NYMEX"):
+        return {
+            "market": "COMMODITIES",
+            "label": "Commodities (Gold / Oil)",
+            "tz": NY_TZ,
+            "tz_name": "America/New_York",
+            "pre_range": None,
+            "reg_range": "Futures (COMEX / NYMEX · ET)",
+            "post_range": None,
+            "expected_hours": 23,
+            "index_symbol": "GC=F",
+            "index_name": "Gold Futures",
+            "secondary_index": "CL=F",
+            "secondary_index_name": "WTI Crude Oil",
+        }
+
     if sym.endswith(".WA") or m == "XWAR" or cur == "PLN":
         return {
             "market": "GPW",

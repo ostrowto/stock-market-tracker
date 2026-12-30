@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -12,26 +12,111 @@
     h1 { margin:0 0 12px; font-size:clamp(1.4rem,3vw,1.95rem); }
     h2 { margin:0 0 10px; font-size:1.05rem; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
     .row-form { display:grid; grid-template-columns:1fr 240px auto; gap:8px; }
-    input { width:100%; border:1px solid var(--line); border-radius:9px; background:var(--card); padding:8px 11px; font-size:.88rem; color:var(--ink); }
+    input[type="text"], input[type="url"], input:not([type]) { width:100%; border:1px solid var(--line); border-radius:9px; background:var(--card); padding:7px 10px; font-size:.86rem; color:var(--ink); box-sizing:border-box; }
     .search-results { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
     .search-chip { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:6px 11px; font-size:.82rem; cursor:pointer; }
     .search-chip:hover { border-color:var(--accent); }
     .wrap { overflow-x:auto; }
-    table { width:100%; border-collapse:collapse; font-size:.83rem; }
+    table { width:100%; border-collapse:collapse; font-size:.82rem; }
     th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
-    th { background:#eadcc1; white-space:nowrap; }
-    tr[draggable="true"] { transition:background .12s ease; }
+    th { background:#eadcc1; white-space:nowrap; font-size:.76rem; }
+    tr[draggable="true"] { transition:background .12s ease, opacity .15s ease; }
     tr.dragging { opacity:.45; background:#e7dac0; }
     tr.drag-over td { border-top:2.5px solid var(--accent); }
+    tr.is-hidden { opacity:.68; }
+    tr.is-paused { background:#f5efe3; }
     .drag-handle { cursor:grab; user-select:none; color:var(--muted); font-size:1rem; padding:0 4px; font-weight:700; }
     .drag-handle:active { cursor:grabbing; }
     .order-btns { display:flex; align-items:center; gap:3px; white-space:nowrap; }
     .ord-btn { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:6px; padding:2px 6px; font-size:.75rem; cursor:pointer; line-height:1.2; }
     .ord-btn:hover { border-color:var(--accent); }
     .actions { display:flex; gap:4px; flex-wrap:wrap; }
-    .badge { font-size:.69rem; font-weight:700; padding:2px 7px; border-radius:999px; background:#e7dac0; text-transform:uppercase; }
+    .badge { font-size:.67rem; font-weight:800; padding:2px 7px; border-radius:999px; background:#e7dac0; text-transform:uppercase; white-space:nowrap; display:inline-block; }
+    .b-master { background:#3f3528; color:#f7e4b5; }
+    .b-lock { background:#f7ebd1; color:#8f5e00; }
+    .b-starter { background:#efe2c6; color:#5a4320; border:1px solid #d4be96; }
+    .b-custom { background:var(--up-bg); color:var(--up); border:1px solid #a8d4b2; }
     .order-status { font-size:.78rem; color:var(--up); font-weight:700; min-height:1em; }
     .order-hint { font-size:.78rem; color:var(--muted); margin:0 0 8px; }
+
+    /* Master Starter Panel */
+    .starter-panel {
+      background:linear-gradient(135deg,#fffaf0,#f3e8d2);
+      border:1.5px solid var(--accent);
+    }
+    .starter-panel.locked {
+      background:var(--soft);
+      border:1px solid var(--line);
+    }
+    .starter-kpis {
+      display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 12px;
+    }
+    .st-pill {
+      background:var(--card); border:1px solid var(--line); border-radius:10px;
+      padding:6px 11px; font-size:.79rem; display:flex; align-items:center; gap:6px;
+    }
+    .st-pill strong { font-size:.92rem; color:var(--ink); }
+    .starter-actions { display:flex; flex-wrap:wrap; align-items:center; gap:9px; }
+    .btn.warn-outline { border-color:#b24a38; color:#8e2a1b; background:#fff6f4; }
+    .btn.warn-outline:hover:not(:disabled) { background:#fce6e2; }
+    .btn:disabled { opacity:.5; cursor:not-allowed; }
+    .lock-banner {
+      background:#f7ebd1; border-left:4px solid #b8860b; padding:9px 12px;
+      border-radius:8px; font-size:.82rem; color:#5a4300; margin-top:10px;
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;
+    }
+    .backups-box {
+      margin-top:12px; border-top:1px dashed var(--line); padding-top:10px; font-size:.79rem;
+    }
+    .backup-row {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;
+      background:var(--card); border:1px solid var(--line); border-radius:8px;
+      padding:6px 10px; margin-top:5px;
+    }
+    .msg-bar { font-size:.82rem; font-weight:700; min-height:1em; margin-top:8px; }
+    .msg-bar.ok { color:var(--up); } .msg-bar.err { color:var(--down); }
+
+    /* Toggle switches */
+    .sw-wrap { display:inline-flex; align-items:center; gap:5px; cursor:pointer; user-select:none; white-space:nowrap; }
+    .sw-wrap.disabled { opacity:.48; cursor:not-allowed; }
+    .sw { position:relative; display:inline-block; width:34px; height:19px; flex:0 0 34px; }
+    .sw input { opacity:0; width:0; height:0; position:absolute; }
+    .sw-slider {
+      position:absolute; inset:0; background:#cbbda4; border-radius:999px; transition:.15s;
+    }
+    .sw-slider::before {
+      content:""; position:absolute; height:13px; width:13px; left:3px; bottom:3px;
+      background:#fffdf8; border-radius:50%; transition:.15s; box-shadow:0 1px 2px rgba(0,0,0,.22);
+    }
+    .sw input:checked + .sw-slider { background:var(--up); }
+    .sw input:checked + .sw-slider::before { transform:translateX(15px); }
+    .sw.collect input:checked + .sw-slider { background:var(--accent); }
+    .sw-lbl { font-size:.7rem; font-weight:700; color:var(--muted); min-width:24px; }
+    .sw-wrap input:checked ~ .sw-lbl { color:var(--ink); }
+
+    /* Modals */
+    .modal-bg {
+      position:fixed; inset:0; background:rgba(40,32,22,.6); backdrop-filter:blur(2px);
+      display:none; align-items:center; justify-content:center; z-index:1000; padding:16px;
+    }
+    .modal-bg.open { display:flex; }
+    .modal-card {
+      background:#fcf7ec; border:2px solid var(--accent); border-radius:16px;
+      max-width:560px; width:100%; padding:20px; box-shadow:0 18px 48px rgba(0,0,0,.28);
+    }
+    .modal-card h3 { margin:0 0 6px; font-size:1.18rem; }
+    .modal-card p { font-size:.86rem; line-height:1.48; color:var(--ink); margin:0 0 12px; }
+    .choice-card {
+      display:block; width:100%; text-align:left; background:var(--card);
+      border:1.5px solid var(--line); border-radius:12px; padding:12px 14px;
+      margin-bottom:9px; cursor:pointer; transition:all .12s ease; color:var(--ink);
+    }
+    .choice-card:hover { border-color:var(--accent); background:#fff7e6; }
+    .choice-card.danger:hover { border-color:#b24a38; background:#fff4f2; }
+    .choice-title { font-weight:800; font-size:.93rem; margin-bottom:3px; display:flex; align-items:center; gap:6px; }
+    .choice-desc { font-size:.8rem; color:var(--muted); line-height:1.42; }
+    .modal-foot { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+
     @media(max-width:760px) { .row-form { grid-template-columns:1fr; } }
   </style>
 </head>
@@ -40,10 +125,71 @@
 <main class="smt-page">
   <h1 data-i18n="src_title">Manage Data Sources</h1>
 
+  <!-- Master-Only Starter Data Management Panel -->
+  <section class="panel starter-panel {% if not is_master %}locked{% endif %}" id="starter-panel">
+    <h2>
+      <span id="st-title">Starter Dataset Controls (Stocks, ETFs, Crypto, Gold & Oil)</span>
+      {% if is_master %}
+        <span class="badge b-master">👑 MASTER · Slot #1 ({{ auth_name }})</span>
+      {% elif is_authenticated %}
+        <span class="badge b-lock">🔒 Slave / Read-Only · Slot #{{ auth_slot }} ({{ auth_name }})</span>
+      {% else %}
+        <span class="badge b-lock">🔒 Guest · Login Required</span>
+      {% endif %}
+    </h2>
+    <div class="starter-kpis" id="starter-kpis">
+      <div class="st-pill"><span id="lbl-st-cat">Starter set</span>: <strong id="kpi-st-total">{{ starter_status.starter_total }}</strong> / {{ starter_status.catalog_size }}</div>
+      <div class="st-pill"><span id="lbl-st-vis">Shown on Home</span>: <strong id="kpi-st-vis">{{ starter_status.starter_visible }}</strong></div>
+      <div class="st-pill"><span id="lbl-st-col">Collecting in BG</span>: <strong id="kpi-st-col">{{ starter_status.starter_collecting }}</strong></div>
+      <div class="st-pill"><span id="lbl-st-cus">Custom assets</span>: <strong id="kpi-cus-total">{{ starter_status.custom_total }}</strong> (<span id="kpi-cus-vis">{{ starter_status.custom_visible }}</span> <span id="lbl-st-shown-short">shown</span> · <span id="kpi-cus-col">{{ starter_status.custom_collecting }}</span> <span id="lbl-st-col-short">collecting</span>)</div>
+    </div>
+
+    <div class="starter-actions">
+      <button class="btn warn-outline" type="button" id="btn-remove-starter" {% if not is_master %}disabled{% endif %} onclick="openRemoveModal()">
+        <span id="lbl-btn-remove">Remove Starter Data…</span>
+      </button>
+      <button class="btn primary" type="button" id="btn-restore-starter" {% if not is_master %}disabled{% endif %} onclick="openRestoreModal()">
+        <span id="lbl-btn-restore">Restore Starter Data…</span>
+      </button>
+      <span class="order-hint" style="margin:0" id="lbl-st-note">Candle history in MariaDB is never hard-deleted by these switches.</span>
+    </div>
+
+    {% if not is_master %}
+    <div class="lock-banner">
+      <span id="lbl-lock-msg">
+        {% if is_authenticated %}
+          Only <strong>Master (Slot #1)</strong> can remove/restore starter data or stop background collection. As a Slave profile, you can control only the <strong>Show</strong> switch for dashboard visibility.
+        {% else %}
+          Log in with a profile PIN in <strong>Investor Zone</strong> to toggle <strong>Show</strong>, or sign in as <strong>Master (Slot #1)</strong> to manage starter data and background collection.
+        {% endif %}
+      </span>
+      <a class="btn" href="/investor" id="lbl-lock-btn">Open Investor Zone →</a>
+    </div>
+    {% endif %}
+
+    <div class="msg-bar" id="starter-msg"></div>
+
+    <div class="backups-box" id="backups-box"{% if not starter_status.backups %} style="display:none"{% endif %}>
+      <strong id="lbl-backups-title">Saved dated backups (logs/backups/)</strong>
+      <div id="backups-list">
+        {% for b in starter_status.backups %}
+          <div class="backup-row">
+            <span><code>{{ b.filename }}</code> · {{ b.instrument_count if b.instrument_count is not none else '?' }} assets ({{ b.custom_count if b.custom_count is not none else '?' }} custom)</span>
+            {% if is_master %}
+              <a class="btn" style="padding:3px 9px;font-size:.75rem" href="/api/sources/backups/{{ b.filename }}">JSON ↓</a>
+            {% else %}
+              <span class="badge b-lock">Master only</span>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
   <section class="panel">
     <h2 data-i18n="src_search_title">Quick Search (Yahoo Finance)</h2>
     <div style="display:flex;gap:8px">
-      <input id="yahoo-q" data-i18n-ph="src_search_ph" placeholder="Enter name or ticker, e.g. AAPL, NVDA, PKO.WA, SAP.DE…">
+      <input id="yahoo-q" data-i18n-ph="src_search_ph" placeholder="Enter name or ticker, e.g. AAPL, NVDA, GC=F, CL=F, PKO.WA, SAP.DE…">
       <button class="btn primary" type="button" onclick="searchYahoo()" data-i18n="src_search_btn">Search</button>
     </div>
     <div class="search-results" id="yahoo-results"></div>
@@ -60,13 +206,16 @@
 
   <section class="panel">
     <h2>
-      <span><span data-i18n="src_list_title">Active Sources</span> ({{ instruments|length }})</span>
+      <span><span data-i18n="src_list_title">Managed Sources</span> ({{ instruments|length }})</span>
       <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <span class="order-status" id="order-status"></span>
         <button class="btn" type="button" onclick="sortRowsAZ()" data-i18n="src_sort_az">Sort A–Z</button>
         <button class="btn primary" type="button" onclick="persistOrder()" data-i18n="src_save_order">Save Order</button>
       </span>
     </h2>
+    <p class="order-hint" id="lbl-flags-hint">
+      <strong>Show</strong> controls visibility on Home. <strong>Collect</strong> (Master only) controls background data fetching in MariaDB — you can display an instrument without collecting, or collect silently while hidden.
+    </p>
     <p class="order-hint" data-i18n="src_reorder_hint">Drag rows by ⠿ or use ↑ / ↓ arrows to set your custom display order on the Home screen.</p>
     <div class="wrap">
       <table>
@@ -75,9 +224,12 @@
             <th>#</th>
             <th data-i18n="src_order_col">Order</th>
             <th>Ticker</th>
+            <th id="th-origin">Type</th>
             <th data-i18n="nav_sources">Source</th>
             <th>FX</th>
             <th>Candles</th>
+            <th id="th-show">Show</th>
+            <th id="th-collect">Collect (BG)</th>
             <th>Name</th>
             <th>URL</th>
             <th>Actions</th>
@@ -85,7 +237,11 @@
         </thead>
         <tbody id="src-tbody">
         {% for inst in instruments %}
-          <tr data-id="{{ inst.id }}" data-name="{{ inst.name|lower }}" draggable="true">
+          <tr data-id="{{ inst.id }}"
+              data-name="{{ inst.name|lower }}"
+              data-default="{{ 1 if inst.is_default else 0 }}"
+              class="{% if not inst.main_view %}is-hidden{% endif %} {% if not inst.active %}is-paused{% endif %}"
+              draggable="true">
             <td class="pos-cell"><strong>{{ loop.index }}</strong></td>
             <td class="order-btns">
               <span class="drag-handle" title="Drag to reorder">⠿</span>
@@ -93,15 +249,40 @@
               <button class="ord-btn" type="button" onclick="moveRow(this, 1)" title="Move down">↓</button>
             </td>
             <td><strong><a href="/instrument/{{ inst.id }}?tf=1m&mode=session" style="color:var(--accent)">{{ inst.symbol }}</a></strong></td>
+            <td>
+              {% if inst.is_default %}
+                <span class="badge b-starter" data-origin-badge="starter">Starter</span>
+              {% else %}
+                <span class="badge b-custom" data-origin-badge="custom">Custom</span>
+              {% endif %}
+            </td>
             <td><span class="badge">{{ inst.mic or inst.source }}</span></td>
             <td>{{ inst.currency or '—' }}</td>
             <td><strong>{{ inst.candle_count }}</strong></td>
+            <td>
+              <label class="sw-wrap {% if not is_authenticated %}disabled{% endif %}" title="{{ 'Show/hide on Home dashboard' if is_authenticated else 'Login in Investor Zone to toggle Show' }}">
+                <span class="sw">
+                  <input type="checkbox" class="flag-show" data-id="{{ inst.id }}" {% if inst.main_view %}checked{% endif %} {% if not is_authenticated %}disabled{% endif %} onchange="toggleFlag({{ inst.id }}, 'main_view', this)">
+                  <span class="sw-slider"></span>
+                </span>
+                <span class="sw-lbl">{{ 'ON' if inst.main_view else 'OFF' }}</span>
+              </label>
+            </td>
+            <td>
+              <label class="sw-wrap {% if not is_master %}disabled{% endif %}" title="{{ 'Master: start/stop background collection' if is_master else 'Locked: Master (Slot #1) only' }}">
+                <span class="sw collect">
+                  <input type="checkbox" class="flag-collect" data-id="{{ inst.id }}" {% if inst.active %}checked{% endif %} {% if not is_master %}disabled{% endif %} onchange="toggleFlag({{ inst.id }}, 'active', this)">
+                  <span class="sw-slider"></span>
+                </span>
+                <span class="sw-lbl">{{ 'ON' if inst.active else 'OFF' }}</span>
+              </label>
+            </td>
             <td><input name="name" value="{{ inst.name }}"></td>
             <td><input name="url" value="{{ inst.url or '' }}"></td>
             <td class="actions">
               <button class="btn" type="button" onclick="saveRow(this)">Save</button>
-              <button class="btn" type="button" onclick="deleteRow(this, false)">Hide</button>
-              <button class="btn danger" type="button" onclick="deleteRow(this, true)">Purge</button>
+              <button class="btn" type="button" onclick="deleteRow(this, false)">Remove</button>
+              <button class="btn danger" type="button" {% if not is_master %}disabled title="Master only"{% endif %} onclick="deleteRow(this, true)">Purge</button>
             </td>
           </tr>
         {% endfor %}
@@ -110,11 +291,282 @@
     </div>
   </section>
 </main>
+
+<!-- Modal: Remove Starter Data -->
+<div class="modal-bg" id="remove-starter-modal" role="dialog" aria-modal="true" aria-labelledby="rm-title">
+  <div class="modal-card">
+    <h3 id="rm-title">Remove Starter Data from Dashboard?</h3>
+    <p id="rm-desc">All starter assets (stocks, ETFs, crypto, gold &amp; oil) will be hidden from Home so you can build a clean custom list. Choose what happens to background collection in MariaDB:</p>
+    <button type="button" class="choice-card" onclick="executeRemoveStarter(true)">
+      <div class="choice-title" id="rm-opt1-t">Keep collecting in the background</div>
+      <div class="choice-desc" id="rm-opt1-d">Hides starter assets from Home, but keeps fetching candles quietly. When you restore them later, all accumulated history is already waiting.</div>
+    </button>
+    <button type="button" class="choice-card danger" onclick="executeRemoveStarter(false)">
+      <div class="choice-title" id="rm-opt2-t">Stop collecting in the background</div>
+      <div class="choice-desc" id="rm-opt2-d">Hides starter assets from Home and pauses fetching them completely. When you restore them later, they return without candles from the paused period.</div>
+    </button>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModals()" id="rm-cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Restore Starter Data -->
+<div class="modal-bg" id="restore-starter-modal" role="dialog" aria-modal="true" aria-labelledby="rs-title">
+  <div class="modal-card">
+    <h3 id="rs-title">Restore Starter Data</h3>
+    <p id="rs-desc">How should the default starter set (stocks, ETFs, crypto, gold &amp; oil) be restored relative to your existing custom instruments?</p>
+    <button type="button" class="choice-card" onclick="executeRestoreStarter('merge')">
+      <div class="choice-title" id="rs-opt1-t">Add starter assets to my existing list</div>
+      <div class="choice-desc" id="rs-opt1-d">Keeps all your custom instruments visible and collecting, and adds / reactivates all starter assets alongside them.</div>
+    </button>
+    <button type="button" class="choice-card" onclick="executeRestoreStarter('snapshot_and_replace')">
+      <div class="choice-title" id="rs-opt2-t">Save dated backup of existing set first, then restore starter set</div>
+      <div class="choice-desc" id="rs-opt2-d">Exports a dated JSON snapshot of your current instruments (with today's date <strong id="rs-today-date"></strong>) to <code>logs/backups/</code>, pauses/hides custom rows without deleting candles, and restores the full starter set.</div>
+    </button>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModals()" id="rs-cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
 <script>
+const IS_MASTER = {{ 'true' if is_master else 'false' }};
+const IS_AUTH = {{ 'true' if is_authenticated else 'false' }};
 const tbody = document.getElementById('src-tbody');
 const statusEl = document.getElementById('order-status');
+const starterMsg = document.getElementById('starter-msg');
 let dragSrc = null;
 let saveTimer = null;
+
+const SRC_TX = {
+  en: {
+    st_title: 'Starter Dataset Controls (Stocks, ETFs, Crypto, Gold & Oil)',
+    st_cat: 'Starter set', st_vis: 'Shown on Home', st_col: 'Collecting in BG',
+    st_cus: 'Custom assets', st_shown_s: 'shown', st_col_s: 'collecting',
+    btn_rm: 'Remove Starter Data…', btn_rs: 'Restore Starter Data…',
+    st_note: 'Candle history in MariaDB is never hard-deleted by these switches.',
+    backups: 'Saved dated backups (logs/backups/)',
+    flags_hint: '<strong>Show</strong> controls visibility on Home. <strong>Collect</strong> (Master only) controls background data fetching in MariaDB — you can display an instrument without collecting, or collect silently while hidden.',
+    th_origin: 'Type', th_show: 'Show', th_collect: 'Collect (BG)',
+    b_starter: 'Starter', b_custom: 'Custom',
+    rm_t: 'Remove Starter Data from Dashboard?',
+    rm_d: 'All starter assets (stocks, ETFs, crypto, gold & oil) will be hidden from Home so you can add your own list. Choose what happens to background collection in MariaDB:',
+    rm_o1t: 'Keep collecting in the background',
+    rm_o1d: 'Hides starter assets from Home, but keeps fetching candles quietly. When restored later, all accumulated history is preserved.',
+    rm_o2t: 'Stop collecting in the background',
+    rm_o2d: 'Hides starter assets from Home and stops fetching them. When restored later, they return without candles from the paused period.',
+    rs_t: 'Restore Starter Data',
+    rs_d: 'How should the default starter set (stocks, ETFs, crypto, gold & oil) be restored relative to your existing custom instruments?',
+    rs_o1t: 'Add starter assets to my existing list',
+    rs_o1d: 'Keeps all your custom instruments visible and collecting, and adds / reactivates all starter assets alongside them.',
+    rs_o2t: 'Save dated backup of existing set first, then restore starter set',
+    rs_o2d: 'Writes a dated JSON snapshot ({date}) into logs/backups/, hides & pauses custom rows without deleting candles, and restores the full starter set.',
+    cancel: 'Cancel',
+    lock_slave: 'Only <strong>Master (Slot #1)</strong> can remove/restore starter data or stop background collection. As a Slave profile, you can toggle only the <strong>Show</strong> switch.',
+    lock_guest: 'Log in with a profile PIN in <strong>Investor Zone</strong> to toggle <strong>Show</strong>, or sign in as <strong>Master (Slot #1)</strong> to manage starter data and background collection.',
+    lock_btn: 'Open Investor Zone →',
+  },
+  pl: {
+    st_title: 'Zarządzanie zestawem startowym (Spółki, ETF, Krypto, Złoto i Ropa)',
+    st_cat: 'Zestaw startowy', st_vis: 'Widoczne na Start', st_col: 'Zbieranie w tle',
+    st_cus: 'Własne walory', st_shown_s: 'widoczne', st_col_s: 'zbierane',
+    btn_rm: 'Usuń dane startowe…', btn_rs: 'Przywróć dane startowe…',
+    st_note: 'Historia świec w MariaDB nigdy nie jest kasowana przez te przełączniki.',
+    backups: 'Zapisane kopie zapasowe z datą (logs/backups/)',
+    flags_hint: '<strong>Pokaż</strong> steruje widocznością na stronie głównej. <strong>Zbieraj</strong> (tylko Master) steruje pobieraniem danych w tle — możesz wyświetlać walor bez zbierania albo zbierać dane w tle bez wyświetlania.',
+    th_origin: 'Typ', th_show: 'Pokaż', th_collect: 'Zbieraj (tło)',
+    b_starter: 'Startowy', b_custom: 'Własny',
+    rm_t: 'Usunąć dane startowe z pulpitu?',
+    rm_d: 'Wszystkie walory startowe (spółki, ETF, krypto, złoto i ropa) znikną z ekranu głównego, abyś mógł dodać własne. Wybierz, co ma się stać z pobieraniem danych w tle:',
+    rm_o1t: 'Pobieraj dane startowe nadal w tle',
+    rm_o1d: 'Ukrywa walory startowe ze strony głównej, ale dalej zbiera świece w tle. Po przywróceniu cała zgromadzona historia będzie gotowa.',
+    rm_o2t: 'Przestań pobierać dane startowe w tle',
+    rm_o2d: 'Ukrywa walory startowe i zatrzymuje pobieranie. Po późniejszym przywróceniu pojawią się bez danych z okresu przerwy.',
+    rs_t: 'Przywróć dane startowe',
+    rs_d: 'W jaki sposób przywrócić domyślny zestaw (spółki, ETF, krypto, złoto i ropa) względem Twoich obecnych spółek?',
+    rs_o1t: 'Dodaj spółki domyślne do istniejących',
+    rs_o1d: 'Zachowuje wszystkie dodane przez Ciebie spółki i dołącza / włącza z powrotem cały zestaw startowy.',
+    rs_o2t: 'Zapisz istniejące z datą ({date}) i przywróć domyślne',
+    rs_o2d: 'Zapisuje kopię zapasową JSON z dzisiejszą datą ({date}) w logs/backups/, ukrywa i wstrzymuje własne spółki bez usuwania świec, po czym przywraca zestaw startowy.',
+    cancel: 'Anuluj',
+    lock_slave: 'Tylko <strong>Master (Slot #1)</strong> może usuwać/przywracać dane startowe i zatrzymywać pobieranie w tle. Konto Slave nie może o tym decydować (ma tylko przełącznik <strong>Pokaż</strong>).',
+    lock_guest: 'Zaloguj się PIN-em w <strong>Strefie Inwestora</strong>, aby zmieniać <strong>Pokaż</strong>, albo jako <strong>Master (Slot #1)</strong>, aby zarządzać danymi startowymi i zbieraniem w tle.',
+    lock_btn: 'Otwórz Strefę Inwestora →',
+  },
+  de: {
+    st_title: 'Starter-Datensatz (Aktien, ETFs, Krypto, Gold & Öl)',
+    st_cat: 'Starter-Set', st_vis: 'Auf Start sichtbar', st_col: 'Im Hintergrund',
+    st_cus: 'Eigene Werte', st_shown_s: 'sichtbar', st_col_s: 'erfasst',
+    btn_rm: 'Starter-Daten entfernen…', btn_rs: 'Starter-Daten wiederherstellen…',
+    st_note: 'Kerzenhistorie in MariaDB wird durch diese Schalter niemals gelöscht.',
+    backups: 'Gespeicherte Backups mit Datum (logs/backups/)',
+    flags_hint: '<strong>Anzeigen</strong> steuert die Sichtbarkeit auf der Startseite. <strong>Erfassen</strong> (nur Master) steuert die Hintergrund-Datenerfassung in MariaDB.',
+    th_origin: 'Typ', th_show: 'Anzeigen', th_collect: 'Erfassen (HG)',
+    b_starter: 'Starter', b_custom: 'Eigen',
+    rm_t: 'Starter-Daten vom Dashboard entfernen?',
+    rm_d: 'Alle Starter-Werte (Aktien, ETFs, Krypto, Gold & Öl) werden ausgeblendet. Wählen Sie das Verhalten für die Hintergrund-Erfassung:',
+    rm_o1t: 'Weiterhin im Hintergrund erfassen',
+    rm_o1d: 'Blendet Starter-Werte aus, sammelt aber still weiter Kerzen. Nach Wiederherstellung bleibt die gesamte Historie erhalten.',
+    rm_o2t: 'Hintergrund-Erfassung stoppen',
+    rm_o2d: 'Blendet Starter-Werte aus und stoppt das Abrufen. Nach Wiederherstellung fehlen die Kerzen aus dem pausierten Zeitraum.',
+    rs_t: 'Starter-Daten wiederherstellen',
+    rs_d: 'Wie soll das Starter-Set (Aktien, ETFs, Krypto, Gold & Öl) im Verhältnis zu Ihren eigenen Werten wiederhergestellt werden?',
+    rs_o1t: 'Starter-Werte zur bestehenden Liste hinzufügen',
+    rs_o1d: 'Behält alle eigenen Instrumente und fügt das komplette Starter-Set wieder hinzu.',
+    rs_o2t: 'Aktuelle Liste mit Datum ({date}) sichern & Starter wiederherstellen',
+    rs_o2d: 'Erstellt ein datiertes JSON-Backup ({date}) in logs/backups/, pausiert eigene Zeilen ohne Datenverlust und stellt das Starter-Set wieder her.',
+    cancel: 'Abbrechen',
+    lock_slave: 'Nur <strong>Master (Slot #1)</strong> darf Starter-Daten entfernen/wiederherstellen oder die Hintergrund-Erfassung stoppen. Slave-Profile können nur <strong>Anzeigen</strong> umschalten.',
+    lock_guest: 'In der <strong>Anleger-Zone</strong> per PIN anmelden, um <strong>Anzeigen</strong> umzuschalten, oder als <strong>Master (Slot #1)</strong> Starter-Daten verwalten.',
+    lock_btn: 'Anleger-Zone öffnen →',
+  }
+};
+
+function todayIso() {
+  const d = new Date();
+  return d.toISOString().slice(0, 10);
+}
+
+function applySrcTexts() {
+  const lang = (window.SMT_I18N && window.SMT_I18N.getLang) ? window.SMT_I18N.getLang() : 'en';
+  const T = SRC_TX[lang] || SRC_TX.en;
+  const td = todayIso();
+  const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  const setH = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+  setT('st-title', T.st_title);
+  setT('lbl-st-cat', T.st_cat);
+  setT('lbl-st-vis', T.st_vis);
+  setT('lbl-st-col', T.st_col);
+  setT('lbl-st-cus', T.st_cus);
+  setT('lbl-st-shown-short', T.st_shown_s);
+  setT('lbl-st-col-short', T.st_col_s);
+  setT('lbl-btn-remove', T.btn_rm);
+  setT('lbl-btn-restore', T.btn_rs);
+  setT('lbl-st-note', T.st_note);
+  setT('lbl-backups-title', T.backups);
+  setH('lbl-flags-hint', T.flags_hint);
+  setT('th-origin', T.th_origin);
+  setT('th-show', T.th_show);
+  setT('th-collect', T.th_collect);
+  document.querySelectorAll('[data-origin-badge="starter"]').forEach(el => el.textContent = T.b_starter);
+  document.querySelectorAll('[data-origin-badge="custom"]').forEach(el => el.textContent = T.b_custom);
+  setT('rm-title', T.rm_t); setT('rm-desc', T.rm_d);
+  setT('rm-opt1-t', T.rm_o1t); setT('rm-opt1-d', T.rm_o1d);
+  setT('rm-opt2-t', T.rm_o2t); setT('rm-opt2-d', T.rm_o2d);
+  setT('rm-cancel', T.cancel);
+  setT('rs-title', T.rs_t); setT('rs-desc', T.rs_d);
+  setT('rs-opt1-t', T.rs_o1t); setT('rs-opt1-d', T.rs_o1d);
+  setT('rs-opt2-t', T.rs_o2t.replace('{date}', td));
+  setH('rs-opt2-d', T.rs_o2d.replace('{date}', `<strong id="rs-today-date">${td}</strong>`));
+  setT('rs-cancel', T.cancel);
+  if (!IS_MASTER) {
+    setH('lbl-lock-msg', IS_AUTH ? T.lock_slave : T.lock_guest);
+    setT('lbl-lock-btn', T.lock_btn);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', applySrcTexts);
+window.addEventListener('smt:lang', applySrcTexts);
+
+function setStarterMsg(text, ok) {
+  starterMsg.className = 'msg-bar ' + (ok ? 'ok' : 'err');
+  starterMsg.textContent = text;
+}
+
+function updateStarterKpis(st) {
+  if (!st) return;
+  document.getElementById('kpi-st-total').textContent = st.starter_total;
+  document.getElementById('kpi-st-vis').textContent = st.starter_visible;
+  document.getElementById('kpi-st-col').textContent = st.starter_collecting;
+  document.getElementById('kpi-cus-total').textContent = st.custom_total;
+  document.getElementById('kpi-cus-vis').textContent = st.custom_visible;
+  document.getElementById('kpi-cus-col').textContent = st.custom_collecting;
+}
+
+function openRemoveModal() {
+  if (!IS_MASTER) return;
+  document.getElementById('remove-starter-modal').classList.add('open');
+}
+function openRestoreModal() {
+  if (!IS_MASTER) return;
+  const dtEl = document.getElementById('rs-today-date');
+  if (dtEl) dtEl.textContent = todayIso();
+  document.getElementById('restore-starter-modal').classList.add('open');
+}
+function closeModals() {
+  document.getElementById('remove-starter-modal').classList.remove('open');
+  document.getElementById('restore-starter-modal').classList.remove('open');
+}
+
+async function executeRemoveStarter(collectInBg) {
+  closeModals();
+  setStarterMsg('Updating starter dataset…', true);
+  try {
+    const r = await fetch('/api/sources/starter-remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collect_in_bg: collectInBg })
+    });
+    const d = await r.json();
+    if (!r.ok) { setStarterMsg(d.error || 'Error', false); return; }
+    setStarterMsg(`✓ Hidden ${d.affected} starter assets (${collectInBg ? 'background collection ON' : 'background collection STOPPED'}).`, true);
+    if (window.SMT_SHELL?.refreshNow) window.SMT_SHELL.refreshNow();
+    setTimeout(() => location.reload(), 550);
+  } catch (e) {
+    setStarterMsg('Network error.', false);
+  }
+}
+
+async function executeRestoreStarter(mode) {
+  closeModals();
+  setStarterMsg('Restoring starter dataset…', true);
+  try {
+    const r = await fetch('/api/sources/starter-restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode })
+    });
+    const d = await r.json();
+    if (!r.ok) { setStarterMsg(d.error || 'Error', false); return; }
+    const bMsg = d.backup ? ` Backup saved: ${d.backup.filename} (${d.archived_custom} custom paused).` : ' Merged with existing custom assets.';
+    setStarterMsg(`✓ Starter dataset restored (+${d.restored.created} new, ${d.restored.reactivated} reactivated).${bMsg}`, true);
+    if (window.SMT_SHELL?.refreshNow) window.SMT_SHELL.refreshNow();
+    setTimeout(() => location.reload(), 750);
+  } catch (e) {
+    setStarterMsg('Network error.', false);
+  }
+}
+
+async function toggleFlag(id, field, checkbox) {
+  const prev = !checkbox.checked;
+  const body = {};
+  body[field] = checkbox.checked;
+  const lbl = checkbox.closest('.sw-wrap').querySelector('.sw-lbl');
+  const tr = checkbox.closest('tr');
+  try {
+    const r = await fetch(`/api/instruments/${id}/flags`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      checkbox.checked = prev;
+      setStarterMsg(d.error || 'Permission denied.', false);
+      return;
+    }
+    if (lbl) lbl.textContent = checkbox.checked ? 'ON' : 'OFF';
+    if (field === 'main_view') tr.classList.toggle('is-hidden', !checkbox.checked);
+    if (field === 'active') tr.classList.toggle('is-paused', !checkbox.checked);
+    updateStarterKpis(d.starter_status);
+    setStarterMsg(`✓ ${d.instrument.symbol} (${field === 'main_view' ? 'Show' : 'Collect'} = ${checkbox.checked ? 'ON' : 'OFF'})`, true);
+    if (window.SMT_SHELL?.refreshNow) window.SMT_SHELL.refreshNow();
+  } catch (e) {
+    checkbox.checked = prev;
+    setStarterMsg('Network error.', false);
+  }
+}
 
 function renumberRows() {
   Array.from(tbody.querySelectorAll('tr')).forEach((tr, idx) => {
@@ -256,9 +708,10 @@ async function saveRow(btn) {
 
 async function deleteRow(btn, purge) {
   const tr = btn.closest('tr');
-  if (!confirm(purge ? 'Delete instrument AND all candles?' : 'Hide instrument (keep candles)?')) return;
+  if (!confirm(purge ? 'Delete instrument AND all candles?' : 'Remove instrument from list (keep candles)?')) return;
   const r = await fetch(`/api/instruments/${tr.dataset.id}?purge=${purge ? '1' : '0'}`, { method:'DELETE' });
-  if (r.ok) location.reload(); else alert('Error');
+  const d = await r.json().catch(() => ({}));
+  if (r.ok) location.reload(); else alert(d.error || 'Error');
 }
 </script>
 </body>

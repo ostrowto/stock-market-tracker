@@ -1,11 +1,11 @@
-# Stock Market Tracker (DE · v6.3)
+# Stock Market Tracker (DE · v6.4)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) *(Standard)* · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
 > 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
 > Sprachumschalter in der Navigationsleiste: **`EN | PL | DE`** (Standard: **Englisch**).
 
 **Sehen, *wann* sich Märkte wirklich bewegen — nicht nur, wo sie geschlossen haben.**
-Stock Market Tracker ist eine selbst gehostete **Flask + MariaDB + Waitress + C++20**-Analyseplattform für **58 globale Instrumente** (USA, DAX 40, GPW Warschau, Krypto 24/7, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`). Sie vereint eigene historische Intraday-Datenhaltung, **10 private PIN-Benutzerprofile** und eine **marktübergreifende Stundenanalyse** in Warschauer Zeit sowie lokaler Börsenzeit.
+Stock Market Tracker ist eine selbst gehostete **Flask + MariaDB + Waitress + C++20**-Analyseplattform für **61 globale Instrumente** (USA, DAX 40, GPW Warschau, Krypto 24/7, **Gold & Öl-Futures**, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`). Sie vereint eigene historische Intraday-Datenhaltung, **10 private PIN-Benutzerprofile** und eine **marktübergreifende Stundenanalyse** in Warschauer Zeit sowie lokaler Börsenzeit.
 
 ---
 
@@ -36,6 +36,11 @@ Ein abhängigkeitsfreies **C++20-Paket** (`candle_engine.cpp`, `hourly_stats.hpp
 ---
 
 ## Highlights der Versionen
+
+### v6.4
+- **Starter-Datenverwaltung nur für Master (`/sources`, `/investor`):** Nur **Master (Slot #1)** kann das Starter-Set (61 Aktien, ETFs, Krypto, Gold & Öl) entfernen/wiederherstellen und die Hintergrund-Erfassung steuern (`HTTP 403` für Slave-Profile). Mit Wahlmöglichkeit für Hintergrund-Erfassung und datiertem JSON-Backup (`logs/backups/`) ohne Datenverlust.
+- **Gold & Öl (`GC=F`, `CL=F`, `BZ=F`):** Im Starter-Set enthalten mit eigenem Filter **`Rohstoffe (Gold/Öl)`** auf `/home`.
+- **Unabhängige Schalter `Anzeigen` & `Erfassen (HG)`** für jede Zeile auf `/sources`.
 
 ### v6.3
 - **Profilgebundene Speicherung (`prefs_json`):** Favoriten-Sterne, Diagrammtyp, Spaltenanzahl, Sortierung, Filter und Panel-Zustand werden pro PIN-Profil in MariaDB gespeichert und im Log protokolliert.

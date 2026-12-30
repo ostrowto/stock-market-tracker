@@ -1,11 +1,11 @@
-# Stock Market Tracker (PL · v6.3)
+# Stock Market Tracker (PL · v6.4)
 
 > 🌍 **Języki:** [English (README.md)](README.md) *(domyślny)* · **Polski** · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategie:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Historia wersji:** [CHANGELOG.md](CHANGELOG.md)
 > Przełącznik języka w górnym pasku: **`EN | PL | DE`** (domyślnie startuje po **angielsku**).
 
 **Zobacz *kiedy* rynek naprawdę się porusza — nie tylko na jakiej cenie się zamknął.**
-Stock Market Tracker to samodzielnie hostowana platforma analityczna **Flask + MariaDB + Waitress + C++20** stworzona dla inwestorów, pasjonatów danych i inżynierów, którzy chcą budować **własną bazę wiedzy rynkowej**, prowadzić **prywatne profile użytkowników na PIN** i odkrywać **statystyczny rytm godzinowy** na **58 globalnych instrumentach** (USA, DAX 40, GPW, Krypto 24/7, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`).
+Stock Market Tracker to samodzielnie hostowana platforma analityczna **Flask + MariaDB + Waitress + C++20** stworzona dla inwestorów, pasjonatów danych i inżynierów, którzy chcą budować **własną bazę wiedzy rynkowej**, prowadzić **prywatne profile użytkowników na PIN** i odkrywać **statystyczny rytm godzinowy** na **61 globalnych instrumentach** (USA, DAX 40, GPW, Krypto 24/7, **Złoto i Ropa**, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`).
 
 ---
 
@@ -36,6 +36,11 @@ W repozytorium znajduje się **bezzależnościowy silnik C++20** (`candle_engine
 ---
 
 ## Najważniejsze nowości
+
+### v6.4
+- **Zarządzanie danymi startowymi tylko dla Mastera (`/sources`, `/investor`):** wyłącznie **Master (Slot #1)** może usuwać/przywracać zestaw startowy (61 spółek, ETF, krypto, złoto i ropa) oraz włączać/wyłączać zbieranie w tle (`HTTP 403` dla kont Slave). Przy usuwaniu aplikacja pyta, czy dalej pobierać w tle, czy zatrzymać; przy przywracaniu — czy dodać do własnych spółek, czy zapisać datowaną kopię zapasową JSON (`logs/backups/`) bez kasowania świec.
+- **Złoto i Ropa (`GC=F`, `CL=F`, `BZ=F`):** dodane do zestawu startowego z osobnym filtrem **`Surowce (Złoto/Ropa)`** na `/home`.
+- **Niezależne przełączniki `Pokaż` i `Zbieraj (tło)`** na liście `/sources` — możesz wyświetlać walor bez zbierania danych albo zbierać w tle bez wyświetlania.
 
 ### v6.3
 - **Zapis ustawień użytkownika w profilu PIN (`prefs_json`):** zagwiazdkowane spółki (`★`), paski/torciki/słupki, układ `1/2/3 col`, sortowanie, filtr rynku, Fokus i stan panelu zapisywane są bezpośrednio w profilu użytkownika z wpisem w górnych logach.

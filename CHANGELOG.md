@@ -7,6 +7,29 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.4] — Master-Only Starter Data Management, Gold & Oil Commodities & Per-Source Collect/Show Switches
+
+### Added
+- **Gold & Crude Oil Futures in Starter Catalog (`models.py`, `config.py`, `templates/home.html`, `static/i18n.js`)**
+  - Added **Gold Futures (`GC=F`)**, **WTI Crude Oil (`CL=F`)**, and **Brent Crude Oil (`BZ=F`)** to `DEFAULT_INSTRUMENTS` (bringing the starter catalog from 58 → **61 global assets**).
+  - Added a dedicated **`COMMODITIES`** market profile (`CMX`/`NYM`/`COMEX`/`NYMEX`) and EN/PL/DE filter button on `/home` (`Commodities (Gold/Oil)` / `Surowce (Złoto/Ropa)` / `Rohstoffe (Gold/Öl)`).
+  - Added auto-migrated `instruments.is_default` column distinguishing starter entries from custom user-added symbols.
+- **Master-Only Starter Dataset Controls & Dated Backups (`app.py`, `templates/sources.html`, `templates/investor.html`)**
+  - **Strict RBAC:** Only **Master (`Slot #1`)** may remove/restore starter data or change background collection (`active`). Non-Master (`Slots #2–#10`, Slave) receive **HTTP `403 Forbidden`** and see a read-only lock banner; guests receive **HTTP `401`**.
+  - **Remove Starter Data modal (`POST /api/sources/starter-remove`):** hides all starter stocks, ETFs, crypto, gold & oil from `/home` while asking whether to:
+    1. *Keep collecting in background* (`collect_in_bg=true`, `main_view=0, active=1`) — preserves history for instant restore.
+    2. *Stop collecting in background* (`collect_in_bg=false`, `main_view=0, active=0`) — pauses fetching completely.
+  - **Restore Starter Data modal (`POST /api/sources/starter-restore`):** asks whether to:
+    1. *Add starter assets to existing custom ones* (`mode="merge"`).
+    2. *Save dated backup first, then restore starter set* (`mode="snapshot_and_replace"`) — writes `logs/backups/instruments_backup_YYYY-MM-DD_HHMMSS.json` (Master-only download via `GET /api/sources/backups/<filename>`), hides & pauses custom rows without hard-deleting candles, and restores all 61 starter assets.
+  - Added **Starter Data & Background Collection** status/access card inside `/investor` showing live counts and Master vs Slave role status.
+- **Orthogonal Per-Instrument `Show` & `Collect (BG)` Switches (`templates/sources.html`, `app.py`)**
+  - Added independent **`Show` (`main_view`)** and **`Collect (BG)` (`active`, Master-only)** switches on every row of `/sources`, plus `Starter` / `Custom` origin pills.
+  - Decoupled `/home` (`_build_overview_payload`) from `Instrument.active` (now filters `main_view == 1, deleted_at IS NULL`), enabling *display-without-collecting* as well as *collect-silently-while-hidden*.
+  - Logged every Master/source action (`MASTER` / `SOURCES`) directly in the top ticker bar.
+
+---
+
 ## [v6.3] — Per-Profile Preferences & Logs, Hourly `% Share` Totals, Global Legal Footer & C++20 Verified
 
 ### Added
