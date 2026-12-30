@@ -1,7 +1,12 @@
-<div class="smt-topbar-wrap">
+<div class="smt-topbar-wrap" data-app-role="{{ app_role }}" data-compute-enabled="{{ '1' if compute_enabled else '0' }}">
   <div class="smt-livebar" id="smt-livebar">
     <span class="smt-led ready" id="smt-led"></span>
     <span class="smt-chip live" id="smt-state-chip" data-i18n="live_alive">LIVE</span>
+    {% if app_role == 'nas' %}
+      <span class="smt-chip smt-role-chip" title="Synology NAS 24/7 — zbiera i udostępnia dane (ciężka logika na komputerze)">NAS 24/7</span>
+    {% elif app_role == 'compute' %}
+      <span class="smt-chip smt-role-chip compute" title="Tryb obliczeniowy PC/Orange Pi podłączony do bazy na NAS">COMPUTE</span>
+    {% endif %}
     <div class="smt-ticker-msg" id="smt-ticker-msg" onclick="SMT_SHELL.toggleDrawer()" data-i18n="live_waiting">Initializing collector…</div>
     <div class="smt-pills">
       <a class="smt-chip hide-sm" id="smt-cycle-chip" href="/guide#cycle" style="text-decoration:none" title="What is Cycle #N? Open Guide">Cycle #0</a>
@@ -59,7 +64,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           <span data-i18n="nav_calendar">Calendar</span>
         </a>
-        <a class="smt-tab {% if active_page == 'strategies' %}active{% endif %}" href="/strategies">
+        <a class="smt-tab {% if active_page == 'strategies' %}active{% endif %}{% if not compute_enabled %} smt-tab-compute-off{% endif %}" href="/strategies"{% if not compute_enabled %} title="Te opcje obliczeniowe działają na komputerze (tryb NAS)"{% endif %}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"/><path d="M8 14h8"/></svg>
           <span data-i18n="nav_strategies">Lab</span>
         </a>
@@ -67,7 +72,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
           <span data-i18n="nav_hourly">Hourly</span>
         </a>
-        <a class="smt-tab {% if active_page == 'patterns' %}active{% endif %}" href="/patterns">
+        <a class="smt-tab {% if active_page == 'patterns' %}active{% endif %}{% if not compute_enabled %} smt-tab-compute-off{% endif %}" href="/patterns"{% if not compute_enabled %} title="Te opcje obliczeniowe działają na komputerze (tryb NAS)"{% endif %}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="3" x2="8" y2="21"/><rect x="5" y="7" width="6" height="8" rx="1"/><line x1="16" y1="3" x2="16" y2="21"/><rect x="13" y="9" width="6" height="7" rx="1"/></svg>
           <span>Patterns</span>
         </a>
@@ -112,4 +117,19 @@
     </div>
   </nav>
 </div>
+{% if active_page in ('strategies', 'patterns') %}
+  {% if not compute_enabled %}
+  <div class="smt-compute-banner" role="status">
+    <span>💻</span>
+    <div><strong>Te opcje są dostępne na komputerze</strong> — serwer działa w trybie <strong>NAS 24/7</strong> (Synology wyłącznie gromadzi i udostępnia dane). Otwórz aplikację na laptopie w trybie <code>full</code> lub <code>compute</code>, aby uruchamiać skany, projekcje C++20 i backtesty.</div>
+  </div>
+  <script>document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('main.smt-page').forEach(el=>el.classList.add('smt-compute-locked'));});</script>
+  {% else %}
+  <div class="smt-compute-banner smt-compute-mobile-only" role="status">
+    <span>💻</span>
+    <div><strong>Te opcje działają na komputerze</strong> — ciężkie skany C++20, strategie i backtesty są wyszarzone na telefonie.</div>
+  </div>
+  <script>document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('main.smt-page').forEach(el=>el.classList.add('smt-compute-page-mobile'));});</script>
+  {% endif %}
+{% endif %}
 <script src="/static/modules.js" defer></script>

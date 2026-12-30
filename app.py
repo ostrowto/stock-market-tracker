@@ -39,11 +39,14 @@ from collector import (
     trigger_immediate_refresh,
 )
 from config import (
+    APP_ROLE,
     BASE_DIR,
+    COMPUTE_ENABLED,
     DEFAULT_ROLLING_WINDOWS,
     FLASK_HOST,
     FLASK_PORT,
     INGEST_TOKEN,
+    STORAGE_REPORT_PATH,
     TIMEFRAMES,
     WINDOW_SIZE,
     resolve_market_profile,
@@ -499,6 +502,192 @@ def get_today_db_stats(force=False):
     return payload
 
 
+COMPUTE_DISABLED_MSG = (
+    "Te opcje obliczeniowe działają na komputerze "
+    "(tryb NAS — Synology tylko gromadzi i udostępnia dane)."
+)
+
+
+def _compute_guard():
+    if not COMPUTE_ENABLED:
+        return jsonify(error=COMPUTE_DISABLED_MSG, compute_disabled=True, app_role=APP_ROLE), 503
+    return None
+
+
+@app.context_processor
+def _inject_role_context():
+    return {
+        "app_role": APP_ROLE,
+        "compute_enabled": COMPUTE_ENABLED,
+        "compute_disabled_msg": COMPUTE_DISABLED_MSG,
+    }
+
+
+_storage_cache = {"ts": 0.0, "data": None}
+_storage_lock = threading.Lock()
+
+
+def _format_duration_pl(days):
+    if days is None:
+        return "brak danych"
+    if days >= 730:
+        return f"~{days / 365.25:.1f} lat"
+    if days >= 365:
+        return f"~{days / 365.25:.1f} roku"
+    if days >= 60:
+        return f"~{round(days / 30.4)} mies."
+    return f"~{int(days)} dni"
+
+
+def get_storage_forecast(force=False):
+    """Report disk free/used/total, MariaDB size, daily growth rate, and rough runway forecast."""
+    import shutil
+    from datetime import timedelta
+
+    now_epoch = py_time.time()
+    if not force:
+        with _storage_lock:
+            if _storage_cache["data"] is not None and (now_epoch - _storage_cache["ts"]) < 60.0:
+                return _storage_cache["data"]
+
+    report_path = Path(STORAGE_REPORT_PATH) if STORAGE_REPORT_PATH else BASE_DIR
+    if not report_path.exists():
+        report_path = BASE_DIR
+
+    disk_total = disk_used = disk_free = 0
+    disk_error = None
+    try:
+        du = shutil.disk_usage(str(report_path))
+        disk_total, disk_used, disk_free = int(du.total), int(du.used), int(du.free)
+    except Exception as exc:
+        disk_error = str(exc)
+
+    db_size_bytes = 0
+    candles_bytes = 0
+    candles_total = 0
+    recent_candles = 0
+    active_days = 0
+    active_syms = 0
+    db_host = os.getenv("MYSQL_HOST", "127.0.0.1")
+
+    db = SessionLocal()
+    try:
+        size_rows = db.execute(
+            text(
+                "SELECT table_name, COALESCE(data_length + index_length, 0) AS bytes_used "
+                "FROM information_schema.tables "
+                "WHERE table_schema = DATABASE()"
+            )
+        ).fetchall()
+        for tname, bused in size_rows:
+            b = int(bused or 0)
+            db_size_bytes += b
+            if str(tname).lower() == "candles":
+                candles_bytes = b
+
+        candles_total = int(db.query(func.count(Candle.id)).scalar() or 0)
+        active_syms = int(db.query(func.count(Instrument.id)).filter(Instrument.active == 1).scalar() or 0)
+        since_7d = utc_now_naive() - timedelta(days=7)
+        recent_row = db.execute(
+            text(
+                "SELECT COUNT(*), COUNT(DISTINCT DATE(bucket_start)) "
+                "FROM candles WHERE bucket_start >= :since"
+            ),
+            {"since": since_7d},
+        ).fetchone()
+        if recent_row:
+            recent_candles = int(recent_row[0] or 0)
+            active_days = int(recent_row[1] or 0)
+    except Exception:
+        pass
+    finally:
+        db.close()
+
+    # Estimate daily growth (candles/day * conservative bytes/candle including indexes & logs)
+    if recent_candles > 0 and active_days > 0:
+        candles_per_day = recent_candles / 7.0
+        rate_basis = f"średnia z ostatnich 7 dni ({active_days} dni z zapisami)"
+    elif candles_total > 0:
+        candles_per_day = float(max(active_syms, 1) * 500)
+        rate_basis = "szacunek startowy (za mało dni historii)"
+    else:
+        candles_per_day = float(max(active_syms, 1) * 500)
+        rate_basis = "szacunek dla pustej bazy"
+
+    # Use total DB bytes / candles_total so logs & indexes are baked into the conservative estimate
+    if candles_total > 0 and db_size_bytes > 0:
+        bytes_per_candle = max(180.0, float(db_size_bytes) / float(candles_total))
+    elif candles_total > 0 and candles_bytes > 0:
+        bytes_per_candle = max(180.0, float(candles_bytes) / float(candles_total))
+    else:
+        bytes_per_candle = 512.0
+
+    daily_growth_bytes = max(1.0, candles_per_day * bytes_per_candle)
+    monthly_growth_mb = (daily_growth_bytes * 30.44) / (1024 * 1024)
+    yearly_growth_gb = (daily_growth_bytes * 365.25) / (1024 ** 3)
+
+    reserve_bytes = 5 * (1024 ** 3)  # keep at least 5 GB breathing room
+    usable_free = max(0, disk_free - reserve_bytes) if disk_total > 0 else 0
+    days_remaining = int(usable_free / daily_growth_bytes) if (disk_total > 0 and daily_growth_bytes > 0) else None
+    days_remaining_raw = int(disk_free / daily_growth_bytes) if (disk_total > 0 and daily_growth_bytes > 0) else None
+
+    # Latest backup info
+    backup_dir = BASE_DIR / "logs" / "backups"
+    latest_backup = None
+    if backup_dir.exists():
+        bfiles = sorted(
+            [p for p in backup_dir.iterdir() if p.is_file() and p.suffix.lower() in (".sql", ".gz", ".zip")],
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if bfiles:
+            bp = bfiles[0]
+            st_b = bp.stat()
+            latest_backup = {
+                "name": bp.name,
+                "size_mb": round(st_b.st_size / (1024 * 1024), 2),
+                "modified_at": datetime.fromtimestamp(st_b.st_mtime, tz=timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            }
+
+    payload = {
+        "app_role": APP_ROLE,
+        "compute_enabled": COMPUTE_ENABLED,
+        "storage_path": str(report_path),
+        "db_host": db_host,
+        "db_is_local": db_host in ("127.0.0.1", "localhost"),
+        "disk_total_gb": round(disk_total / (1024 ** 3), 2),
+        "disk_used_gb": round(disk_used / (1024 ** 3), 2),
+        "disk_free_gb": round(disk_free / (1024 ** 3), 2),
+        "disk_used_pct": round((disk_used / disk_total) * 100.0, 1) if disk_total > 0 else 0.0,
+        "disk_error": disk_error,
+        "db_size_mb": round(db_size_bytes / (1024 * 1024), 2),
+        "db_size_gb": round(db_size_bytes / (1024 ** 3), 4),
+        "candles_total": candles_total,
+        "candles_per_day": round(candles_per_day),
+        "avg_bytes_per_candle": round(bytes_per_candle),
+        "daily_growth_mb": round(daily_growth_bytes / (1024 * 1024), 2),
+        "monthly_growth_mb": round(monthly_growth_mb, 1),
+        "yearly_growth_gb": round(yearly_growth_gb, 2),
+        "days_remaining": days_remaining,
+        "days_remaining_raw": days_remaining_raw,
+        "runway_label": _format_duration_pl(days_remaining),
+        "rate_basis": rate_basis,
+        "warning_low_space": bool(disk_total > 0 and (disk_free < 10 * (1024 ** 3) or (days_remaining is not None and days_remaining < 30))),
+        "latest_backup": latest_backup,
+        "usb_migration_paths": ["./mysql-data", "./logs", "./logs/backups"],
+        "updated_at": to_iso_utc(utc_now_naive()),
+    }
+    with _storage_lock:
+        _storage_cache["ts"] = now_epoch
+        _storage_cache["data"] = payload
+    return payload
+
+
+@app.route("/api/storage/status")
+def api_storage_status():
+    return jsonify(get_storage_forecast(force=request.args.get("force") == "1"))
+
+
 @app.route("/api/db/today")
 def api_db_today():
     return jsonify(get_today_db_stats(force=request.args.get("force") == "1"))
@@ -515,6 +704,9 @@ def api_status():
     finally:
         db.close()
     status["today_stats"] = get_today_db_stats()
+    status["app_role"] = APP_ROLE
+    status["compute_enabled"] = COMPUTE_ENABLED
+    status["storage"] = get_storage_forecast()
     return jsonify(status)
 
 
@@ -1196,6 +1388,9 @@ def api_instrument_patterns_backtest(instrument_id):
 
 @app.route("/api/patterns/scan")
 def api_patterns_scan():
+    guard = _compute_guard()
+    if guard is not None:
+        return guard
     tf = (request.args.get("tf") or "15m").lower()
     if tf not in ("5m", "15m", "1h", "1m"):
         tf = "15m"
@@ -1381,6 +1576,9 @@ def api_patterns_monitor_status():
 
 @app.route("/api/patterns/monitor/check", methods=["POST"])
 def api_patterns_monitor_check():
+    guard = _compute_guard()
+    if guard is not None:
+        return guard
     body = request.get_json(silent=True) or {}
     try:
         min_score = max(0, min(99, int(body.get("min_score") or 60)))
@@ -1958,6 +2156,9 @@ def api_stats():
 
 @app.route("/api/strategies/backtest")
 def api_strategies_backtest():
+    guard = _compute_guard()
+    if guard is not None:
+        return guard
     inst_id = request.args.get("instrument_id", type=int)
     tf = request.args.get("tf", "5m").lower()
     if tf not in ("1m", "5m", "15m"):
@@ -2013,6 +2214,9 @@ def api_strategies_backtest():
 
 @app.route("/api/strategies/scanner")
 def api_strategies_scanner():
+    guard = _compute_guard()
+    if guard is not None:
+        return guard
     """
     Overview scanner across all active instruments:
       - Data Quality Gate (from local DB 5m candles)
@@ -2393,6 +2597,7 @@ def api_synology_status():
             },
             "collector": get_collector_status(),
             "today_stats": get_today_db_stats(),
+            "storage": get_storage_forecast(),
             "files": _safe_export_files(),
             "storage_note": "Synology NAS / MariaDB ready — zero credentials exposed in UI.",
         })
@@ -3460,6 +3665,9 @@ def api_investor_email_summary():
 
 @app.route("/api/instruments/<int:instrument_id>/cpp-forecast")
 def api_cpp_forecast(instrument_id):
+    guard = _compute_guard()
+    if guard is not None:
+        return guard
     tf = request.args.get("tf", "5m").lower()
     if tf not in TIMEFRAMES:
         tf = "5m"
@@ -3760,6 +3968,9 @@ def page_legal():
 
 @app.route("/api/hourly/discovery")
 def api_hourly_discovery():
+    guard = _compute_guard()
+    if guard is not None:
+        return guard
     from hourly_discovery import compute_hourly_discovery, load_eod_snapshot_meta
     tf = request.args.get("tf", "1m").lower()
     days = int(request.args.get("days", 7) or 7)
@@ -3786,6 +3997,9 @@ def api_hourly_eod_snapshot():
 
 @app.route("/api/hourly/run-eod", methods=["POST"])
 def api_hourly_run_eod():
+    guard = _compute_guard()
+    if guard is not None:
+        return guard
     from hourly_discovery import run_eod_hourly_snapshot
     body = request.get_json(silent=True) or {}
     tf = str(body.get("tf") or "1m").lower()

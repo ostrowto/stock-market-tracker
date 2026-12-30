@@ -40,6 +40,25 @@
 
   <div class="kpi-grid" id="syn-kpis"></div>
 
+  <section class="panel" id="storage-panel" style="border:1.8px solid #8a7351;background:#fbf5e6">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
+      <div>
+        <h2 style="margin:0;font-size:1.08rem">💾 Stan dysku Synology i prognoza zapełnienia</h2>
+        <div class="mono" style="font-size:.75rem;color:var(--muted);margin-top:2px" id="st-path">—</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="badge" id="st-role-badge">—</span>
+        <span class="badge" id="st-dbhost-badge">—</span>
+        <button class="btn" type="button" onclick="loadStorageStatus(true)">↻ Odśwież dysk</button>
+      </div>
+    </div>
+    <div style="background:#e7dac0;border-radius:999px;height:14px;overflow:hidden;border:1px solid #d5c7aa;margin-bottom:10px">
+      <div id="st-bar" style="height:100%;width:0%;background:#2f7d42;transition:width .35s ease"></div>
+    </div>
+    <div class="kpi-grid" id="st-grid" style="margin-bottom:8px"></div>
+    <div style="font-size:.78rem;color:var(--muted);line-height:1.45" id="st-foot">—</div>
+  </section>
+
   <section class="panel" id="friend-pack" style="border:2px solid #9b6b43;background:linear-gradient(135deg,#fffaf0,#f3ead5)">
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px">
       <div style="max-width:650px">
@@ -187,7 +206,49 @@ async function loadFriendPack() {
     if (gb) gb.style.display = d.guide_available ? '' : 'none';
   } catch (e) {}
 }
+async function loadStorageStatus(force) {
+  try {
+    const r = await fetch('/api/storage/status' + (force ? '?force=1' : ''));
+    if (!r.ok) return;
+    const s = await r.json();
+    const pathEl = document.getElementById('st-path');
+    if (pathEl) pathEl.textContent = `Monitorowany dysk: ${s.storage_path || '—'}  •  Podstawa prognozy: ${s.rate_basis || '—'}`;
+    const rb = document.getElementById('st-role-badge');
+    if (rb) {
+      rb.textContent = s.app_role === 'nas' ? 'Tryb NAS 24/7 (bez ciężkiej logiki)' : (s.app_role === 'compute' ? 'Tryb COMPUTE (PC)' : 'Tryb FULL (laptop)');
+      rb.className = s.app_role === 'nas' ? 'badge eco' : 'badge';
+    }
+    const dbh = document.getElementById('st-dbhost-badge');
+    if (dbh) {
+      dbh.textContent = s.db_is_local ? `⚠ Baza lokalnie (${s.db_host})` : `✅ Baza zdalna / NAS (${s.db_host})`;
+      dbh.className = s.db_is_local ? 'badge' : 'badge eco';
+    }
+    const pct = Math.max(0, Math.min(100, Number(s.disk_used_pct || 0)));
+    const bar = document.getElementById('st-bar');
+    if (bar) {
+      bar.style.width = pct + '%';
+      bar.style.background = pct >= 85 ? '#a63d35' : (pct >= 65 ? '#c48a28' : '#2f7d42');
+    }
+    const g = document.getElementById('st-grid');
+    if (g) {
+      g.innerHTML = `
+        <div class="kpi"><div class="lbl">Wolne miejsce</div><div class="val">${Number(s.disk_free_gb || 0).toFixed(1)} GB</div><div class="hint">z ${Number(s.disk_total_gb || 0).toFixed(1)} GB (zajęte ${pct.toFixed(1)}%)</div></div>
+        <div class="kpi"><div class="lbl">Nasza baza MariaDB</div><div class="val">${Number(s.db_size_mb || 0).toFixed(2)} MB</div><div class="hint">${Number(s.candles_total || 0).toLocaleString()} świec (~${s.avg_bytes_per_candle || 0} B / świecę z indeksami)</div></div>
+        <div class="kpi"><div class="lbl">Tempo przyrostu</div><div class="val">${Number(s.daily_growth_mb || 0).toFixed(2)} MB/d</div><div class="hint">~${Number(s.candles_per_day || 0).toLocaleString()} świec/dzień · ~${s.yearly_growth_gb || 0} GB/rok</div></div>
+        <div class="kpi"><div class="lbl">Prognoza miejsca</div><div class="val" style="color:${s.warning_low_space ? '#a63d35' : '#2f7d42'}">${s.runway_label || '—'}</div><div class="hint">${s.days_remaining != null ? s.days_remaining.toLocaleString() + ' dni (z zapasem 5 GB)' : 'brak danych'}</div></div>
+      `;
+    }
+    const ft = document.getElementById('st-foot');
+    if (ft) {
+      const bkp = s.latest_backup
+        ? `Ostatni backup: <strong>${s.latest_backup.name}</strong> (${s.latest_backup.size_mb} MB, ${(s.latest_backup.modified_at || '').replace('T', ' ').replace('Z', '')} UTC)`
+        : 'Brak pliku backupu w <code>logs/backups/</code>.';
+      ft.innerHTML = `${bkp} • Katalogi gotowe pod przeniesienie na zewnętrzny dysk USB: <code>${(s.usb_migration_paths || []).join('</code>, <code>')}</code> (skrypt: <code>scripts/migrate_to_usb.sh</code>).`;
+    }
+  } catch (e) {}
+}
 loadSynology();
+loadStorageStatus(false);
 loadFriendPack();
 </script>
 </body>

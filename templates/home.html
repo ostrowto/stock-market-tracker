@@ -1272,10 +1272,36 @@ async function loadTodayDbStats() {
       `(1m: ${tfs['1m'] || 0} · 5m: ${tfs['5m'] || 0} · 15m: ${tfs['15m'] || 0} · 1h: ${tfs['1h'] || 0})` +
       ` <span class="db-today-sep">|</span> ${t('today_db_phone')}: <strong>${s.from_phone_today || 0}</strong> · ${t('today_db_pull')}: <strong>${s.from_pull_today || 0}</strong>` +
       ` <span class="db-today-sep">|</span> ${s.symbols_updated_today || 0} sym · <strong>${s.logs_today || 0}</strong> ${t('today_db_logs')}` +
-      ` <span class="db-today-sep">|</span> Archive: <strong>${Number(s.candles_total || 0).toLocaleString()}</strong>`;
+      ` <span class="db-today-sep">|</span> Archive: <strong>${Number(s.candles_total || 0).toLocaleString()}</strong>` +
+      (window._lastStorageSummary ? ` <span class="db-today-sep">|</span> <a href="/synology#storage-panel" style="color:inherit;text-decoration:none;font-weight:700" title="Kliknij, aby otworzyć dokładny raport miejsca i prognozy">💾 ${window._lastStorageSummary}</a>` : '');
     if (cachedData && cachedData.collector) renderEvFlow(cachedData.collector);
   } catch (e) {}
 }
+
+async function loadStoragePill() {
+  try {
+    const r = await fetch('/api/storage/status');
+    if (!r.ok) return;
+    const d = await r.json();
+    window._lastStorageSummary = `${Number(d.disk_free_gb || 0).toFixed(0)} GB wolne · ${d.runway_label || '—'}`;
+    if (window._lastTodayStats) {
+      const s = window._lastTodayStats;
+      const tfs = s.timeframes_today || {};
+      const el = document.getElementById('db-today-text');
+      if (el) {
+        el.innerHTML =
+          `<strong>+${Number(s.candles_today || 0).toLocaleString()}</strong> ${t('today_db_candles')} ` +
+          `(1m: ${tfs['1m'] || 0} · 5m: ${tfs['5m'] || 0} · 15m: ${tfs['15m'] || 0} · 1h: ${tfs['1h'] || 0})` +
+          ` <span class="db-today-sep">|</span> ${t('today_db_phone')}: <strong>${s.from_phone_today || 0}</strong> · ${t('today_db_pull')}: <strong>${s.from_pull_today || 0}</strong>` +
+          ` <span class="db-today-sep">|</span> ${s.symbols_updated_today || 0} sym · <strong>${s.logs_today || 0}</strong> ${t('today_db_logs')}` +
+          ` <span class="db-today-sep">|</span> Archive: <strong>${Number(s.candles_total || 0).toLocaleString()}</strong>` +
+          ` <span class="db-today-sep">|</span> <a href="/synology#storage-panel" style="color:inherit;text-decoration:none;font-weight:700" title="Kliknij, aby otworzyć dokładny raport miejsca i prognozy">💾 ${window._lastStorageSummary}</a>`;
+      }
+    }
+  } catch (e) {}
+}
+loadStoragePill();
+setInterval(loadStoragePill, 60000);
 
 async function loadPortfolioOverlay() {
   if (!portfolioMode) {

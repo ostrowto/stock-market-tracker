@@ -5,18 +5,20 @@ services:
     restart: unless-stopped
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-change-this-root-password}
-      MARIADB_DATABASE: stock_tracker
-      MARIADB_USER: stock_tracker
+      MARIADB_DATABASE: ${MYSQL_DATABASE:-stock_tracker}
+      MARIADB_USER: ${MYSQL_USER:-stock_tracker}
       MARIADB_PASSWORD: ${MYSQL_PASSWORD:-change-me}
     ports:
-      - "3306:3306"
+      # Dostęp LAN dla opcjonalnego laptopa w trybie APP_ROLE=compute (zostaw wyłącznie w sieci domowej!)
+      - "${MYSQL_BIND_PORT:-3306}:3306"
     volumes:
-      - ./mysql-data:/var/lib/mysql
+      # Przeniesienie na dysk zewnętrzny USB = zmiana tylko DATA_ROOT w .env (albo scripts/migrate_to_usb.sh)
+      - ${DATA_ROOT:-.}/mysql-data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
       timeout: 5s
-      retries: 6
+      retries: 10
 
   tracker:
     build: .
@@ -26,22 +28,32 @@ services:
       mariadb:
         condition: service_healthy
     environment:
+      APP_ROLE: ${APP_ROLE:-nas}
+      STORAGE_REPORT_PATH: /app/logs
       MYSQL_HOST: mariadb
       MYSQL_PORT: 3306
-      MYSQL_DATABASE: stock_tracker
-      MYSQL_USER: stock_tracker
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-stock_tracker}
+      MYSQL_USER: ${MYSQL_USER:-stock_tracker}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me}
       FLASK_HOST: 0.0.0.0
       FLASK_PORT: 5050
-      REFRESH_SECONDS: 60
-      COLLECTOR_MODE: auto
+      REFRESH_SECONDS: ${REFRESH_SECONDS:-60}
+      COLLECTOR_MODE: ${COLLECTOR_MODE:-auto}
       INGEST_TOKEN: ${INGEST_TOKEN:-}
-      INGEST_PAUSE_SECONDS: 180
-      RETENTION_DAYS_1M: 30
-      RETENTION_DAYS_5M: 90
-      RETENTION_DAYS_15M: 180
-      RETENTION_DAYS_1H: 0
+      INGEST_PAUSE_SECONDS: ${INGEST_PAUSE_SECONDS:-180}
+      RETENTION_DAYS_1M: ${RETENTION_DAYS_1M:-30}
+      RETENTION_DAYS_5M: ${RETENTION_DAYS_5M:-90}
+      RETENTION_DAYS_15M: ${RETENTION_DAYS_15M:-180}
+      RETENTION_DAYS_1H: ${RETENTION_DAYS_1H:-0}
+      SECRET_KEY: ${SECRET_KEY:-}
+      MASTER_PIN: ${MASTER_PIN:-}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_APP_PASSWORD: ${SMTP_APP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      EMAIL_SCHEDULE_TIME: ${EMAIL_SCHEDULE_TIME:-22:15}
     ports:
-      - "5050:5050"
+      - "${FLASK_PORT:-5050}:5050"
     volumes:
-      - ./logs:/app/logs
+      - ${DATA_ROOT:-.}/logs:/app/logs

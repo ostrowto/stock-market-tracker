@@ -47,6 +47,18 @@ if COLLECTOR_MODE not in ("auto", "pull", "ingest"):
 INGEST_TOKEN = os.getenv("INGEST_TOKEN", "").strip()
 INGEST_PAUSE_SECONDS = max(60, int(os.getenv("INGEST_PAUSE_SECONDS", "180")))
 
+# Application role:
+#   full    -> everything enabled (default; ideal for laptop-only / friend package)
+#   nas     -> autonomous 24/7 data collector + DB + light viewer (heavy compute UI/APIs grayed out)
+#   compute -> laptop/Orange Pi logic node connecting to remote Synology MariaDB
+APP_ROLE = os.getenv("APP_ROLE", "full").strip().lower()
+if APP_ROLE not in ("full", "nas", "compute"):
+    APP_ROLE = "full"
+COMPUTE_ENABLED = APP_ROLE != "nas"
+
+# Optional override for disk-space & growth forecast reporting (e.g. /app/data or Z:\...)
+STORAGE_REPORT_PATH = os.getenv("STORAGE_REPORT_PATH", "").strip()
+
 # Retention policy (0 = keep forever)
 RETENTION_DAYS_1M = int(os.getenv("RETENTION_DAYS_1M", "30"))
 RETENTION_DAYS_5M = int(os.getenv("RETENTION_DAYS_5M", "90"))
