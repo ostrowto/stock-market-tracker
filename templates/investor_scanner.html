@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9b6b43">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Stock Market Tracker — Camera Scanner &amp; API Hub</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    .hero-row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:14px; }
+    .hero-row h1 { margin:0; font-size:clamp(1.35rem,2.8vw,1.85rem); letter-spacing:-.02em; }
+    .sub { color:var(--muted); font-size:.86rem; margin-top:3px; }
+    .panel {
+      background:var(--soft); border:1px solid var(--line); border-radius:15px;
+      padding:16px; margin-bottom:14px; box-shadow:0 4px 18px rgba(63,53,40,.06);
+    }
+    .panel h2 { margin:0 0 8px; font-size:1.08rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
+    .badge { font-size:.67rem; font-weight:800; padding:2px 8px; border-radius:999px; display:inline-block; text-transform:uppercase; }
+    .b-ok { background:var(--up-bg); color:var(--up); }
+    .b-warn { background:#f7ebd1; color:#8f5e00; }
+    .b-neu { background:#e7dac0; color:#524432; }
+    .broker-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:9px; margin-top:10px; }
+    .broker-card {
+      background:var(--card); border:1px solid var(--line); border-radius:12px; padding:11px 12px;
+      display:flex; flex-direction:column; gap:4px;
+    }
+    .broker-card strong { font-size:.92rem; }
+    .broker-card small { color:var(--muted); font-size:.76rem; line-height:1.35; }
+    .url-box {
+      display:flex; gap:8px; flex-wrap:wrap; align-items:center;
+      background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 11px; margin-top:8px;
+    }
+    .url-box code { font-size:.88rem; font-weight:700; word-break:break-all; flex:1; }
+    table { width:100%; border-collapse:collapse; font-size:.82rem; }
+    thead th { background:#eadcc1; text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); font-size:.73rem; text-transform:uppercase; }
+    tbody td { padding:7px 9px; border-bottom:1px solid #e6dac2; vertical-align:top; }
+    textarea {
+      width:100%; box-sizing:border-box; min-height:140px; border:1px solid var(--line);
+      border-radius:10px; background:#fffdf8; color:var(--ink); padding:10px;
+      font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.8rem;
+    }
+    .msg-bar { font-size:.82rem; font-weight:700; margin-top:8px; min-height:1.2em; }
+    .msg-bar.ok { color:var(--up); } .msg-bar.err { color:var(--down); }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <div class="hero-row">
+    <div>
+      <h1>📷 Camera Portfolio Scanner &amp; API Hub <span class="badge b-ok">v6.12</span></h1>
+      <div class="sub">Skanowanie portfela z ekranu drugiego telefonu aplikacją Android (<code>stockscanner</code>, CameraX + ML Kit OCR on-device) oraz podgląd architektury centralnego serwera danych i newsów.</div>
+    </div>
+    <a class="btn" href="/investor">← Strefa Inwestora</a>
+  </div>
+
+  <div class="grid-2">
+    <section class="panel" style="margin-bottom:0">
+      <h2>📱 Jak użyć aplikacji Android <code>stockscanner</code></h2>
+      <ol style="margin:6px 0 10px 18px;padding:0;font-size:.85rem;line-height:1.55">
+        <li>Wpisz adres serwera w aplikacji (domyślnie LAN — poniżej, później wystarczy podmienić na domenę publiczną).</li>
+        <li>Wybierz swój <strong>slot profilu (1–10)</strong> i zaloguj się PIN-em (lub uruchom <em>Tryb Offline / Demo</em>).</li>
+        <li>Wybierz brokera (<strong>Revolut</strong>, <strong>Trading 212</strong>, <strong>XTB</strong> albo <strong>Uniwersalny</strong>) i skieruj aparat na ekran drugiego telefonu.</li>
+        <li>Naciśnij <strong>Skanuj ekran</strong> — możesz przewijać i doskanować kolejne ekrany z automatyczną deduplikacją.</li>
+        <li>Zweryfikuj / popraw ilości i kliknij <strong>Zapisz do portfela</strong> (wszystkie pozycje trafią przez <code>POST /api/investor/positions/batch</code>).</li>
+      </ol>
+      <div class="url-box">
+        <code id="hub-url">http://10.124.50.202:5050</code>
+        <button class="btn" type="button" onclick="copyHubUrl()">Kopiuj URL</button>
+      </div>
+      <div class="msg-bar" id="copy-msg"></div>
+    </section>
+
+    <section class="panel" style="margin-bottom:0">
+      <h2>🌐 Status API Hub (<code>/api/v1/hub/info</code>)</h2>
+      <div id="hub-status" style="font-size:.84rem;line-height:1.55;color:var(--muted)">Ładowanie metadanych huba…</div>
+    </section>
+  </div>
+
+  <section class="panel" style="margin-top:14px">
+    <h2>🏦 Obsługiwane parsery brokerów (architektura wtyczkowa)</h2>
+    <div class="sub">Dodanie kolejnego brokera (np. DEGIRO, Trade Republic, eToro, IBKR, mBank, DM BOŚ) wymaga wyłącznie jednego małego pliku parsera w aplikacji Android — backend obsługuje już <span id="brokers-cnt">34</span> brokerów.</div>
+    <div class="broker-grid">
+      <div class="broker-card">
+        <strong>Revolut <span class="badge b-ok">v1</span></strong>
+        <small>Wykrywa tickery (<code>AAPL</code>, <code>NVDA</code>), ułamki akcji (<code>0.54321 AAPL</code> / <code>szt.</code> / <code>shares</code>) oraz waluty <code>$ € £ zł</code>.</small>
+      </div>
+      <div class="broker-card">
+        <strong>Trading 212 <span class="badge b-ok">v1</span></strong>
+        <small>Wykrywa układ kafelkowy T212 (ticker/nazwa, liczba udziałów <code>shares</code> / <code>udziały</code>, średnia cena i wartość pozycji).</small>
+      </div>
+      <div class="broker-card">
+        <strong>XTB <span class="badge b-ok">v1</span></strong>
+        <small>Normalizuje sufiksy giełdowe (<code>AAPL.US</code> → <code>AAPL</code>, <code>CDR.PL</code> → <code>CDR</code>, <code>SAP.DE</code> → <code>SAP</code>) i rozpoznaje wolumen / cenę otwarcia.</small>
+      </div>
+      <div class="broker-card">
+        <strong>Uniwersalny (Fallback) <span class="badge b-neu">v1</span></strong>
+        <small>Heurystyka OCR dla pozostałych brokerów (DEGIRO, Trade Republic, eToro, IBKR, mBank, BOSSA…).</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>🔌 Kontrakt endpointów dla przyszłego serwera publicznego</h2>
+    <table>
+      <thead><tr><th>Metoda</th><th>Ścieżka</th><th>Przeznaczenie</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET</code></td><td><code>/api/v1/hub/info</code></td><td>Autokonfiguracja aplikacji klienckich (wersja, role, endpointy, możliwości)</td><td><span class="badge b-ok">Live</span></td></tr>
+        <tr><td><code>GET</code></td><td><code>/api/v1/hub/brokers</code></td><td>Lista wszystkich brokerów obsługiwanych przez hub</td><td><span class="badge b-ok">Live</span></td></tr>
+        <tr><td><code>POST</code></td><td><code>/api/auth/login</code></td><td>Logowanie sesyjne użytkownika (slot 1–10 + PIN)</td><td><span class="badge b-ok">Live</span></td></tr>
+        <tr><td><code>POST</code></td><td><code>/api/investor/positions/batch</code></td><td>Zbiorczy import pozycji ze skanera z dopasowaniem symbol → instrument</td><td><span class="badge b-ok">Live</span></td></tr>
+        <tr><td><code>GET</code></td><td><code>/api/instruments/{id}/patterns</code></td><td>Formacje świecowe C++20 i sygnały kontekstowe</td><td><span class="badge b-ok">Live</span></td></tr>
+        <tr><td><code>GET</code></td><td><code>/api/v1/hub/news</code></td><td>Wspólny strumień newsów giełdowych dla wszystkich aplikacji</td><td><span class="badge b-warn">Planned</span></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>🧪 Podgląd / test zbiorczego importu (JSON)</h2>
+    <div class="sub">Ten sam format wysyła aplikacja Android <code>stockscanner</code>. Wymaga zalogowanego profilu i zaakceptowanego zastrzeżenia edukacyjnego w <a href="/investor">/investor</a>.</div>
+    <textarea id="batch-json" style="margin-top:8px">{
+  "default_broker": "REVOLUT",
+  "positions": [
+    { "symbol": "AAPL", "shares": 1.25, "avg_cost": 215.5, "broker": "REVOLUT", "notes": "Scanned test" },
+    { "symbol": "NVDA.US", "shares": 0.5, "avg_cost": 120.0, "broker": "XTB" }
+  ]
+}</textarea>
+    <div style="display:flex;gap:8px;margin-top:9px;flex-wrap:wrap;align-items:center">
+      <button class="btn primary" type="button" onclick="sendBatchTest()">Wyślij testowy batch</button>
+      <span class="sub" style="margin:0">Po zapisaniu zobaczysz, które tickery zostały dopasowane, a których brakuje jeszcze w bazie instrumentów.</span>
+    </div>
+    <div class="msg-bar" id="batch-msg"></div>
+    <pre id="batch-out" style="display:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;font-size:.76rem;margin-top:8px"></pre>
+  </section>
+</main>
+
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function copyHubUrl() {
+  const txt = document.getElementById('hub-url').textContent.trim();
+  navigator.clipboard?.writeText(txt).then(() => {
+    const m = document.getElementById('copy-msg');
+    m.className = 'msg-bar ok';
+    m.textContent = 'Skopiowano: ' + txt;
+  }).catch(() => {});
+}
+
+async function loadHubInfo() {
+  try {
+    const r = await fetch('/api/v1/hub/info');
+    const d = await r.json();
+    document.getElementById('hub-url').textContent = d.base_url || window.location.origin;
+    document.getElementById('brokers-cnt').textContent = d.stats?.brokers_count ?? '34';
+    document.getElementById('hub-status').innerHTML =
+      `<div><strong>Serwis:</strong> <code>${esc(d.service)}</code> (${esc(d.app_version)}, API <code>${esc(d.api_version)}</code>)</div>` +
+      `<div><strong>Instrumenty aktywne:</strong> ${d.stats?.active_instruments ?? '—'} · <strong>Brokerzy:</strong> ${d.stats?.brokers_count ?? '—'}</div>` +
+      `<div><strong>Parsery skanera:</strong> ${(d.scanner_parsers || []).map(p => `<span class="badge b-neu" style="margin-right:4px">${esc(p)}</span>`).join('')}</div>` +
+      `<div><strong>Feed newsów:</strong> <span class="badge b-warn">${esc(d.capabilities?.news_feed || 'planned')}</span> · <strong>Skaner batch:</strong> <span class="badge b-ok">OK</span></div>`;
+  } catch (e) {
+    document.getElementById('hub-status').textContent = 'Nie udało się odczytać /api/v1/hub/info.';
+  }
+}
+
+async function sendBatchTest() {
+  const msg = document.getElementById('batch-msg');
+  const out = document.getElementById('batch-out');
+  msg.className = 'msg-bar';
+  msg.textContent = 'Wysyłanie...';
+  try {
+    const payload = JSON.parse(document.getElementById('batch-json').value);
+    const r = await fetch('/api/investor/positions/batch', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json();
+    out.style.display = 'block';
+    out.textContent = JSON.stringify(d, null, 2);
+    if (!r.ok) {
+      msg.className = 'msg-bar err';
+      msg.textContent = d.error || ('Błąd HTTP ' + r.status);
+      return;
+    }
+    msg.className = 'msg-bar ok';
+    msg.textContent = `Zapisano: ${(d.saved || []).length}, niedopasowanych: ${(d.unmatched || []).length}, błędów: ${(d.errors || []).length}.`;
+  } catch (e) {
+    msg.className = 'msg-bar err';
+    msg.textContent = 'Nieprawidłowy JSON: ' + e.message;
+  }
+}
+
+loadHubInfo();
+</script>
+</body>
+</html>

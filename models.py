@@ -187,6 +187,7 @@ GLOBAL_BROKERS = [
     {"code": "CONSORS", "name": "Consorsbank", "region": "Germany"},
     {"code": "IG", "name": "IG Group", "region": "Europe / UK"},
     {"code": "T212", "name": "Trading 212", "region": "Europe / UK"},
+    {"code": "REVOLUT", "name": "Revolut", "region": "Europe / UK"},
     {"code": "SWISSQUOTE", "name": "Swissquote", "region": "Switzerland / Europe"},
     # Poland
     {"code": "BOSSA", "name": "DM BOŚ (Bossa)", "region": "Poland"},

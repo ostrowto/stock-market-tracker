@@ -2384,9 +2384,72 @@ def page_investor():
     return render_template("investor.html", active_page="investor")
 
 
+@app.route("/investor/scanner")
+def page_investor_scanner():
+    return render_template("investor_scanner.html", active_page="investor")
+
+
 @app.route("/api/brokers")
 def api_brokers():
     return jsonify(GLOBAL_BROKERS)
+
+
+@app.route("/api/v1/hub/info")
+def api_v1_hub_info():
+    """
+    Public-ready discovery endpoint for companion apps (Android stockscanner,
+    Stock Clock One, future news/data clients). Lets every client configure a
+    single base URL and auto-discover capabilities and versioned routes.
+    """
+    host_url = request.host_url.rstrip("/")
+    db = SessionLocal()
+    try:
+        active_instruments = db.query(Instrument).filter(Instrument.deleted_at.is_(None)).count()
+    finally:
+        db.close()
+    return jsonify({
+        "service": "stock-market-tracker",
+        "api_version": "v1",
+        "app_version": "v6.12",
+        "hub_mode": "multi-client-ready",
+        "base_url": host_url,
+        "auth": {
+            "type": "session_pin",
+            "profiles_range": [1, 10],
+            "me": "/api/auth/me",
+            "login": "/api/auth/login",
+            "logout": "/api/auth/logout",
+            "ack_edu": "/api/auth/ack-edu",
+        },
+        "capabilities": {
+            "camera_scanner_batch": True,
+            "portfolio": True,
+            "quotes": True,
+            "candlestick_patterns_cpp": True,
+            "zigzag_fibonacci_cpp": True,
+            "news_feed": "planned",
+        },
+        "endpoints": {
+            "brokers": "/api/v1/hub/brokers",
+            "instruments": "/api/instruments",
+            "portfolio": "/api/investor/portfolio",
+            "positions_upsert": "/api/investor/positions",
+            "positions_batch": "/api/investor/positions/batch",
+            "patterns": "/api/instruments/{id}/patterns",
+            "zigzag": "/api/instruments/{id}/zigzag",
+            "news": None,
+        },
+        "scanner_parsers": ["REVOLUT", "T212", "XTB", "UNIVERSAL"],
+        "stats": {
+            "active_instruments": active_instruments,
+            "brokers_count": len(GLOBAL_BROKERS),
+        },
+    })
+
+
+@app.route("/api/v1/hub/brokers")
+def api_v1_hub_brokers():
+    return jsonify({"api_version": "v1", "brokers": GLOBAL_BROKERS})
 
 
 @app.route("/api/auth/me")
@@ -2667,6 +2730,168 @@ def api_investor_save_position():
         db.commit()
         add_log("PROFILE", f"[{act_prof.display_name}] Saved holding: {shares:g} × {inst.symbol} @ {broker}", "OK", "ok")
         return jsonify(status="ok", portfolio=_build_portfolio_payload(db, act_prof))
+    finally:
+        db.close()
+
+
+_BROKER_SYMBOL_SUFFIXES = (".US", ".PL", ".DE", ".F", ".WA", ".L", ".PA", ".AS", ".MI", ".MC", ".SW", ".T", ".UK", ".FR")
+
+
+def _match_instrument_for_symbol(instruments, raw_symbol: str):
+    """Resolve broker OCR ticker (e.g. 'AAPL.US', 'CDR.PL', 'US0378331005') to an Instrument."""
+    sym = str(raw_symbol or "").strip().upper()
+    if not sym:
+        return None
+    base = sym
+    if ":" in base:
+        base = base.split(":", 1)[1]
+    for suf in _BROKER_SYMBOL_SUFFIXES:
+        if base.endswith(suf) and len(base) > len(suf):
+            base = base[: -len(suf)]
+            break
+
+    # 1. Exact symbol or ISIN match
+    for inst in instruments:
+        if (inst.symbol or "").upper() == sym:
+            return inst
+        if inst.isin and inst.isin.upper() == sym:
+            return inst
+    # 2. Exact base ticker match or canonical_group_key match
+    for inst in instruments:
+        isym = (inst.symbol or "").upper()
+        if isym == base or (":" in isym and isym.split(":", 1)[1] == base):
+            return inst
+    for inst in instruments:
+        if inst.canonical_group_key() == base:
+            return inst
+    # 3. Prefix match against stripped exchange suffixes (e.g. 'CDR' -> 'CDR.WA')
+    for inst in instruments:
+        isym = (inst.symbol or "").upper()
+        for suf in _BROKER_SYMBOL_SUFFIXES:
+            if isym == base + suf:
+                return inst
+    return None
+
+
+@app.route("/api/investor/positions/batch", methods=["POST"])
+def api_investor_save_positions_batch():
+    """
+    Batch upsert holdings from the Android camera scanner (stockscanner) or
+    any future API Hub v1 client. Matches ticker/ISIN to tracked instruments
+    and returns saved, unmatched, and validation error lists.
+    """
+    body = request.get_json(silent=True) or {}
+    items = body.get("positions")
+    default_broker = str(body.get("default_broker") or "OTHER").strip().upper()[:60]
+    if not isinstance(items, list) or not items:
+        return jsonify(error="Provide a non-empty 'positions' array."), 400
+    if len(items) > 200:
+        return jsonify(error="Maximum 200 positions per batch."), 400
+
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required"), 401
+        if not act_prof.edu_ack:
+            return jsonify(error="Please accept the educational disclaimer first."), 403
+
+        instruments = (
+            db.query(Instrument)
+            .filter(Instrument.deleted_at.is_(None))
+            .order_by(Instrument.active.desc(), Instrument.is_default.desc(), Instrument.id.asc())
+            .all()
+        )
+        now = utc_now_naive()
+        saved = []
+        unmatched = []
+        errors = []
+
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                errors.append({"index": idx, "error": "Item must be an object"})
+                continue
+            raw_sym = str(item.get("symbol") or "").strip().upper()[:32]
+            broker = str(item.get("broker") or default_broker).strip().upper()[:60] or "OTHER"
+            try:
+                shares = float(item.get("shares") or 0.0)
+            except (TypeError, ValueError):
+                errors.append({"index": idx, "symbol": raw_sym, "error": "Invalid shares value"})
+                continue
+            try:
+                avg_cost = float(item.get("avg_cost") or 0.0)
+            except (TypeError, ValueError):
+                avg_cost = 0.0
+            notes = str(item.get("notes") or "Camera scan").strip()[:240]
+
+            if not raw_sym:
+                errors.append({"index": idx, "error": "Missing symbol"})
+                continue
+            if shares <= 0:
+                errors.append({"index": idx, "symbol": raw_sym, "error": "Shares must be > 0"})
+                continue
+
+            inst = _match_instrument_for_symbol(instruments, raw_sym)
+            if not inst:
+                unmatched.append({"symbol": raw_sym, "broker": broker, "shares": shares, "avg_cost": max(0.0, avg_cost)})
+                continue
+
+            existing = (
+                db.query(InvestorPosition)
+                .filter(
+                    InvestorPosition.profile_id == act_prof.id,
+                    InvestorPosition.instrument_id == inst.id,
+                    InvestorPosition.broker == broker,
+                )
+                .first()
+            )
+            if existing:
+                existing.shares = shares
+                if avg_cost > 0:
+                    existing.avg_cost = avg_cost
+                existing.currency = inst.currency or str(item.get("currency") or "USD")[:10]
+                existing.notes = notes
+                existing.updated_at = now
+                action = "updated"
+            else:
+                db.add(
+                    InvestorPosition(
+                        profile_id=act_prof.id,
+                        instrument_id=inst.id,
+                        broker=broker,
+                        shares=shares,
+                        avg_cost=max(0.0, avg_cost),
+                        currency=inst.currency or str(item.get("currency") or "USD")[:10],
+                        notes=notes,
+                        updated_at=now,
+                    )
+                )
+                action = "created"
+            saved.append({
+                "input_symbol": raw_sym,
+                "matched_symbol": inst.symbol,
+                "instrument_id": inst.id,
+                "broker": broker,
+                "shares": shares,
+                "avg_cost": max(0.0, avg_cost),
+                "action": action,
+            })
+
+        db.commit()
+        if saved:
+            add_log(
+                "PROFILE",
+                f"[{act_prof.display_name}] Camera/batch import: saved {len(saved)}, unmatched {len(unmatched)}",
+                "OK",
+                "ok",
+            )
+        return jsonify(
+            status="ok",
+            saved=saved,
+            unmatched=unmatched,
+            errors=errors,
+            portfolio=_build_portfolio_payload(db, act_prof),
+        )
     finally:
         db.close()
 
