@@ -1096,6 +1096,10 @@ def _sanitize_phone_public(info):
 
 def _check_auto_fallback_to_pc():
     """If active_source is 'phone' but no enabled/alive phone remains, resume preferred node (Orange Pi or PC)."""
+    # When running as a laptop compute node sharing Orange Pi's MariaDB, Orange Pi receives
+    # the phone's heartbeats & ingests — so only Orange Pi may decide when a phone timed out.
+    if COLLECTOR_NODE == "pc" and ORANGE_PI_URL:
+        return
     global _pending_switch
     now_utc = utc_now_naive()
     reverted_to = None
