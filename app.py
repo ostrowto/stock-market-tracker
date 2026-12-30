@@ -1727,7 +1727,7 @@ def api_synology_export_docker_zip():
     include_files = (
         "app.py", "config.py", "models.py", "analytics.py", "collector.py",
         "market_data.py", "strategies.py", "time_reference.py",
-        "emailer.py", "cpp_forecast.py",
+        "emailer.py", "cpp_forecast.py", "hourly_discovery.py",
         "requirements.txt", "Dockerfile", "docker-compose.yml",
         ".env.example", "SYNology.md",
     )
@@ -2140,32 +2140,83 @@ def api_cpp_forecast(instrument_id):
         db.close()
 
 
+@app.route("/hourly")
+def page_hourly():
+    return render_template("hourly.html", active_page="hourly")
+
+
+@app.route("/api/hourly/discovery")
+def api_hourly_discovery():
+    from hourly_discovery import compute_hourly_discovery, load_eod_snapshot_meta
+    tf = request.args.get("tf", "1m").lower()
+    days = int(request.args.get("days", 7) or 7)
+    market = request.args.get("market", "ALL").upper()
+    day_filter = request.args.get("day_filter", "all").lower()
+    min_bars = int(request.args.get("min_bars", 15) or 15)
+    wd_raw = request.args.get("weekday", "").strip()
+    weekday = int(wd_raw) if wd_raw.isdigit() and 0 <= int(wd_raw) <= 6 else None
+    data = compute_hourly_discovery(
+        tf=tf, days=days, market=market, weekday=weekday, day_filter=day_filter, min_bars=min_bars
+    )
+    data["eod_snapshot"] = load_eod_snapshot_meta()
+    return jsonify(data)
+
+
+@app.route("/api/hourly/eod-snapshot")
+def api_hourly_eod_snapshot():
+    from hourly_discovery import load_eod_snapshot_meta
+    return jsonify(load_eod_snapshot_meta())
+
+
+@app.route("/api/hourly/run-eod", methods=["POST"])
+def api_hourly_run_eod():
+    from hourly_discovery import run_eod_hourly_snapshot
+    body = request.get_json(silent=True) or {}
+    tf = str(body.get("tf") or "1m").lower()
+    days = int(body.get("days") or 7)
+    min_bars = int(body.get("min_bars") or 15)
+    meta = run_eod_hourly_snapshot(tf=tf, days=days, min_bars=min_bars)
+    add_log("HOURLY", f"EOD Hourly Analysis saved ({meta['instruments_analyzed']} symbols, {meta['markets']} markets)", "OK", "ok")
+    return jsonify(status="ok", snapshot=meta)
+
+
 def _eod_email_loop():
-    """Send daily Gmail summary at EMAIL_SCHEDULE_TIME (Europe/Warsaw) if SMTP is configured."""
+    """Run daily EOD hourly analysis snapshot + optional Gmail summary at EMAIL_SCHEDULE_TIME (Europe/Warsaw)."""
     last_sent_date = None
+    last_hourly_date = None
     while True:
         try:
             cfg = smtp_status()
-            if cfg["configured"]:
-                now_pl = to_warsaw(utc_now_naive())
-                today_s = now_pl.strftime("%Y-%m-%d")
-                hhmm = now_pl.strftime("%H:%M")
-                if hhmm >= cfg["schedule_warsaw"] and last_sent_date != today_s:
-                    last_sent_date = today_s
-                    db = SessionLocal()
-                    try:
-                        profs = db.query(InvestorProfile).filter(InvestorProfile.email.isnot(None)).all()
-                        today_db = get_today_db_stats()
-                        for prof in profs:
-                            if prof.email and "@" in prof.email:
-                                pf = _build_portfolio_payload(db, prof)
-                                if pf["positions"]:
-                                    ok, msg = send_portfolio_summary_email(
-                                        prof.email, prof.display_name, pf["positions"], pf["totals_by_currency"], today_db
-                                    )
-                                    add_log("EMAIL", f"EOD {prof.display_name}: {msg}", "OK" if ok else "ERROR", "ok" if ok else "error")
-                    finally:
-                        db.close()
+            now_pl = to_warsaw(utc_now_naive())
+            today_s = now_pl.strftime("%Y-%m-%d")
+            hhmm = now_pl.strftime("%H:%M")
+
+            # Daily cross-market hourly distribution analysis (runs on PC even without SMTP!)
+            if hhmm >= cfg["schedule_warsaw"] and last_hourly_date != today_s:
+                last_hourly_date = today_s
+                try:
+                    from hourly_discovery import run_eod_hourly_snapshot
+                    meta = run_eod_hourly_snapshot(tf="1m", days=7, min_bars=15)
+                    add_log("HOURLY", f"Scheduled EOD analysis done ({meta['instruments_analyzed']} symbols)", "OK", "ok")
+                except Exception as exc:
+                    add_log("HOURLY", f"Scheduled EOD error: {exc}", "ERROR", "error")
+
+            if cfg["configured"] and hhmm >= cfg["schedule_warsaw"] and last_sent_date != today_s:
+                last_sent_date = today_s
+                db = SessionLocal()
+                try:
+                    profs = db.query(InvestorProfile).filter(InvestorProfile.email.isnot(None)).all()
+                    today_db = get_today_db_stats()
+                    for prof in profs:
+                        if prof.email and "@" in prof.email:
+                            pf = _build_portfolio_payload(db, prof)
+                            if pf["positions"]:
+                                ok, msg = send_portfolio_summary_email(
+                                    prof.email, prof.display_name, pf["positions"], pf["totals_by_currency"], today_db
+                                )
+                                add_log("EMAIL", f"EOD {prof.display_name}: {msg}", "OK" if ok else "ERROR", "ok" if ok else "error")
+                finally:
+                    db.close()
         except Exception:
             pass
         py_time.sleep(60)

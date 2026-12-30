@@ -1,10 +1,10 @@
-# Strategy Playbook & Use-Case Scenarios (Dead-Rabbit Simple Edition)
+# Strategy Playbook & Quantitative Use-Case Scenarios
 
 > 🌍 **README Languages:** [English](../README.md) · [Polski](../README.pl.md) · [Deutsch](../README.de.md)
-> 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](ARCHITECTURE.md)
+> 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](ARCHITECTURE.md) · ⚡ **C++20 Engine & Investor Zone:** [docs/CPP_ENGINE.md](CPP_ENGINE.md) · 📜 **Changelog:** [CHANGELOG.md](../CHANGELOG.md)
 > 💡 All formulas below match the exact Python implementation inside [`strategies.py`](../strategies.py) and live interactively on **`/strategies`** (in **EN / PL / DE**).
 
-This guide explains the **4 quantitative strategies** inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) so simply that **even a dead rabbit could follow them**—paired with the exact math formulas, time deltas ($\Delta t$), worked numeric examples, and real-world caveats.
+This guide explains the **4 quantitative strategies** inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) in clear, accessible language — paired with the exact mathematical formulas, time deltas ($\Delta t$), worked numeric examples, and real-world risk caveats.
 
 > **Disclaimer:** Educational observation and paper-testing only. Not financial advice.
 
@@ -12,11 +12,10 @@ This guide explains the **4 quantitative strategies** inspired by [Revelio-Tradi
 
 ## Strategy A — Hourly Time Window + Safety Switch *(Claude Style)*
 
-### 🐇 Plain-Language Analogy
-Imagine running a **lemonade stand** every single day from **15:30 to 17:30 Warsaw time** (US market open).
-Before you buy lemons tomorrow, you add up your profit/loss from the **last $N$ days *after* paying for cups and sugar** (commissions + spread).
-- Total > 0 → **Green light (`ACTIVE`)**: open the stand.
-- Total ≤ 0 → **Red fuse (`PAUSED`)**: sit on your hands and stop bleeding cash until the paper results turn positive again!
+### Practical Intuition
+Evaluates a repeatable daily clock window (e.g., **15:30–17:30 Warsaw time**, US market open) as a systematic process. Before taking the next session's signal, it sums the return of the **last $N$ trades *after* transaction costs** (commissions + spread).
+- Cumulative net return > 0 → **`ACTIVE`**: rule stays enabled.
+- Cumulative net return ≤ 0 → **`PAUSED`**: circuit breaker halts new entries to prevent continued drawdown until rolling paper performance recovers.
 
 ### 🧮 Exact Formula
 For every trade $k$ entered at the **open** of the first bar inside $[t_{\text{start}}, t_{\text{end}}]$ and exited at the window close (or intrabar Stop-Loss):
@@ -44,11 +43,11 @@ $$S_N(k) = \sum_{i = k - N}^{k - 1} r_{\text{net}}(i) \qquad \text{Switch}(k) = 
 
 ## Strategy B — Daily IBS (Internal Bar Strength) + ATR(20) Stop *(Gemini Style)*
 
-### 🐇 Plain-Language Analogy
-**IBS** asks one simple question at the end of the day:
-> *"Did today's price finish near the **bottom** of today's tug-of-war (rubber band stretched down = cheap), or near the **top** (buyers dominated all day)?"*
+### Practical Intuition
+**IBS (Internal Bar Strength)** measures where a stock closed within its daily High–Low range:
+> Values near `0.0` indicate closing pressure near session lows (potential mean reversion); values near `1.0` indicate persistent buying into the close.
 
-**ATR(20)** is the stock's **"normal daily mood swing"**. You set your seatbelt (stop-loss) at `2.5 × ATR(20)` so ordinary noise doesn't knock you out.
+**ATR(20)** quantifies the instrument's average daily volatility range, allowing the stop-loss (`2.5 × ATR(20)`) to adapt to market noise instead of using a fixed arbitrary percentage.
 
 ### 🧮 Exact Formula
 $$\text{IBS}_t = \frac{\text{Close}_t - \text{Low}_t}{\text{High}_t - \text{Low}_t} \in [0, 1]$$
@@ -72,17 +71,17 @@ $$\text{ATR}(20)_t = \frac{1}{20} \sum_{i=0}^{19} \text{TR}_{t-i} \qquad P_{\tex
 
 ## Strategy C — SMA 50 / 150 / 200 Trend Traffic Light *(Grok Style)*
 
-### 🐇 Plain-Language Analogy
-Picture **three traffic lights** stacked vertically:
-- Fast lane: **50 trading days** (≈ 2.5 months)
-- Medium lane: **150 trading days** (≈ 7 months)
-- Highway trend: **200 trading days** (≈ 10 months)
+### Practical Intuition
+Three layered simple moving averages classify medium- and long-term trend alignment:
+- Fast: **50 trading days** (≈ 2.5 months)
+- Medium: **150 trading days** (≈ 7 months)
+- Long: **200 trading days** (≈ 10 months)
 
-Every time the price sits **above** an average, that light turns **green**.
-- **3/3 green** → clear sunny highway (`100%` trend score).
-- **2/3 green** → mild clouds (`67%`).
-- **1/3 green** → caution (`33%`).
-- **0/3 green** → icy fog (`0%`, defensive cash).
+Each moving average below current price adds 1 point:
+- **3/3** → established uptrend (`100%` trend score).
+- **2/3** → constructive / transitioning (`67%`).
+- **1/3** → weak / cautious (`33%`).
+- **0/3** → defensive regime (`0%`).
 
 ### 🧮 Exact Formula
 $$\text{SMA}_p(t) = \frac{1}{p} \sum_{j=0}^{p-1} \text{Close}(t - j), \quad p \in \{50, 150, 200\}$$
@@ -96,11 +95,11 @@ $$\text{Score}(t) = \mathbf{1}\!\left[\text{Close}_t > \text{SMA}_{50}(t)\right]
 
 ## Strategy D — Opening Range Breakout (ORB 30m) + Data Gate *(ChatGPT + Claude)*
 
-### 🐇 Plain-Language Analogy
-The **first 30 minutes** of the regular market session are like **two boxers circling each other** inside a chalk box drawn at the highest and lowest price reached during those 30 minutes.
-1. **Box size check:** Compare today's box width against the **median box of the last 20 sessions** (so you ignore sleepy flat mornings).
-2. **Punch check:** Wait for a **solid candle** (body $\ge 50\%$ of its full wick range) to *close* cleanly outside the box.
-3. **Data Gate (`ready()` check):** Before trusting *any* intraday signal, verify there are **0 missing bars** in the last 12 intervals!
+### Practical Intuition
+The **first 30 minutes** of regular trading define the initial balance zone (`High` vs `Low`):
+1. **Range filter:** Compare today's opening-range width against the **20-session median** to filter out low-volatility mornings.
+2. **Conviction breakout:** Require a solid candle (body $\ge 50\%$ of its total High–Low range) to *close* outside the opening box.
+3. **Data Gate (`ready()` check):** Confirm there are **0 missing bars** in the last 12 intervals before evaluating any signal.
 
 ### 🧮 Exact Formula
 $$\text{OR}_{\text{high}} = \max_{1 \le i \le m} H_i, \qquad \text{OR}_{\text{low}} = \min_{1 \le i \le m} L_i, \qquad \text{Width\%} = \frac{\text{OR}_{\text{high}} - \text{OR}_{\text{low}}}{(\text{OR}_{\text{high}} + \text{OR}_{\text{low}})/2} \times 100$$

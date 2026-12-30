@@ -1,10 +1,19 @@
-# Stock Market Tracker (DE · v6.0)
+# Stock Market Tracker (DE · v6.1)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) *(Standard)* · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
-> 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 🐇 **Strategie-Szenarien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md)
+> 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
 > Sprachumschalter in der Navigationsleiste: **`EN | PL | DE`** (Standard: **Englisch**).
 
-Selbst gehostete **Flask + MariaDB + Waitress + C++20**-Anwendung für **58 globale Werte** (**USA, DAX 40, GPW Warschau, Krypto 24/7, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`**), **Investor-Zone (10 PIN-Profile, 33 globale Broker, Depot-Modus, Gmail-EOD-Bericht)**, **C++20-Kerzenprojektionen**, **Stock Clock One v2.0.0**, **Options- / `HEBEL`-Analyse**, **Stern-Pins (`★`)** und **tägliche DB-Statistiken**.
+Selbst gehostete **Flask + MariaDB + Waitress + C++20**-Anwendung für **58 globale Werte** (**USA, DAX 40, GPW Warschau, Krypto 24/7, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`**), **marktübergreifende Stundenanalyse (`/hourly`)**, **Investor-Zone (10 PIN-Profile, 33 globale Broker, Depot-Modus, Gmail-EOD-Bericht)**, **C++20-Kerzenprojektionen**, **Stock Clock One v2.0.0**, **Options- / `HEBEL`-Analyse**, **Stern-Pins (`★`)** und **tägliche DB-Statistiken**.
+
+---
+
+## Neuerungen in v6.1
+
+- **Eigene Seite für Stundenverteilung & Musteranalyse (`/hourly`):** Marktübergreifende Auswertung über **alle 58 Werte und jede Börse** (`US`, `DE`, `GPW`, `CRYPTO`, `ASIA`, `ME`) in Warschauer Zeit — erkennt automatisch die stärksten Aufwärts-, Abwärts-, Volumen- und Nettorendite-Stunden.
+- **Automatische Tagesendanalyse (EOD-Snapshot):** Läuft täglich um `EMAIL_SCHEDULE_TIME` (`22:15 MEZ/MESZ`) oder manuell per Button (`logs/eod_hourly_latest.json`).
+- **Vollständige Versionshistorie ([CHANGELOG.md](CHANGELOG.md)):** Alle Entwicklungsschritte von **v1.0 bis v6.1**.
+- **Sachliche Strategie-Dokumentation:** Einheitlicher, professioneller Ton auf `/strategies`, in [docs/STRATEGIES.md](docs/STRATEGIES.md) und allen READMEs.
 
 ---
 
@@ -24,7 +33,7 @@ Selbst gehostete **Flask + MariaDB + Waitress + C++20**-Anwendung für **58 glob
 - **Asien, Nahost, China & Biotech-ETF live verifiziert:** `7203.T` (TSE), `005930.KS` (KRX), `2222.SR` (Tadawul), `0700.HK` (HKEX), `IBB` (**iShares Biotechnology ETF**) sowie korrekte Zeitzonen/Indizes für `.SS`, `.SZ`, `.HK`, `.T`, `.KS`, `.SR`.
 - **Anpinnen per Stern (`★` / `☆`) auf `/home`:** direkt unter der **Top-Bewegung-Fokuskarte** fixiert (persistent in MariaDB `instruments.pinned`).
 - **Tägliche DB-Übersicht (`GET /api/db/today`):** Leiste auf `/home` + KPI-Karte auf `/synology` (heutige Kerzen `1m/5m/15m/1h`, Telefon vs. API, aktive Symbole, Logs).
-- **Kinderleichte Strategie-Szenarien (A–D) mit Formeln & Δt:** direkt in **`/strategies`** (`EN / PL / DE`) und ausführlich in [docs/STRATEGIES.md](docs/STRATEGIES.md).
+- **Verständliche Strategie-Methodik (A–D) mit Formeln & Δt:** direkt in **`/strategies`** (`EN / PL / DE`) und ausführlich in [docs/STRATEGIES.md](docs/STRATEGIES.md).
 
 ---
 
@@ -45,6 +54,10 @@ Selbst gehostete **Flask + MariaDB + Waitress + C++20**-Anwendung für **58 glob
 | Investor-Zone (`/investor`) — 10 PIN-Profile & Depot | Strategie-Labor (`/strategies`) — C++20-Engine |
 | :---: | :---: |
 | ![Investor-Zone](docs/screenshots/investor_zone.png) | ![Strategie-Labor C++20](docs/screenshots/strategies_playbook.png) |
+
+| Stundenverteilung & Musteranalyse (`/hourly`) — Börsen-Aggregate & Ranking |
+| :---: |
+| ![Stundenanalyse](docs/screenshots/hourly_analysis.png) |
 
 ---
 

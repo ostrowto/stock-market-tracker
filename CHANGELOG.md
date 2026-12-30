@@ -1,0 +1,139 @@
+# Changelog — Stock Market Tracker
+
+> 🌍 **README:** [English](README.md) · [Polski](README.pl.md) · [Deutsch](README.de.md)
+> 📐 **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md)
+
+Complete release history documenting the evolution of **Stock Market Tracker** from an initial intraday quote monitor to a multi-market quantitative research platform, Synology/MariaDB hub, Android companion ecosystem, multi-user Investor Zone, and C++20 projection engine.
+
+---
+
+## [v6.1] — Hourly Pattern Discovery, EOD Analysis & Full Release Documentation
+
+### Added
+- **Dedicated Hourly Distribution & Pattern Analysis Page (`/hourly`)**
+  - Cross-market analysis across **all active exchanges (`US`, `DE`, `GPW`, `CRYPTO`, `ASIA`, `ME`) and all 58 instruments** in `Europe/Warsaw` time (`00:00–23:00`).
+  - **Top Recurring Hourly Behaviors Leaderboard** automatically surfacing strongest bullish hours, strongest bearish hours, peak volume spikes, and best average net return hours across the selected universe.
+  - **Exchange-Level Aggregate Stacked-Bar Breakdown** (green/red/grey candle split, `▲ / ▼ · net`, `avg +Δ% / -Δ%`, total volume, and insight pills).
+  - **Expandable Per-Company Matrix** with live search, `min_bars` significance filter, weekday filter, calendar day-type filter (`settlement`, `month_end`, `opex`, `normal`), and direct links to full instrument charts.
+- **Automated End-of-Day (EOD) Snapshot Pipeline (`hourly_discovery.py`)**
+  - `GET /api/hourly/discovery` — computes live cross-market hourly distributions with memory-efficient SQLAlchemy row streaming (`yield_per`).
+  - `POST /api/hourly/run-eod` & `GET /api/hourly/eod-snapshot` — manually generates or inspects the persisted snapshot (`logs/eod_hourly_latest.json`).
+  - Integrated into the background daily scheduler (`EMAIL_SCHEDULE_TIME`, default `22:15 CET/CEST`) so the PC automatically saves a fresh end-of-day hourly report even when SMTP email is not configured.
+- **Dockerfile & Synology Export Updated:** Bundled `hourly_discovery.py` in both `Dockerfile` and the 1-click Docker ZIP export.
+- **Complete Version History (`CHANGELOG.md`)** linked from all three READMEs.
+
+### Changed
+- Standardized strategy documentation tone across **`/strategies`**, [`docs/STRATEGIES.md`](docs/STRATEGIES.md), and all three READMEs to clear, professional quantitative terminology while keeping every intuitive explanation and exact mathematical formula.
+- Added **`Hourly / Godziny / Stunden`** tab to the main navigation bar (`EN | PL | DE`).
+
+---
+
+## [v6.0] — Investor Zone (10 PIN Profiles), Global Brokers, Gmail EOD & C++20 Engine
+
+### Added
+- **Investor Zone (`/investor`) with Role-Based Access Control (10 Profiles)**
+  - Slot **#1 (`Master`)**: accesses all 10 profiles, edits names and email addresses, switches directly into any investor view, and sets/resets PINs for all slots.
+  - Slots **#2–#10 (`Investors`)**: isolated personal portfolios unlocked by individual PINs.
+  - Cryptographic PIN storage via salted **`PBKDF2-HMAC-SHA256` (120,000 iterations)** and constant-time `hmac.compare_digest` verification (plaintext PINs are never persisted).
+  - Persistent Flask session secret (`SECRET_KEY` env or gitignored `.session_secret`).
+- **Educational Disclaimer Gate (`edu_ack`)** requiring explicit acknowledgment before adding or modifying holdings.
+- **33 Global Brokers Directory (`GET /api/brokers`)** grouped by region: USA (8), Europe/Germany/UK (11), Poland (4), Japan & Asia (6), Crypto & Self-Custody (4).
+- **Portfolio Mode Overlay on `/home`**
+  - Toggle button in the Home control bar activates a **Total Portfolio Summary Banner** (grouped by currency) and per-card badges displaying owned shares, broker, live market value, and unrealized P&L.
+- **End-of-Day Gmail Summary Reports (`emailer.py`)**
+  - TLS SMTP integration using dedicated Google **App Passwords** (`SMTP_USER`, `SMTP_APP_PASSWORD`).
+  - Supports both instant manual dispatch (`POST /api/investor/email-summary`) and scheduled daily delivery (`EMAIL_SCHEDULE_TIME`).
+- **C++20 Quantitative Candle Projection Engine (`cpp/candle_engine.cpp`, `cpp/CMakeLists.txt`, `cpp_forecast.py`)**
+  - Zero-dependency cache-friendly **Structure of Arrays (SoA)** OHLCV pipeline computing candle geometry, `EMA(9/21)`, `RSI(14)`, `ATR(14)`, pattern recognition (`DOJI`, `HAMMER`, `SHOOTING_STAR`, `BULLISH_ENGULFING`, `BEARISH_ENGULFING`), and **stationary log-return drift + `±1σ·√h` confidence cones** (`+1`, `+5`, `+15` bars) with microsecond timing (`elapsed_us`).
+  - Compiled natively inside Docker (`g++ -O3 -std=c++20`) with a transparent, mathematically identical `python-mirror` fallback on development hosts without a C++ compiler.
+  - Live projection panel added to **`/strategies`** (`GET /api/instruments/<id>/cpp-forecast?tf=5m`).
+- **Technical Guide:** Added [`docs/CPP_ENGINE.md`](docs/CPP_ENGINE.md) covering the 4-stage C++20 pipeline, non-stationarity log-returns, production evolution roadmap (`TA-Lib`, `ONNX Runtime`, `XGBoost`, `Eigen`, `libcurl`), RBAC security, and Gmail SMTP setup.
+
+### Fixed
+- Upgraded SQLAlchemy 2.x tuple bind in `_build_portfolio_payload` to `bindparam("ids", expanding=True)` for reliable multi-instrument portfolio valuation.
+
+---
+
+## [v5.2] — Global Markets (58 Assets), Crypto 24/7, Star Pins & Daily DB Stats
+
+### Added
+- **Crypto 24/7 Support:** Added `BTC-USD`, `ETH-USD`, and `SOL-USD` with dedicated UTC 24/7 session handling and filter tab.
+- **Asia, Middle East, China & ETF Expansion (58 Total Public Instruments):** Added `7203.T` (Toyota/TSE), `005930.KS` (Samsung/KRX), `2222.SR` (Saudi Aramco/Tadawul), `0700.HK` (Tencent/HKEX), and **`IBB`** (`iShares Biotechnology ETF`). Added timezone and benchmark routing for China A-shares (`.SS`/`.SZ`), HKEX, TSE, KRX, and Tadawul.
+- **Star-Pin Charts (`★` / `☆`) on `/home`:** Persistent pinning (`instruments.pinned` + `POST /api/instruments/<id>/pin`) placing starred cards directly below the Spotlight Top Mover.
+- **Daily Database Ingestion Stats (`GET /api/db/today`):** Live summary strip on `/home` and KPI card on `/synology` tracking candles saved today (`1m/5m/15m/1h`), phone vs API pull split, active symbols, logs, and archive total.
+- **Interactive Strategy Formulas (`EN / PL / DE`)** on `/strategies` and [`docs/STRATEGIES.md`](docs/STRATEGIES.md) with live global asset test matrix (`BABA`, `600519.SS`, `0700.HK`, `IBB`, etc.).
+
+### Changed
+- Set **English (`EN`)** as the default interface language while retaining instant `EN | PL | DE` switching.
+
+---
+
+## [v5.1] — Compact Data Flow Accordion, Options / `HEBEL` & Stock Clock One v2.0.0
+
+### Added
+- **Compact Collapsible Data Flow Accordion** on `/home` showing live phone-to-NAS vs server-pull routing without cluttering the viewport.
+- **3-Word Stacked Header Logo (`Stock / Market / Tracker`)** saving horizontal navigation space.
+- **Options / German Warrant `HEBEL` Sentiment Card** (`/api/instruments/<id>/options`) integrating Yahoo Options v7 (US/ETFs/ADRs) and Onvista Warrants (German DAX stocks like `RHM.DE`, `SAP.DE`).
+- **Stock Clock One v2.0.0 Companion Sync** with persistent `PC/NAS` connection badge and synchronized 58-instrument public watchlist (`watchlist_items_v4`), verified on Samsung Galaxy S20 FE (`SM-G781B`).
+- **Architecture Documentation:** Added [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) with Mermaid sequence, ER, and state-machine diagrams plus complete MariaDB column dictionary.
+
+---
+
+## [v5.0] — DAX 40 Expansion, Multi-Chart Cards, Spotlight Mover & Synology Hub
+
+### Added
+- **20 Largest German DAX 40 Stocks (XETRA)** bringing the public watchlist from 30 to 50 instruments (`SAP.DE`, `SIE.DE`, `ALV.DE`, `RHM.DE`, etc.).
+- **Selectable Card Visualizations** on `/home`: **Bars**, **Donuts**, and **Columns**.
+- **Configurable Grid Density:** `1 col`, `2 col`, and `3 col` layouts (with expanded metrics in 1- and 2-column views).
+- **Sticky Top Mover Spotlight Card** pinned above the grid based on active sort metric (`Session %`, `1h %`, `5m %`, `1m %`).
+- **`MAX / MIN` Annotated Sparklines** on every card.
+- **Custom Drag-and-Drop Watchlist Ordering** on `/sources` (`sort_order` + `POST /api/instruments/reorder`).
+- **Synology NAS & MariaDB Hub (`/synology`):** Table/size browser, log/backup viewer, and 1-click exports (**CSV `.zip`**, **`REPLACE INTO` `.sql` dump**, clean **Docker `.zip`** without `.env`).
+
+---
+
+## [v4.0] — Quantitative Strategy Lab (A–D), Session Calendar & Interactive Guide
+
+### Added
+- **Strategy Lab (`/strategies`)** inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest):
+  - **Module A (Claude Style):** Hourly rule paper tester with zero look-ahead bias, transaction cost deduction (bp), stop-loss, and rolling `ACTIVE`/`PAUSED` safety switch.
+  - **Module B (Gemini Style):** Daily `IBS` (Internal Bar Strength) and `ATR(20)` adaptive stop scanner with gap-down risk note.
+  - **Module C (Grok Style):** `SMA 50 / 150 / 200` regime score and allocation guide.
+  - **Module D (ChatGPT Style):** 30-minute Opening Range Breakout (`ORB 30m`) + Data Quality Gate.
+- **Exchange Session Calendar (`/calendar`):** Interactive historical date browser highlighting settlement days (`5/10/15/20/25/30`), month-end rebalancing, and 3rd-Friday OpEx.
+- **Comprehensive User Guide (`/guide`):** Documentation of live telemetry, `Cycle #N`, exchange candle counts (`~470` GPW vs `390` US regular), and `candle_uid` schema.
+- **Phase Dates & Timezone Accuracy** inside `/details`.
+
+---
+
+## [v3.0] — Silent Launcher, Live Telemetry Bar, Knowledge Base & i18n
+
+### Added
+- **Silent Windows Startup (`start_silent.vbs`, `start.bat`, `stop.bat`):** Runs Waitress WSGI + background collector invisibly via `pythonw.exe` without keeping a console window open.
+- **Live Telemetry Top Bar & Log Drawer:** Real-time collector status LED, `Cycle #N` counter, countdown, and expandable searchable log terminal (`All / OK / Errors / Phone`).
+- **Statistics & Knowledge Base (`/stats`):** Progressive summaries across **Previous Trading Day**, **7 Days**, and **30 Days** with volume and hourly rhythm charts.
+- **Trilingual UI (`EN | PL | DE`)** via `static/i18n.js`.
+- **Public Watchlist Reset:** Replaced private test tickers with top **20 US (NYSE/NASDAQ)** and **10 Polish (GPW)** equities for public release.
+
+---
+
+## [v2.0] — Multi-Timeframe Aggregation, Benchmarks, A–Z Navigation & Single-Fetch Ingest
+
+### Added
+- **Deterministic Candle Signature (`candle_uid`)** (`YYYYMMDD-HHMM-VENUE-SYMBOL-TF`) guaranteeing idempotent, duplicate-free ingestion across PC, Synology NAS, and phone.
+- **Live Session Mode (`PRE-MARKET` + `REGULAR` + `AFTER-HOURS`)** alongside **Rolling Window Mode** (`last N bars`).
+- **Benchmark Index Relative Strength** (`NASDAQ ^IXIC`, `DAX ^GDAXI`, `WIG20`).
+- **Alphabetical `A–Z + Other` Instrument Selector** replacing wrapped ticker buttons.
+- **Single-Fetch Phone Bridge (`POST /api/ingest`):** Automatically pauses direct API polling for symbols actively pushed by Stock Clock One.
+- **Multi-Source Comparison View (`/compare`)** highlighting cross-venue price spreads in matching currencies.
+
+---
+
+## [v1.0] — Foundation & Reliable Market Data Collector
+
+### Added
+- Initial **Flask + MariaDB** architecture with `1m / 5m / 15m / 1h` candle storage and REST endpoints.
+- **Synchronized Countdown Bars** tracking seconds remaining until the close of each timeframe candle.
+- **Multi-Source Parsers:** Support for Yahoo Finance Chart v8, Deutsche Börse (both Xetra and Frankfurt bid/ask layouts), and TradingView quote feeds.
+- **Instrument Audit Timestamps**, rolling descending quote numbering, bid/ask spread visibility, and resilient collector reconnection handling.
+- **Alphabetical Home Start Screen** and source management panel (`/sources`).

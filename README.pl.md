@@ -1,10 +1,19 @@
-# Stock Market Tracker (PL · v6.0)
+# Stock Market Tracker (PL · v6.1)
 
 > 🌍 **Języki:** [English (README.md)](README.md) *(domyślny)* · **Polski** · [Deutsch (README.de.md)](README.de.md)
-> 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 🐇 **Scenariusze strategii:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md)
+> 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategie:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Historia wersji:** [CHANGELOG.md](CHANGELOG.md)
 > Przełącznik języka w górnym pasku: **`EN | PL | DE`** (domyślnie startuje po **angielsku**).
 
-Samodzielnie hostowana aplikacja **Flask + MariaDB + Waitress + C++20** obejmująca **58 globalnych instrumentów** (**USA, DAX 40, GPW, Krypto 24/7, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`**), **Strefę Inwestora (10 profili PIN, 33 globalnych brokerów, Tryb Portfela, raporty Gmail EOD)**, **silnik projekcji świec C++20**, integrację z **Stock Clock One v2.0.0**, karty **Opcji / `HEBEL`**, **przypinanie gwiazdką `★`** i **dzienne statystyki zapisów w bazie**.
+Samodzielnie hostowana aplikacja **Flask + MariaDB + Waitress + C++20** obejmująca **58 globalnych instrumentów** (**USA, DAX 40, GPW, Krypto 24/7, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`**), **analizę rozkładu godzinowego dla wszystkich giełd i spółek (`/hourly`)**, **Strefę Inwestora (10 profili PIN, 33 globalnych brokerów, Tryb Portfela, raporty Gmail EOD)**, **silnik projekcji świec C++20**, integrację z **Stock Clock One v2.0.0**, karty **Opcji / `HEBEL`**, **przypinanie gwiazdką `★`** i **dzienne statystyki zapisów w bazie**.
+
+---
+
+## Nowości w v6.1
+
+- **Dedykowana strona Analizy Rozkładu Godzinowego (`/hourly`):** przekrojowa analiza paskowa dla **wszystkich 58 spółek i każdej giełdy** (`US`, `DE`, `GPW`, `CRYPTO`, `ASIA`, `ME`) w strefie `Europe/Warsaw` — automatycznie wskazuje **najsilniejsze godziny wzrostowe, spadkowe, wolumenowe oraz o najwyższej średniej stopie zwrotu netto**.
+- **Automatyczna analiza końca dnia (EOD Snapshot):** moduł [`hourly_discovery.py`](hourly_discovery.py) uruchamia się codziennie o `EMAIL_SCHEDULE_TIME` (`22:15 CET/CEST`) lub ręcznie z przycisku **Uruchom analizę EOD i zapisz snapshot** (zapis do `logs/eod_hourly_latest.json`).
+- **Pełna historia wydań ([CHANGELOG.md](CHANGELOG.md)):** udokumentowany rozwój wszystkich wersji od **v1.0 do v6.1**.
+- **Profesjonalny opis metodologii strategii:** jednolity, rzeczowy styl na `/strategies`, w [docs/STRATEGIES.md](docs/STRATEGIES.md) oraz w dokumentacji README.
 
 ---
 
@@ -25,7 +34,7 @@ Samodzielnie hostowana aplikacja **Flask + MariaDB + Waitress + C++20** obejmuj�
 - **Co się stanie po dodaniu chińskiej spółki lub `IBB`?** Sprawdzone na żywo! Zarówno `0700.HK` (`HKD`, `1 474` świece), `600519.SS` (`CNY`, `1 191` świec), chińskie ADR `BABA` (`USD`, `2 791` świec + live **Opcje OI** P/C `0.65`), jak i `IBB` (`USD`, `1 667` świec + live **Opcje OI** P/C `1.24`) działają od strzału! Pełna tabela w [docs/STRATEGIES.md](docs/STRATEGIES.md).
 - **Przypinanie gwiazdką (`★` / `☆`) na `/home`:** kliknij gwiazdkę na dowolnym kafelku, aby przypiąć go **bezpośrednio pod liderem ruchu** (zapisywane trwale w MariaDB `instruments.pinned`).
 - **Dzienna przeglądówka zapisów w bazie (`GET /api/db/today`):** pasek na `/home` oraz karta KPI na `/synology` pokazują, **ile świec zapisało się dzisiaj (`1m/5m/15m/1h`)**, podział **Telefon vs API**, liczbę zaktualizowanych symboli i logów.
-- **Łopatologiczne scenariusze strategii (A–D) z wzorami i $\Delta t$:** wbudowane w **`/strategies`** (`EN / PL / DE`) oraz rozbudowane w [docs/STRATEGIES.md](docs/STRATEGIES.md).
+- **Przystępna metodologia strategii (A–D) z wzorami i $\Delta t$:** wbudowane w **`/strategies`** (`EN / PL / DE`) oraz opisane w [docs/STRATEGIES.md](docs/STRATEGIES.md).
 
 ---
 
@@ -46,6 +55,10 @@ Samodzielnie hostowana aplikacja **Flask + MariaDB + Waitress + C++20** obejmuj�
 | Strefa Inwestora (`/investor`) — 10 profili PIN i portfel | Laboratorium (`/strategies`) — silnik projekcji C++20 |
 | :---: | :---: |
 | ![Strefa Inwestora](docs/screenshots/investor_zone.png) | ![Laboratorium C++20](docs/screenshots/strategies_playbook.png) |
+
+| Analiza rozkładu godzinowego (`/hourly`) — giełdy i ranking powtarzalnych godzin |
+| :---: |
+| ![Analiza rozkładu godzinowego](docs/screenshots/hourly_analysis.png) |
 
 ---
 

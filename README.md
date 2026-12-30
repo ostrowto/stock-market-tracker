@@ -1,10 +1,10 @@
-# Stock Market Tracker (v6.0)
+# Stock Market Tracker (v6.1)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
-> 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 🐇 **Strategy Playbook:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 Engine & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md)
+> 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
 > Built-in UI language switcher: **`EN | PL | DE`** (defaults to **English**).
 
-A self-hosted **Flask + MariaDB + Waitress + C++20** live market tracker covering **58 global instruments** (**US, DAX 40, GPW Warsaw, Crypto 24/7, Japan, Korea, Hong Kong, Saudi Arabia & iShares Biotech ETF `IBB`**), phone-to-NAS collector hub (**Stock Clock One v2.0.0**), **Investor Zone (10 PIN profiles, 33 global brokers, Gmail EOD summaries)**, **C++20 candle projections**, **Options / German Warrant `HEBEL`** sentiment viewer, **star-pinned charts**, and **daily DB ingestion counters**.
+A self-hosted **Flask + MariaDB + Waitress + C++20** live market tracker covering **58 global instruments** (**US, DAX 40, GPW Warsaw, Crypto 24/7, Japan, Korea, Hong Kong, Saudi Arabia & iShares Biotech ETF `IBB`**), **cross-market hourly pattern analysis & EOD snapshots (`/hourly`)**, phone-to-NAS collector hub (**Stock Clock One v2.0.0**), **Investor Zone (10 PIN profiles, 33 global brokers, Gmail EOD summaries)**, **C++20 candle projections**, **Options / German Warrant `HEBEL`** sentiment viewer, **star-pinned charts**, and **daily DB ingestion counters**.
 
 ---
 
@@ -26,7 +26,18 @@ A self-hosted **Flask + MariaDB + Waitress + C++20** live market tracker coverin
 | :---: | :---: |
 | ![Investor Zone](docs/screenshots/investor_zone.png) | ![Strategy Lab C++20](docs/screenshots/strategies_playbook.png) |
 
+| Hourly Distribution & Pattern Analysis (`/hourly`) — Exchange Aggregates & Leaderboard |
+| :---: |
+| ![Hourly Pattern Analysis](docs/screenshots/hourly_analysis.png) |
+
 ---
+
+## What's New in v6.1
+
+- **Dedicated Hourly Distribution & Pattern Analysis Page (`/hourly`):** Cross-market stacked-bar breakdown across **all 58 instruments and every exchange** (`US`, `DE`, `GPW`, `CRYPTO`, `ASIA`, `ME`) in `Europe/Warsaw` time — automatically surfaces the **strongest bullish, bearish, peak-volume, and best avg net return hours** with weekday, calendar-event, and minimum-bar filters.
+- **Automated End-of-Day Snapshot Pipeline (`hourly_discovery.py`):** Runs daily on the PC/server at `EMAIL_SCHEDULE_TIME` (default `22:15 CET/CEST`) or on demand (`Run EOD Analysis & Save Snapshot`) and writes `logs/eod_hourly_latest.json`.
+- **Full Release History (`CHANGELOG.md`):** Documents every milestone from **v1.0 through v6.1** — see [CHANGELOG.md](CHANGELOG.md).
+- **Refined Strategy Documentation:** Serious, accessible quantitative terminology across `/strategies`, [docs/STRATEGIES.md](docs/STRATEGIES.md), and all READMEs.
 
 ## What's New in v6.0
 
@@ -43,7 +54,7 @@ A self-hosted **Flask + MariaDB + Waitress + C++20** live market tracker coverin
 - **Star-Pin Charts (`★` / `☆`) on `/home`:** Click the star on any card to pin it directly **below the Spotlight Top Mover** and above the main grid (saved in MariaDB `instruments.pinned` via `POST /api/instruments/<id>/pin`).
 - **Daily DB Ingestion Overview (`GET /api/db/today`):** Live strip on `/home` and KPI card on `/synology` showing **exact candles saved today (`1m/5m/15m/1h`)**, **Phone vs API pull split**, **symbols updated today**, **logs today**, and total archive size.
 - **English Default (`EN | PL | DE`):** First load defaults to English everywhere while keeping instant 1-click switching to Polish & German.
-- **Dead-Rabbit Simple Strategy Playbooks + Math ($\Delta t$):** Added interactive `EN / PL / DE` formula cards right on `/strategies` AND a complete GitHub playbook in [docs/STRATEGIES.md](docs/STRATEGIES.md) covering Claude Safety Switch, Gemini IBS + ATR(20), Grok SMA 50/150/200, and ChatGPT ORB 30m + Data Gate.
+- **Clear Strategy Methodology + Math ($\Delta t$):** Added interactive `EN / PL / DE` formula cards right on `/strategies` AND a complete technical guide in [docs/STRATEGIES.md](docs/STRATEGIES.md) covering Claude Safety Switch, Gemini IBS + ATR(20), Grok SMA 50/150/200, and ChatGPT ORB 30m + Data Gate.
 
 ---
 

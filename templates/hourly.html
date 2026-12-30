@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9b6b43">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Stock Market Tracker — Hourly Analysis</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    .hero-row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:12px; }
+    .hero-row h1 { margin:0; font-size:clamp(1.4rem,3vw,1.95rem); letter-spacing:-.02em; }
+    .sub { color:var(--muted); font-size:.86rem; margin-top:3px; }
+    .panel {
+      background:var(--soft); border:1px solid var(--line); border-radius:15px;
+      padding:15px 16px; margin-bottom:14px; box-shadow:0 4px 18px rgba(63,53,40,.06);
+    }
+    .panel h2 { margin:0 0 4px; font-size:1.08rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .ctrl-bar {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:9px;
+      background:var(--soft); border:1px solid var(--line); border-radius:13px; padding:10px 12px; margin-bottom:12px;
+    }
+    .chip-row { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+    .ctrl-sel, .ctrl-in {
+      border:1px solid var(--line); background:var(--card); color:var(--ink);
+      border-radius:8px; padding:5px 8px; font-size:.8rem;
+    }
+    .eod-bar {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;
+      background:linear-gradient(135deg,#fffaf0,#f3e8d2); border:1px solid var(--accent);
+      border-radius:12px; padding:9px 13px; margin-bottom:13px; font-size:.8rem;
+    }
+    .pill-row { display:flex; flex-wrap:wrap; gap:7px; margin:8px 0 10px; }
+    .ins-pill {
+      background:var(--card); border:1px solid var(--line); border-radius:999px;
+      padding:4px 11px; font-size:.77rem; font-weight:700; display:inline-flex; align-items:center; gap:5px;
+    }
+    .ins-pill.up { color:var(--up); border-color:rgba(47,125,66,.35); background:var(--up-bg); }
+    .ins-pill.down { color:var(--down); border-color:rgba(166,61,53,.35); background:var(--down-bg); }
+    .ins-pill.vol { color:#524432; background:#ece3d0; }
+
+    /* Leaderboard 4-up */
+    .lead-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:8px; }
+    @media(max-width:1100px) { .lead-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media(max-width:620px) { .lead-grid { grid-template-columns:1fr; } }
+    .lead-box { background:var(--card); border:1px solid var(--line); border-radius:11px; padding:10px 11px; }
+    .lead-box h3 { margin:0 0 7px; font-size:.83rem; display:flex; align-items:center; justify-content:space-between; }
+    .lead-item {
+      display:flex; justify-content:space-between; align-items:center; gap:6px;
+      font-size:.77rem; padding:4px 6px; border-radius:7px; cursor:pointer;
+      border-bottom:1px dashed #e6dac2;
+    }
+    .lead-item:last-child { border-bottom:0; }
+    .lead-item:hover { background:#f3ead6; }
+    .lead-sym { font-weight:800; color:var(--ink); }
+    .lead-meta { font-size:.7rem; color:var(--muted); }
+
+    /* Exact stacked-bar hourly table matching the Details screenshot */
+    .hm-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:11px; background:var(--card); }
+    table.hm-tbl { width:100%; border-collapse:collapse; font-size:.81rem; font-variant-numeric:tabular-nums; }
+    table.hm-tbl thead th { background:#eadcc1; text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); white-space:nowrap; font-size:.74rem; }
+    table.hm-tbl tbody td { padding:5px 9px; border-bottom:1px solid #e6dac2; white-space:nowrap; vertical-align:middle; }
+    .hm-bar { display:flex; height:14px; min-width:220px; width:100%; border-radius:6px; overflow:hidden; background:#ddd2bc; }
+    .hm-bar .u { background:var(--up); }
+    .hm-bar .d { background:var(--down); }
+    .hm-bar .f { background:#a39782; }
+    .hm-hour { font-weight:800; width:58px; }
+
+    /* Exchange selector tabs inside aggregate panel */
+    .mkt-tabs { display:flex; flex-wrap:wrap; gap:5px; margin:8px 0; }
+
+    /* Expandable Per-Company Accordion */
+    .inst-card {
+      background:var(--card); border:1px solid var(--line); border-radius:12px;
+      margin-bottom:8px; overflow:hidden;
+    }
+    .inst-card.highlight { border-color:var(--accent); box-shadow:0 0 0 2px rgba(155,107,67,.22); }
+    .inst-head {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;
+      padding:9px 13px; cursor:pointer; user-select:none; font-size:.83rem;
+    }
+    .inst-head:hover { background:#f5ecd9; }
+    .inst-left { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+    .inst-right { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .badge { font-size:.67rem; font-weight:800; padding:2px 7px; border-radius:999px; background:#e7dac0; color:#524432; text-transform:uppercase; }
+    .inst-body { display:none; padding:10px 13px 13px; border-top:1px dashed var(--line); background:#faf4e6; }
+    .inst-card.open .inst-body { display:block; }
+    .chev { color:var(--muted); font-size:.8rem; transition:transform .16s ease; }
+    .inst-card.open .chev { transform:rotate(180deg); }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <div class="hero-row">
+    <div>
+      <h1 id="hr-title">Hourly Distribution & Pattern Analysis (CET/CEST)</h1>
+      <div class="sub" id="hr-sub">Cross-market end-of-day analysis across all exchanges and stocks — automatically discovers recurring bullish, bearish, net-return, and volume-spike hours.</div>
+    </div>
+    <button class="btn primary" type="button" id="btn-run-eod" onclick="runEodNow()">Run EOD Analysis & Save Snapshot</button>
+  </div>
+
+  <!-- EOD Snapshot Status Strip -->
+  <div class="eod-bar">
+    <div id="eod-status-text">Checking latest End-of-Day snapshot…</div>
+    <div style="color:var(--muted);font-size:.75rem" id="hr-meta">Warsaw time (Europe/Warsaw)</div>
+  </div>
+
+  <!-- Filters -->
+  <div class="ctrl-bar">
+    <div class="chip-row" id="mkt-chips">
+      <button class="btn active" type="button" data-mkt="ALL">All</button>
+      <button class="btn" type="button" data-mkt="US">USA</button>
+      <button class="btn" type="button" data-mkt="DE">Germany</button>
+      <button class="btn" type="button" data-mkt="GPW">GPW</button>
+      <button class="btn" type="button" data-mkt="CRYPTO">Crypto</button>
+      <button class="btn" type="button" data-mkt="ASIA">Asia</button>
+      <button class="btn" type="button" data-mkt="ME">Middle East</button>
+    </div>
+    <div class="chip-row">
+      <select class="ctrl-sel" id="hr-tf" onchange="loadDiscovery()">
+        <option value="1m" selected>1m</option>
+        <option value="5m">5m</option>
+        <option value="15m">15m</option>
+      </select>
+      <select class="ctrl-sel" id="hr-wd" onchange="loadDiscovery()">
+        <option value="">Mon–Fri (All)</option>
+        <option value="0">Mon</option>
+        <option value="1">Tue</option>
+        <option value="2">Wed</option>
+        <option value="3">Thu</option>
+        <option value="4">Fri</option>
+        <option value="5">Sat (Crypto)</option>
+        <option value="6">Sun (Crypto/ME)</option>
+      </select>
+      <select class="ctrl-sel" id="hr-df" onchange="loadDiscovery()">
+        <option value="all">All Day Types</option>
+        <option value="settlement">Settlement (5/10/15/20/25/30)</option>
+        <option value="month_end">Month-End</option>
+        <option value="opex">OpEx (3rd Fri)</option>
+        <option value="normal">Normal Days</option>
+      </select>
+      <select class="ctrl-sel" id="hr-min" onchange="loadDiscovery()" title="Minimum candles required per hour bucket">
+        <option value="10">min 10 bars</option>
+        <option value="15" selected>min 15 bars</option>
+        <option value="30">min 30 bars</option>
+        <option value="60">min 60 bars</option>
+      </select>
+      <div class="chip-row" id="days-chips">
+        <button class="btn" type="button" data-days="1">1d</button>
+        <button class="btn active" type="button" data-days="7">7d</button>
+        <button class="btn" type="button" data-days="30">30d</button>
+        <button class="btn" type="button" data-days="0">All</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Discovered Recurring Patterns Leaderboard -->
+  <section class="panel">
+    <h2 id="lb-title">Top Recurring Hourly Behaviors Across Markets</h2>
+    <div class="sub" id="lb-sub">Click any row to scroll to and expand that instrument's full hourly breakdown below.</div>
+    <div class="lead-grid" id="lead-grid"></div>
+  </section>
+
+  <!-- Exchange-Level Aggregate Hourly Distribution (exact stacked-bar style) -->
+  <section class="panel">
+    <h2 id="mkt-agg-title">Aggregate Hourly Distribution by Exchange (Europe/Warsaw)</h2>
+    <div class="sub" id="mkt-agg-sub">Combined candle direction and volume profile for every tracked market.</div>
+    <div class="mkt-tabs" id="agg-mkt-tabs"></div>
+    <div id="agg-mkt-view"></div>
+  </section>
+
+  <!-- Per-Company Expandable Hourly Matrix -->
+  <section class="panel">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+      <div>
+        <h2 id="comp-title">Per-Company Hourly Breakdown</h2>
+        <div class="sub" id="comp-sub">Click any stock row to open its full 00:00–23:00 PL stacked bar table.</div>
+      </div>
+      <div class="chip-row">
+        <input class="ctrl-in" type="search" id="hr-search" placeholder="Filter ticker or name…" oninput="renderCompanies()">
+        <button class="btn" type="button" onclick="expandTop3()">Expand Top 3</button>
+        <button class="btn" type="button" onclick="collapseAll()">Collapse All</button>
+      </div>
+    </div>
+    <div id="comp-list"></div>
+  </section>
+</main>
+<script>
+const TXT = {
+  en: {
+    title: 'Hourly Distribution & Pattern Analysis (CET/CEST)',
+    sub: 'Cross-market end-of-day analysis across all exchanges and stocks — automatically discovers recurring bullish, bearish, net-return, and volume-spike hours.',
+    run_eod: 'Run EOD Analysis & Save Snapshot',
+    lb_title: 'Top Recurring Hourly Behaviors Across Markets',
+    lb_sub: 'Click any row to jump to and expand that instrument\'s full hourly breakdown.',
+    mkt_title: 'Aggregate Hourly Distribution by Exchange (Europe/Warsaw)',
+    mkt_sub: 'Combined candle direction and volume profile for every tracked exchange.',
+    comp_title: 'Per-Company Hourly Breakdown',
+    comp_sub: 'Click any instrument to inspect its full stacked-bar distribution table.',
+    most_up: 'Most frequent gains',
+    most_dn: 'Most frequent drops',
+    peak_vol: 'Peak volume',
+    best_net: 'Best avg net',
+    b_up: 'Strongest Bullish Hours',
+    b_dn: 'Strongest Bearish Hours',
+    b_vol: 'Highest Volume Hours',
+    b_net: 'Best Avg Net Return',
+    th_vol: 'Volume',
+  },
+  pl: {
+    title: 'Analiza rozkładu godzinowego (czas warszawski PL)',
+    sub: 'Przekrojowa analiza końca dnia dla wszystkich giełd i spółek — automatycznie wykrywa powtarzalne godziny wzrostów, spadków, wyniku netto i skoków wolumenu.',
+    run_eod: 'Uruchom analizę EOD i zapisz snapshot',
+    lb_title: 'Najsilniejsze powtarzalne zachowania godzinowe',
+    lb_sub: 'Kliknij dowolny wiersz, aby przejść do pełnego rozkładu godzinowego tej spółki poniżej.',
+    mkt_title: 'Zagregowany rozkład godzinowy wg giełdy (Europe/Warsaw)',
+    mkt_sub: 'Łączny profil kierunku świec i wolumenu dla każdego rynku.',
+    comp_title: 'Rozkład godzinowy dla każdej spółki',
+    comp_sub: 'Kliknij dowolną spółkę, aby rozwinąć pełną tabelę paskową 00:00–23:00 PL.',
+    most_up: 'Najczęstsze wzrosty',
+    most_dn: 'Najczęstsze spadki',
+    peak_vol: 'Największy wolumen',
+    best_net: 'Najlepsza średnia netto',
+    b_up: 'Najsilniejsze godziny wzrostowe',
+    b_dn: 'Najsilniejsze godziny spadkowe',
+    b_vol: 'Godziny szczytowego wolumenu',
+    b_net: 'Najwyższa średnia stopa netto',
+    th_vol: 'Wolumen',
+  },
+  de: {
+    title: 'Stundenverteilung & Musteranalyse (MEZ/MESZ)',
+    sub: 'Marktübergreifende Tagesendanalyse über alle Börsen und Aktien — erkennt automatisch wiederkehrende Anstiegs-, Rückgangs-, Netto- und Volumenstunden.',
+    run_eod: 'EOD-Analyse ausführen & speichern',
+    lb_title: 'Stärkste wiederkehrende Stundenmuster',
+    lb_sub: 'Klicken Sie auf eine Zeile, um die vollständige Stundenübersicht des Titels zu öffnen.',
+    mkt_title: 'Aggregierte Stundenverteilung je Börse (Europe/Warsaw)',
+    mkt_sub: 'Kombinierte Kerzenrichtung und Volumenprofil je Markt.',
+    comp_title: 'Stundenverteilung je Unternehmen',
+    comp_sub: 'Klicken Sie auf einen Wert, um die Balkentabelle zu erweitern.',
+    most_up: 'Häufigste Anstiege',
+    most_dn: 'Häufigste Rückgänge',
+    peak_vol: 'Höchstes Volumen',
+    best_net: 'Beste Ø-Nettorendite',
+    b_up: 'Stärkste Aufwärtsstunden',
+    b_dn: 'Stärkste Abwärtsstunden',
+    b_vol: 'Volumenstärkste Stunden',
+    b_net: 'Höchste Ø-Nettorendite',
+    th_vol: 'Volumen',
+  }
+};
+
+function tx(k) {
+  const l = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  return (TXT[l] && TXT[l][k]) || TXT.en[k] || k;
+}
+function applyTexts() {
+  document.getElementById('hr-title').textContent = tx('title');
+  document.getElementById('hr-sub').textContent = tx('sub');
+  document.getElementById('btn-run-eod').textContent = tx('run_eod');
+  document.getElementById('lb-title').textContent = tx('lb_title');
+  document.getElementById('lb-sub').textContent = tx('lb_sub');
+  document.getElementById('mkt-agg-title').textContent = tx('mkt_title');
+  document.getElementById('mkt-agg-sub').textContent = tx('mkt_sub');
+  document.getElementById('comp-title').textContent = tx('comp_title');
+  document.getElementById('comp-sub').textContent = tx('comp_sub');
+}
+function esc(t) { const d = document.createElement('div'); d.textContent = t ?? ''; return d.innerHTML; }
+function fmtVol(v) {
+  if (v === null || v === undefined) return '—';
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'k';
+  return Math.round(v).toString();
+}
+function fmtSigned(v, dec=3) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+  const n = Number(v);
+  return `${n >= 0 ? '+' : ''}${n.toFixed(dec)}%`;
+}
+
+let currentMarket = 'ALL';
+let currentDays = 7;
+let selectedAggMarket = null;
+let lastData = null;
+let openIds = new Set();
+
+function renderInsightsPills(ins) {
+  if (!ins) return '';
+  return `
+    <div class="pill-row">
+      ${ins.strongest_up_hour ? `<span class="ins-pill up">▲ ${tx('most_up')}: ${ins.strongest_up_hour} PL (${ins.strongest_up_pct}%)</span>` : ''}
+      ${ins.strongest_down_hour ? `<span class="ins-pill down">▼ ${tx('most_dn')}: ${ins.strongest_down_hour} PL (${ins.strongest_down_pct}%)</span>` : ''}
+      ${ins.peak_volume_hour ? `<span class="ins-pill vol">📊 ${tx('peak_vol')}: ${ins.peak_volume_hour} PL (${fmtVol(ins.peak_volume)})</span>` : ''}
+      ${ins.best_net_hour ? `<span class="ins-pill ${ins.best_net_pct >= 0 ? 'up' : 'down'}">⚡ ${tx('best_net')}: ${ins.best_net_hour} PL (${fmtSigned(ins.best_net_pct, 3)})</span>` : ''}
+    </div>`;
+}
+
+function renderHoursTable(hours) {
+  if (!hours || !hours.length) return `<div style="color:var(--muted);padding:12px;font-size:.82rem">No candles for selected filter.</div>`;
+  return `
+    <div class="hm-wrap">
+      <table class="hm-tbl">
+        <thead>
+          <tr>
+            <th>Hour</th><th>▲ / ▼ / —</th><th>▲ / ▼ · net</th><th>avg +Δ% / -Δ%</th><th>${tx('th_vol')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${hours.map(r => {
+            const netCls = (r.avg_net_pct || 0) > 0 ? 'up' : ((r.avg_net_pct || 0) < 0 ? 'down' : 'flat');
+            return `
+              <tr>
+                <td class="hm-hour">${r.label}</td>
+                <td style="width:52%">
+                  <div class="hm-bar" title="${r.up} up (${r.up_pct}%) · ${r.down} down (${r.down_pct}%) · ${r.flat} flat (${r.flat_pct}%) · ${r.candles} bars / ${r.days}d">
+                    <span class="u" style="width:${r.up_pct}%"></span>
+                    <span class="d" style="width:${r.down_pct}%"></span>
+                    <span class="f" style="width:${r.flat_pct}%"></span>
+                  </div>
+                </td>
+                <td><strong class="up">${r.up}</strong>/<strong class="down">${r.down}</strong> · <span class="${netCls}">${fmtSigned(r.avg_net_pct, 3)}</span></td>
+                <td><span class="up">${r.avg_up_pct !== null ? '+' + r.avg_up_pct.toFixed(2) + '%' : '—'}</span> / <span class="down">${r.avg_down_pct !== null ? r.avg_down_pct.toFixed(2) + '%' : '—'}</span></td>
+                <td>${fmtVol(r.total_volume)}</td>
+              </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function renderLeaderboard() {
+  const tp = (lastData && lastData.top_patterns) || {};
+  const boxes = [
+    ['▲ ' + tx('b_up'), tp.bullish || [], r => `<strong class="up">${r.up_pct}%</strong>`],
+    ['▼ ' + tx('b_dn'), tp.bearish || [], r => `<strong class="down">${r.down_pct}%</strong>`],
+    ['📊 ' + tx('b_vol'), tp.volume || [], r => `<strong>${fmtVol(r.total_volume)}</strong>`],
+    ['⚡ ' + tx('b_net'), tp.net_gain || [], r => `<strong class="${(r.avg_net_pct||0)>=0?'up':'down'}">${fmtSigned(r.avg_net_pct, 3)}</strong>`],
+  ];
+  document.getElementById('lead-grid').innerHTML = boxes.map(([title, arr, valFn]) => `
+    <div class="lead-box">
+      <h3><span>${esc(title)}</span></h3>
+      ${arr.length ? arr.slice(0, 7).map(r => `
+        <div class="lead-item" onclick="jumpToStock(${r.instrument_id})">
+          <span><span class="lead-sym">${esc(r.symbol)}</span> <span class="lead-meta">${r.hour} PL · ${r.candles}b</span></span>
+          <span>${valFn(r)}</span>
+        </div>`).join('') : `<div class="lead-meta">No data meeting min-bars threshold.</div>`}
+    </div>`).join('');
+}
+
+function renderAggMarkets() {
+  const mkts = (lastData && lastData.markets) || [];
+  const tabs = document.getElementById('agg-mkt-tabs');
+  const view = document.getElementById('agg-mkt-view');
+  if (!mkts.length) {
+    tabs.innerHTML = '';
+    view.innerHTML = '<div style="color:var(--muted);padding:12px">No market data available.</div>';
+    return;
+  }
+  if (!selectedAggMarket || !mkts.some(m => m.code === selectedAggMarket)) {
+    selectedAggMarket = mkts[0].code;
+  }
+  tabs.innerHTML = mkts.map(m => `
+    <button type="button" class="btn ${m.code === selectedAggMarket ? 'active' : ''}" onclick="selectAggMarket('${m.code}')">
+      ${esc(m.code)} (${m.symbols}) · ${m.total_bars.toLocaleString()}
+    </button>`).join('');
+  const active = mkts.find(m => m.code === selectedAggMarket);
+  view.innerHTML = renderInsightsPills(active.insights) + renderHoursTable(active.hours);
+}
+
+function selectAggMarket(code) {
+  selectedAggMarket = code;
+  renderAggMarkets();
+}
+
+function renderCompanies() {
+  const list = (lastData && lastData.instruments) || [];
+  const q = (document.getElementById('hr-search').value || '').trim().toLowerCase();
+  const filtered = list.filter(it => !q || `${it.symbol} ${it.name} ${it.market}`.toLowerCase().includes(q));
+  const wrap = document.getElementById('comp-list');
+  if (!filtered.length) {
+    wrap.innerHTML = '<div style="color:var(--muted);padding:12px">No matching instruments.</div>';
+    return;
+  }
+  wrap.innerHTML = filtered.map(it => {
+    const ins = it.insights || {};
+    const isOpen = openIds.has(it.id);
+    return `
+      <div class="inst-card ${isOpen ? 'open' : ''}" id="ic-${it.id}">
+        <div class="inst-head" onclick="toggleStock(${it.id})">
+          <div class="inst-left">
+            <strong style="font-size:.94rem">${esc(it.symbol)}</strong>
+            <span style="color:var(--muted)">${esc((it.name || '').split(' (')[0])}</span>
+            <span class="badge">${esc(it.market)}</span>
+            <span style="font-size:.73rem;color:var(--muted)">${it.total_bars.toLocaleString()} bars</span>
+          </div>
+          <div class="inst-right">
+            ${ins.strongest_up_hour ? `<span class="ins-pill up" style="padding:2px 8px;font-size:.71rem">▲ ${ins.strongest_up_hour} (${ins.strongest_up_pct}%)</span>` : ''}
+            ${ins.strongest_down_hour ? `<span class="ins-pill down" style="padding:2px 8px;font-size:.71rem">▼ ${ins.strongest_down_hour} (${ins.strongest_down_pct}%)</span>` : ''}
+            ${ins.peak_volume_hour ? `<span class="ins-pill vol" style="padding:2px 8px;font-size:.71rem">📊 ${ins.peak_volume_hour}</span>` : ''}
+            <span class="chev">▾</span>
+          </div>
+        </div>
+        <div class="inst-body">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            ${renderInsightsPills(ins)}
+            <a class="btn" style="padding:4px 10px;font-size:.74rem" href="/instrument/${it.id}">Full Chart →</a>
+          </div>
+          ${renderHoursTable(it.hours)}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function toggleStock(id) {
+  if (openIds.has(id)) openIds.delete(id); else openIds.add(id);
+  const el = document.getElementById(`ic-${id}`);
+  if (el) el.classList.toggle('open', openIds.has(id));
+}
+function expandTop3() {
+  const arr = (lastData && lastData.instruments) || [];
+  arr.slice(0, 3).forEach(x => openIds.add(x.id));
+  renderCompanies();
+}
+function collapseAll() {
+  openIds.clear();
+  renderCompanies();
+}
+function jumpToStock(id) {
+  openIds.add(id);
+  renderCompanies();
+  const el = document.getElementById(`ic-${id}`);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('highlight');
+    setTimeout(() => el.classList.remove('highlight'), 1800);
+  }
+}
+
+function renderEodBar(snap) {
+  const el = document.getElementById('eod-status-text');
+  if (!snap || !snap.exists) {
+    el.innerHTML = `<strong>Scheduled EOD Analysis:</strong> runs automatically daily at <code>22:15</code> CET/CEST (no snapshot saved yet — click <em>Run EOD Analysis</em>).`;
+    return;
+  }
+  el.innerHTML = `✓ <strong>Latest EOD Snapshot:</strong> ${esc(snap.generated_at)} · ${snap.instruments_analyzed} symbols · ${snap.markets} markets · <code>${esc(snap.timeframe)}</code> / ${snap.days}d · <code>logs/${esc(snap.snapshot_file)}</code>`;
+}
+
+async function loadDiscovery() {
+  applyTexts();
+  const params = new URLSearchParams({
+    tf: document.getElementById('hr-tf').value,
+    days: String(currentDays),
+    market: currentMarket,
+    weekday: document.getElementById('hr-wd').value,
+    day_filter: document.getElementById('hr-df').value,
+    min_bars: document.getElementById('hr-min').value,
+  });
+  const res = await fetch('/api/hourly/discovery?' + params);
+  if (!res.ok) return;
+  lastData = await res.json();
+  document.getElementById('hr-meta').textContent = `${lastData.instruments_analyzed} symbols · ${lastData.timeframe} · ${lastData.days || 'All'}d · Europe/Warsaw`;
+  renderEodBar(lastData.eod_snapshot);
+  renderLeaderboard();
+  renderAggMarkets();
+  if (openIds.size === 0 && lastData.instruments && lastData.instruments.length) {
+    openIds.add(lastData.instruments[0].id);
+  }
+  renderCompanies();
+}
+
+async function runEodNow() {
+  const btn = document.getElementById('btn-run-eod');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/hourly/run-eod', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tf: document.getElementById('hr-tf').value,
+        days: currentDays || 7,
+        min_bars: Number(document.getElementById('hr-min').value || 15),
+      })
+    });
+    if (res.ok) await loadDiscovery();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.querySelectorAll('#mkt-chips button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentMarket = btn.dataset.mkt;
+    document.querySelectorAll('#mkt-chips button').forEach(b => b.classList.toggle('active', b === btn));
+    loadDiscovery();
+  });
+});
+document.querySelectorAll('#days-chips button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentDays = Number(btn.dataset.days);
+    document.querySelectorAll('#days-chips button').forEach(b => b.classList.toggle('active', b === btn));
+    loadDiscovery();
+  });
+});
+window.addEventListener('smt:lang', () => {
+  applyTexts();
+  if (lastData) { renderLeaderboard(); renderAggMarkets(); renderCompanies(); }
+});
+loadDiscovery();
+</script>
+</body>
+</html>
