@@ -37,10 +37,14 @@ flowchart LR
 
 ---
 
-## Schnellstart & Lizenz
+## Schnellstart & Lizenz *(100 % eigenständig auf einem Laptop — ohne Handy, Orange Pi oder Synology!)*
+
+> Standardmäßig (`APP_ROLE=full`) läuft die Anwendung **komplett allein auf einem Windows-Laptop** mit lokaler MySQL/MariaDB-Datenbank. Handy-Apps (`Stock Clock One`, `Stock Scanner`), Orange Pi und Synology NAS sind rein optionale Erweiterungen — ohne `ORANGE_PI_URL` bleiben alle Multi-Device-Hinweise automatisch ausgeblendet.
 
 ```bash
-cp .env.example .env && docker compose up -d --build
+cp .env.example .env && pip install -r requirements.txt && start.bat
+# Optional 24/7 Docker / NAS:
+docker compose up -d --build
 python tests/smoke_test.py
 ```
 

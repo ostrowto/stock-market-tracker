@@ -100,16 +100,24 @@ All conceptually inspired open-source modules (**MIT**) default to **OFF** and c
 
 ---
 
-## Quick Start
+## Quick Start *(100% Standalone on One Laptop — No Phone, Orange Pi, or Synology Required!)*
+
+> **Don't be intimidated by the multi-device features!**
+> By default (`APP_ROLE=full`), the app runs **completely standalone on a single Windows laptop or PC** with a local MySQL/MariaDB database:
+> - **No phone required** — the laptop fetches quotes directly from Yahoo Finance / Deutsche Börse (`auto` mode).
+> - **No Orange Pi required** — the handover banner and Power-Off button stay hidden automatically when `ORANGE_PI_URL` is empty.
+> - **No Synology NAS required** — hourly DS213j backup is strictly optional for 24/7 home-server setups.
+> - Phones (`Stock Clock One`, `Stock Scanner`), Orange Pi, and Synology are **optional add-ons** you can connect later if you ever want 24/7 unattended collection or camera OCR scanning.
 
 ```bash
-# Docker / Synology NAS (24/7)
-cp .env.example .env   # set MariaDB credentials (never commit .env!)
-docker compose up -d --build
-
-# Local Windows (silent mode)
+# Option 1: Standalone Laptop / Windows (zero extra hardware)
+cp .env.example .env   # keep APP_ROLE=full, set your local MySQL/MariaDB credentials
 pip install -r requirements.txt
 start.bat              # stop with stop.bat
+
+# Option 2: Optional 24/7 Docker / Orange Pi / Synology NAS
+cp .env.example .env   # never commit .env!
+docker compose up -d --build
 
 # Build C++20 engine & run smoke tests
 cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build

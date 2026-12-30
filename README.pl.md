@@ -63,15 +63,23 @@ Wszystkie moduły opcjonalne (MIT) są domyślnie wyłączone — możesz je wł
 
 ---
 
-## Uruchomienie i testy
+## Uruchomienie i testy *(działa w 100% na samym laptopie — bez telefonu, Orange Pi i Synology!)*
+
+> **Nie bój się zaawansowanych funkcji!**
+> Domyślnie (`APP_ROLE=full`) aplikacja działa **całkowicie samodzielnie na jednym komputerze/laptopie** z lokalną bazą MySQL lub MariaDB:
+> - **Nie potrzebujesz telefonu** — komputer sam pobiera notowania z Yahoo Finance / Deutsche Börse (`COLLECTOR_MODE=auto`).
+> - **Nie potrzebujesz Orange Pi** — gdy nie ustawisz `ORANGE_PI_URL`, baner przełączania i przycisk wyłączania pozostają ukryte.
+> - **Nie potrzebujesz Synology NAS** — godzinny backup na DS213j jest wyłącznie opcją dla osób uruchamiających własny serwer 24/7.
+> - Aplikacje Android (`Stock Clock One`, `Stock Scanner`), Orange Pi i Synology to **opcjonalne dodatki**, które możesz podpiąć później, jeśli zechcesz.
 
 ```bash
-# Docker / Synology NAS (24/7)
-cp .env.example .env && docker compose up -d --build
-
-# Windows (cicho)
+# Opcja 1: Sam laptop / Windows (bez żadnego dodatkowego sprzętu)
+cp .env.example .env   # zostaw APP_ROLE=full, wpisz dane lokalnej bazy MySQL/MariaDB
 pip install -r requirements.txt
 start.bat   # zatrzymanie: stop.bat
+
+# Opcja 2: Opcjonalny serwer 24/7 (Docker / Orange Pi / Synology NAS)
+cp .env.example .env && docker compose up -d --build
 
 # Testy
 python tests/smoke_test.py

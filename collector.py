@@ -46,7 +46,7 @@ collector_status = {
     "cycle_count": 0,
 }
 VALID_SOURCES = ("orange_pi", "pc", "phone")
-_DEFAULT_PRIORITY = "orange_pi" if COLLECTOR_NODE == "orange_pi" else "orange_pi"
+_DEFAULT_PRIORITY = "orange_pi" if (COLLECTOR_NODE == "orange_pi" or bool(ORANGE_PI_URL)) else "pc"
 _SOURCE_LABELS = {
     "orange_pi": "Orange Pi",
     "pc": "Komputer",
