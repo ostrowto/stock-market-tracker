@@ -1,16 +1,19 @@
 import csv
 import io
 import json
+import os
+import secrets
 import sys
 import threading
+import time as py_time
 import zipfile
 import calendar as py_calendar
 from collections import defaultdict
 from datetime import date as py_date, datetime, timezone
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, redirect, render_template, request, send_file
-from sqlalchemy import func, text
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, session
+from sqlalchemy import bindparam, func, text
 
 from analytics import (
     build_instrument_summary,
@@ -48,7 +51,20 @@ from market_data import (
     preview_instrument,
     search_yahoo,
 )
-from models import Candle, Instrument, Log, SessionLocal, init_database
+from cpp_forecast import run_cpp_forecast
+from emailer import send_portfolio_summary_email, smtp_status
+from models import (
+    GLOBAL_BROKERS,
+    Candle,
+    Instrument,
+    InvestorPosition,
+    InvestorProfile,
+    Log,
+    SessionLocal,
+    hash_pin,
+    init_database,
+    verify_pin,
+)
 from strategies import (
     classify_calendar_tags,
     compute_daily_indicators,
@@ -59,6 +75,28 @@ from strategies import (
 from time_reference import get_google_reference
 
 app = Flask(__name__)
+
+
+def _resolve_secret_key():
+    env_key = os.getenv("SECRET_KEY", "").strip()
+    if env_key and env_key != "change-me-random-session-key":
+        return env_key
+    key_file = BASE_DIR / ".session_secret"
+    if key_file.exists():
+        val = key_file.read_text(encoding="utf-8").strip()
+        if val:
+            return val
+    generated = secrets.token_hex(32)
+    try:
+        key_file.write_text(generated, encoding="utf-8")
+    except OSError:
+        pass
+    return generated
+
+
+app.secret_key = _resolve_secret_key()
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 _FAVICON_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
@@ -1689,6 +1727,7 @@ def api_synology_export_docker_zip():
     include_files = (
         "app.py", "config.py", "models.py", "analytics.py", "collector.py",
         "market_data.py", "strategies.py", "time_reference.py",
+        "emailer.py", "cpp_forecast.py",
         "requirements.txt", "Dockerfile", "docker-compose.yml",
         ".env.example", "SYNology.md",
     )
@@ -1699,7 +1738,7 @@ def api_synology_export_docker_zip():
             fp = BASE_DIR / fname
             if fp.is_file():
                 zf.write(fp, arcname=f"stock-market-tracker/{fname}")
-        for folder in ("templates", "static"):
+        for folder in ("templates", "static", "cpp"):
             froot = BASE_DIR / folder
             if froot.is_dir():
                 for fp in sorted(froot.rglob("*")):
@@ -1728,9 +1767,415 @@ def _ensure_safe_stdio():
         sys.stderr = log_file
 
 
+# ---------------------------------------------------------------------------
+# Investor Zone (PIN Auth, 10 Profiles, Global Brokers, Portfolio, Gmail EOD)
+# & C++20 Candle Projection Engine
+# ---------------------------------------------------------------------------
+
+def _get_auth_profiles(db):
+    auth_slot = session.get("auth_slot")
+    active_slot = session.get("active_slot")
+    if not auth_slot:
+        return None, None
+    auth_prof = db.query(InvestorProfile).filter(InvestorProfile.slot_no == int(auth_slot)).first()
+    if not auth_prof:
+        return None, None
+    if auth_prof.is_master and active_slot:
+        act_prof = db.query(InvestorProfile).filter(InvestorProfile.slot_no == int(active_slot)).first() or auth_prof
+    else:
+        act_prof = auth_prof
+    return auth_prof, act_prof
+
+
+def _build_portfolio_payload(db, profile):
+    positions = (
+        db.query(InvestorPosition)
+        .filter(InvestorPosition.profile_id == profile.id)
+        .order_by(InvestorPosition.updated_at.desc())
+        .all()
+    )
+    inst_ids = list({p.instrument_id for p in positions})
+    inst_map = {}
+    last_price_map = {}
+    if inst_ids:
+        inst_map = {
+            i.id: i
+            for i in db.query(Instrument).filter(Instrument.id.in_(inst_ids)).all()
+        }
+        rows = db.execute(
+            text(
+                "SELECT c.instrument_id, c.close, c.prev_close "
+                "FROM candles c "
+                "INNER JOIN ("
+                "  SELECT instrument_id, MAX(bucket_start) AS max_ts "
+                "  FROM candles WHERE timeframe = '1m' AND instrument_id IN :ids "
+                "  GROUP BY instrument_id"
+                ") m ON c.instrument_id = m.instrument_id AND c.bucket_start = m.max_ts AND c.timeframe = '1m'"
+            ).bindparams(bindparam("ids", expanding=True)),
+            {"ids": list(inst_ids)},
+        ).fetchall()
+        for iid, close_val, prev_val in rows:
+            last_price_map[int(iid)] = (close_val, prev_val)
+
+    enriched = []
+    totals_by_cur = {}
+    by_instrument_id = {}
+    for p in positions:
+        inst = inst_map.get(p.instrument_id)
+        if not inst:
+            continue
+        last_close, prev_close = last_price_map.get(inst.id, (None, None))
+        cur = p.currency or inst.currency or "USD"
+        cost_basis = round(float(p.shares) * float(p.avg_cost or 0.0), 2)
+        market_val = round(float(p.shares) * float(last_close), 2) if last_close is not None else None
+        pnl_abs = round(market_val - cost_basis, 2) if (market_val is not None and cost_basis > 0) else None
+        pnl_pct = round((pnl_abs / cost_basis) * 100.0, 2) if (pnl_abs is not None and cost_basis > 0) else None
+        day_chg_abs = round(float(p.shares) * (float(last_close) - float(prev_close)), 2) if (last_close is not None and prev_close) else None
+
+        row = {
+            "id": p.id,
+            "instrument_id": inst.id,
+            "symbol": inst.symbol,
+            "name": inst.name,
+            "broker": p.broker,
+            "shares": round(float(p.shares), 6),
+            "avg_cost": round(float(p.avg_cost or 0.0), 4),
+            "currency": cur,
+            "notes": p.notes or "",
+            "last_price": round(float(last_close), 4) if last_close is not None else None,
+            "cost_basis": cost_basis,
+            "market_value": market_val,
+            "pnl_abs": pnl_abs,
+            "pnl_pct": pnl_pct,
+            "day_change_abs": day_chg_abs,
+        }
+        enriched.append(row)
+
+        if market_val is not None:
+            t = totals_by_cur.setdefault(cur, {"cost_basis": 0.0, "market_value": 0.0, "pnl_abs": 0.0, "day_change_abs": 0.0})
+            t["cost_basis"] = round(t["cost_basis"] + cost_basis, 2)
+            t["market_value"] = round(t["market_value"] + market_val, 2)
+            t["pnl_abs"] = round(t["pnl_abs"] + (pnl_abs or 0.0), 2)
+            t["day_change_abs"] = round(t["day_change_abs"] + (day_chg_abs or 0.0), 2)
+
+        agg = by_instrument_id.setdefault(str(inst.id), {"shares": 0.0, "market_value": 0.0, "pnl_abs": 0.0, "currency": cur, "brokers": []})
+        agg["shares"] = round(agg["shares"] + float(p.shares), 6)
+        agg["market_value"] = round(agg["market_value"] + (market_val or 0.0), 2)
+        agg["pnl_abs"] = round(agg["pnl_abs"] + (pnl_abs or 0.0), 2)
+        if p.broker not in agg["brokers"]:
+            agg["brokers"].append(p.broker)
+
+    return {
+        "profile": profile.to_public_dict(),
+        "positions": enriched,
+        "totals_by_currency": totals_by_cur,
+        "by_instrument_id": by_instrument_id,
+    }
+
+
+@app.route("/investor")
+def page_investor():
+    return render_template("investor.html", active_page="investor")
+
+
+@app.route("/api/brokers")
+def api_brokers():
+    return jsonify(GLOBAL_BROKERS)
+
+
+@app.route("/api/auth/me")
+def api_auth_me():
+    db = SessionLocal()
+    try:
+        all_profiles = [
+            p.to_public_dict()
+            for p in db.query(InvestorProfile).order_by(InvestorProfile.slot_no.asc()).all()
+        ]
+        auth_prof, act_prof = _get_auth_profiles(db)
+        return jsonify({
+            "authenticated": bool(auth_prof),
+            "auth_profile": auth_prof.to_public_dict() if auth_prof else None,
+            "active_profile": act_prof.to_public_dict() if act_prof else None,
+            "profiles": all_profiles,
+            "smtp": smtp_status(),
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def api_auth_login():
+    body = request.get_json(silent=True) or {}
+    slot_no = int(body.get("slot_no") or 1)
+    pin = str(body.get("pin") or "").strip()
+    if slot_no < 1 or slot_no > 10 or not pin:
+        return jsonify(error="Select a profile slot (1–10) and enter PIN."), 400
+    db = SessionLocal()
+    try:
+        prof = db.query(InvestorProfile).filter(InvestorProfile.slot_no == slot_no).first()
+        if not prof or not prof.pin_hash:
+            return jsonify(error="PIN is not configured for this profile yet. Ask Master (Slot #1) to set it."), 403
+        if not verify_pin(pin, prof.pin_hash):
+            return jsonify(error="Invalid PIN."), 401
+        session["auth_slot"] = prof.slot_no
+        session["active_slot"] = prof.slot_no
+        return jsonify(
+            status="ok",
+            auth_profile=prof.to_public_dict(),
+            active_profile=prof.to_public_dict(),
+        )
+    finally:
+        db.close()
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def api_auth_logout():
+    session.clear()
+    return jsonify(status="ok")
+
+
+@app.route("/api/auth/ack-edu", methods=["POST"])
+def api_auth_ack_edu():
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required"), 401
+        act_prof.edu_ack = 1
+        act_prof.updated_at = utc_now_naive()
+        db.commit()
+        return jsonify(status="ok", active_profile=act_prof.to_public_dict())
+    finally:
+        db.close()
+
+
+@app.route("/api/auth/switch", methods=["POST"])
+def api_auth_switch():
+    body = request.get_json(silent=True) or {}
+    target_slot = int(body.get("slot_no") or 1)
+    db = SessionLocal()
+    try:
+        auth_prof, _ = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required"), 401
+        if not auth_prof.is_master:
+            return jsonify(error="Only Master (Slot #1) can switch into other profiles."), 403
+        target = db.query(InvestorProfile).filter(InvestorProfile.slot_no == target_slot).first()
+        if not target:
+            return jsonify(error="Profile not found"), 404
+        session["active_slot"] = target.slot_no
+        return jsonify(status="ok", active_profile=target.to_public_dict())
+    finally:
+        db.close()
+
+
+@app.route("/api/auth/update-profile", methods=["POST"])
+def api_auth_update_profile():
+    body = request.get_json(silent=True) or {}
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required"), 401
+        target_slot = int(body.get("slot_no") or act_prof.slot_no)
+        if target_slot != auth_prof.slot_no and not auth_prof.is_master:
+            return jsonify(error="Only Master (Slot #1) can edit other profiles or reset their PINs."), 403
+        target = db.query(InvestorProfile).filter(InvestorProfile.slot_no == target_slot).first()
+        if not target:
+            return jsonify(error="Profile not found"), 404
+
+        if body.get("display_name") is not None:
+            nm = str(body["display_name"]).strip()[:80]
+            if nm:
+                target.display_name = nm
+        if body.get("email") is not None:
+            target.email = str(body["email"]).strip()[:160] or None
+        new_pin = str(body.get("new_pin") or "").strip()
+        if new_pin:
+            if len(new_pin) < 4 or len(new_pin) > 12 or not new_pin.isdigit():
+                return jsonify(error="PIN must be 4–12 digits."), 400
+            target.pin_hash = hash_pin(new_pin)
+        target.updated_at = utc_now_naive()
+        db.commit()
+        return jsonify(status="ok", profile=target.to_public_dict())
+    finally:
+        db.close()
+
+
+@app.route("/api/investor/portfolio")
+def api_investor_portfolio():
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(authenticated=False, error="Login required"), 401
+        payload = _build_portfolio_payload(db, act_prof)
+        payload["authenticated"] = True
+        payload["is_master_session"] = bool(auth_prof.is_master)
+        return jsonify(payload)
+    finally:
+        db.close()
+
+
+@app.route("/api/investor/positions", methods=["POST"])
+def api_investor_save_position():
+    body = request.get_json(silent=True) or {}
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required"), 401
+        if not act_prof.edu_ack:
+            return jsonify(error="Please accept the educational disclaimer first."), 403
+        inst_id = int(body.get("instrument_id") or 0)
+        broker = str(body.get("broker") or "OTHER").strip()[:60]
+        shares = float(body.get("shares") or 0.0)
+        avg_cost = float(body.get("avg_cost") or 0.0)
+        notes = str(body.get("notes") or "").strip()[:240]
+        inst = db.get(Instrument, inst_id)
+        if not inst:
+            return jsonify(error="Instrument not found"), 404
+        if shares <= 0:
+            return jsonify(error="Shares must be > 0"), 400
+
+        existing = (
+            db.query(InvestorPosition)
+            .filter(
+                InvestorPosition.profile_id == act_prof.id,
+                InvestorPosition.instrument_id == inst.id,
+                InvestorPosition.broker == broker,
+            )
+            .first()
+        )
+        now = utc_now_naive()
+        if existing:
+            existing.shares = shares
+            existing.avg_cost = max(0.0, avg_cost)
+            existing.currency = inst.currency or "USD"
+            existing.notes = notes
+            existing.updated_at = now
+        else:
+            db.add(
+                InvestorPosition(
+                    profile_id=act_prof.id,
+                    instrument_id=inst.id,
+                    broker=broker,
+                    shares=shares,
+                    avg_cost=max(0.0, avg_cost),
+                    currency=inst.currency or "USD",
+                    notes=notes,
+                    updated_at=now,
+                )
+            )
+        db.commit()
+        return jsonify(status="ok", portfolio=_build_portfolio_payload(db, act_prof))
+    finally:
+        db.close()
+
+
+@app.route("/api/investor/positions/<int:pos_id>", methods=["DELETE"])
+def api_investor_delete_position(pos_id):
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required"), 401
+        pos = db.get(InvestorPosition, pos_id)
+        if not pos or pos.profile_id != act_prof.id:
+            return jsonify(error="Position not found"), 404
+        db.delete(pos)
+        db.commit()
+        return jsonify(status="ok", portfolio=_build_portfolio_payload(db, act_prof))
+    finally:
+        db.close()
+
+
+@app.route("/api/investor/email-summary", methods=["POST"])
+def api_investor_email_summary():
+    body = request.get_json(silent=True) or {}
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        if not auth_prof:
+            return jsonify(error="Login required"), 401
+        to_email = str(body.get("email") or act_prof.email or "").strip()
+        pf = _build_portfolio_payload(db, act_prof)
+        ok, msg = send_portfolio_summary_email(
+            to_email,
+            act_prof.display_name,
+            pf["positions"],
+            pf["totals_by_currency"],
+            get_today_db_stats(),
+        )
+        return jsonify(status="ok" if ok else "error", message=msg), (200 if ok else 400)
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/cpp-forecast")
+def api_cpp_forecast(instrument_id):
+    tf = request.args.get("tf", "5m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "5m"
+    db = SessionLocal()
+    try:
+        inst = db.get(Instrument, instrument_id)
+        if not inst:
+            return jsonify(error="Instrument not found"), 404
+        rows = (
+            db.query(Candle)
+            .filter(Candle.instrument_id == instrument_id, Candle.timeframe == tf, Candle.status == "ok")
+            .order_by(Candle.bucket_start.desc())
+            .limit(240)
+            .all()
+        )
+        rows.reverse()
+        res = run_cpp_forecast(rows)
+        res["symbol"] = inst.symbol
+        res["name"] = inst.name
+        res["timeframe"] = tf
+        res["currency"] = inst.currency
+        return jsonify(res)
+    finally:
+        db.close()
+
+
+def _eod_email_loop():
+    """Send daily Gmail summary at EMAIL_SCHEDULE_TIME (Europe/Warsaw) if SMTP is configured."""
+    last_sent_date = None
+    while True:
+        try:
+            cfg = smtp_status()
+            if cfg["configured"]:
+                now_pl = to_warsaw(utc_now_naive())
+                today_s = now_pl.strftime("%Y-%m-%d")
+                hhmm = now_pl.strftime("%H:%M")
+                if hhmm >= cfg["schedule_warsaw"] and last_sent_date != today_s:
+                    last_sent_date = today_s
+                    db = SessionLocal()
+                    try:
+                        profs = db.query(InvestorProfile).filter(InvestorProfile.email.isnot(None)).all()
+                        today_db = get_today_db_stats()
+                        for prof in profs:
+                            if prof.email and "@" in prof.email:
+                                pf = _build_portfolio_payload(db, prof)
+                                if pf["positions"]:
+                                    ok, msg = send_portfolio_summary_email(
+                                        prof.email, prof.display_name, pf["positions"], pf["totals_by_currency"], today_db
+                                    )
+                                    add_log("EMAIL", f"EOD {prof.display_name}: {msg}", "OK" if ok else "ERROR", "ok" if ok else "error")
+                    finally:
+                        db.close()
+        except Exception:
+            pass
+        py_time.sleep(60)
+
+
 def start_background_collector():
     t = threading.Thread(target=collector_loop, name="stock-collector", daemon=True)
     t.start()
+    eod = threading.Thread(target=_eod_email_loop, name="eod-emailer", daemon=True)
+    eod.start()
     return t
 
 

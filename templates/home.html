@@ -142,6 +142,20 @@
     .db-today-pill:hover { border-color:var(--accent); }
     .db-today-pill strong { font-weight:800; }
     .db-today-sep { color:var(--muted); }
+    .pf-banner {
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
+      background:linear-gradient(135deg,#eef7f0,#e1efe3); border:1.5px solid #6fa579;
+      border-radius:12px; padding:9px 13px; margin-bottom:10px; font-size:.82rem; color:#1f4e28;
+    }
+    .pf-banner.warn { background:#f7ebd1; border-color:#d4b375; color:#6b4b00; }
+    .pf-banner strong { font-weight:800; }
+    .pf-chip-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .pf-cur-pill { background:rgba(255,255,255,.72); border:1px solid rgba(47,125,66,.28); border-radius:8px; padding:3px 9px; font-weight:700; }
+    .pf-card-badge {
+      background:#eef7f0; border:1px solid #8dbb91; border-radius:9px;
+      padding:5px 9px; font-size:.73rem; color:#1f4e28; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;
+    }
+    .pf-mode-btn.active { background:#2f7d42 !important; border-color:#2f7d42 !important; color:#fff !important; }
     .title { font-weight:700; font-size:1.02rem; line-height:1.25; }
     .grid.cols-1 .title { font-size:1.22rem; }
     .meta { color:var(--muted); font-size:.76rem; margin-top:2px; }
@@ -224,6 +238,8 @@
     <span id="db-today-text">—</span>
   </a>
 
+  <div class="pf-banner" id="pf-banner" style="display:none"></div>
+
   <div class="idx-strip" id="idx-strip"></div>
 
   <div class="filter-bar">
@@ -268,6 +284,7 @@
         <option value="1m" data-i18n="sort_1m">Biggest 1m %</option>
       </select>
       <button class="btn seg-btn" type="button" id="spot-toggle-btn" onclick="toggleSpotlight()" data-i18n="spot_btn">Spotlight</button>
+      <button class="btn seg-btn pf-mode-btn" type="button" id="pf-mode-btn" onclick="togglePortfolioMode()">💼 <span data-i18n="pf_mode_lbl">Portfolio Mode</span></button>
     </div>
   </div>
 
@@ -291,6 +308,9 @@ let currentCols = Number(localStorage.getItem('smt_cols') || 3);
 let currentChartStyle = localStorage.getItem('smt_chart_style') || 'bars';
 let currentSort = localStorage.getItem('smt_sort') || 'custom';
 let showSpotlight = (localStorage.getItem('smt_spotlight') ?? '1') === '1';
+let portfolioMode = localStorage.getItem('smt_pf_mode') === '1';
+let portfolioData = null;
+let portfolioAuthNeeded = false;
 let cachedData = null;
 
 if (![1, 2, 3].includes(currentCols)) currentCols = 3;
@@ -581,12 +601,42 @@ function syncControlButtons() {
   document.querySelectorAll('[data-cs]').forEach(b => b.classList.toggle('active', b.dataset.cs === currentChartStyle));
   document.getElementById('home-sort').value = currentSort;
   document.getElementById('spot-toggle-btn').classList.toggle('active', showSpotlight);
+  const pfBtn = document.getElementById('pf-mode-btn');
+  if (pfBtn) pfBtn.classList.toggle('active', portfolioMode);
   const grid = document.getElementById('cards');
   grid.className = `grid cols-${currentCols}`;
 }
 
+function renderPortfolioBanner() {
+  const el = document.getElementById('pf-banner');
+  if (!el) return;
+  if (!portfolioMode) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  if (portfolioAuthNeeded || !portfolioData) {
+    el.className = 'pf-banner warn';
+    el.style.display = 'flex';
+    el.innerHTML = `<span>🔐 ${t('pf_login_hint')}</span><a class="btn primary" style="padding:4px 10px;font-size:.76rem" href="/investor">${t('nav_investor')} →</a>`;
+    return;
+  }
+  const prof = portfolioData.profile || {};
+  const totals = Object.entries(portfolioData.totals_by_currency || {});
+  const pills = totals.length
+    ? totals.map(([cur, v]) => {
+        const pCls = v.pnl_abs >= 0 ? 'up' : 'down';
+        return `<span class="pf-cur-pill">${cur}: <strong>${Number(v.market_value).toLocaleString(loc(), {minimumFractionDigits:2, maximumFractionDigits:2})}</strong> <span class="${pCls}">(${v.pnl_abs >= 0 ? '+' : ''}${Number(v.pnl_abs).toFixed(2)})</span></span>`;
+      }).join('')
+    : `<span>0 positions</span>`;
+  el.className = 'pf-banner';
+  el.style.display = 'flex';
+  el.innerHTML = `<div class="pf-chip-row"><strong>💼 ${prof.display_name || 'Portfolio'} (#${prof.slot_no || 1}) — ${t('pf_total_lbl')}:</strong> ${pills}</div><a class="btn" style="padding:4px 10px;font-size:.75rem" href="/investor">Manage →</a>`;
+}
+
 function renderOverview() {
   syncControlButtons();
+  renderPortfolioBanner();
   if (!cachedData) return;
   const data = cachedData;
   const c = data.collector || {};
@@ -656,6 +706,15 @@ function renderOverview() {
         <div class="rm-box"><span>Avg ▲ / ▼</span><strong><span class="up">${item.timeframes['1m'].avg_up_pct !== null ? '+' + item.timeframes['1m'].avg_up_pct + '%' : '—'}</span> / <span class="down">${item.timeframes['1m'].avg_down_pct !== null ? item.timeframes['1m'].avg_down_pct + '%' : '—'}</span></strong></div>
       </div>` : '';
 
+    const owned = (portfolioMode && portfolioData && portfolioData.by_instrument_id)
+      ? portfolioData.by_instrument_id[String(inst.id)]
+      : null;
+    const ownedHtml = owned ? `
+      <div class="pf-card-badge">
+        <span>💼 <strong>${owned.shares}</strong> · ${owned.brokers.join(', ')}</span>
+        <span><strong>${Number(owned.market_value).toLocaleString(loc(), {minimumFractionDigits:2, maximumFractionDigits:2})} ${owned.currency}</strong> <span class="${owned.pnl_abs >= 0 ? 'up' : 'down'}">(${owned.pnl_abs >= 0 ? '+' : ''}${Number(owned.pnl_abs).toFixed(2)})</span></span>
+      </div>` : '';
+
     return `
       <a class="card ${isPinned ? 'is-pinned' : ''}" href="/instrument/${inst.id}?tf=1m&mode=${currentMode}">
         <div class="card-top">
@@ -673,6 +732,7 @@ function renderOverview() {
           <div class="price">${latest ? fmtPrice(latest.close, latest.currency || inst.currency) : '—'}</div>
           <span class="chg ${dirClass}">${chg !== null && chg !== undefined ? (chg >= 0 ? '▲ +' : '▼ ') + chg.toFixed(2) + '%' : '—'}</span>
         </div>
+        ${ownedHtml}
         ${moverBadges}
         <canvas class="spark" data-id="${inst.id}"></canvas>
         ${richHtml}
@@ -747,9 +807,37 @@ async function loadTodayDbStats() {
   } catch (e) {}
 }
 
+async function loadPortfolioOverlay() {
+  if (!portfolioMode) {
+    portfolioData = null;
+    portfolioAuthNeeded = false;
+    return;
+  }
+  try {
+    const res = await fetch('/api/investor/portfolio');
+    if (res.status === 401) {
+      portfolioData = null;
+      portfolioAuthNeeded = true;
+      return;
+    }
+    if (res.ok) {
+      portfolioData = await res.json();
+      portfolioAuthNeeded = false;
+    }
+  } catch (e) {}
+}
+
+async function togglePortfolioMode() {
+  portfolioMode = !portfolioMode;
+  localStorage.setItem('smt_pf_mode', portfolioMode ? '1' : '0');
+  await loadPortfolioOverlay();
+  renderOverview();
+}
+
 async function loadOverview() {
   const res = await fetch('/api/overview?mode=' + currentMode);
   cachedData = await res.json();
+  await loadPortfolioOverlay();
   renderOverview();
   loadTodayDbStats();
 }

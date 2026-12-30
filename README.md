@@ -1,10 +1,10 @@
-# Stock Market Tracker (v5.2)
+# Stock Market Tracker (v6.0)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
-> 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 🐇 **Strategy Playbook (Math + Δt):** [docs/STRATEGIES.md](docs/STRATEGIES.md)
+> 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 🐇 **Strategy Playbook:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 Engine & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md)
 > Built-in UI language switcher: **`EN | PL | DE`** (defaults to **English**).
 
-A self-hosted **Flask + MariaDB + Waitress** live market tracker covering **58 global instruments** (**US, DAX 40, GPW Warsaw, Crypto 24/7, Japan, Korea, Hong Kong, Saudi Arabia & iShares Biotech ETF `IBB`**), phone-to-NAS collector hub (**Stock Clock One v2.0.0**), **Options / German Warrant `HEBEL`** sentiment viewer, **star-pinned charts**, **daily DB ingestion counters**, and plain-language quantitative strategy guides.
+A self-hosted **Flask + MariaDB + Waitress + C++20** live market tracker covering **58 global instruments** (**US, DAX 40, GPW Warsaw, Crypto 24/7, Japan, Korea, Hong Kong, Saudi Arabia & iShares Biotech ETF `IBB`**), phone-to-NAS collector hub (**Stock Clock One v2.0.0**), **Investor Zone (10 PIN profiles, 33 global brokers, Gmail EOD summaries)**, **C++20 candle projections**, **Options / German Warrant `HEBEL`** sentiment viewer, **star-pinned charts**, and **daily DB ingestion counters**.
 
 ---
 
@@ -22,7 +22,19 @@ A self-hosted **Flask + MariaDB + Waitress** live market tracker covering **58 g
 | :---: |
 | <img src="docs/screenshots/stock_clock_one_s20.png" width="640" alt="Stock Clock One v2.0.0 on Samsung Galaxy S20 FE" /> |
 
+| Investor Zone (`/investor`) — 10 PIN Profiles & Portfolio Mode | Strategy Lab (`/strategies`) — C++20 Projection Engine |
+| :---: | :---: |
+| ![Investor Zone](docs/screenshots/investor_zone.png) | ![Strategy Lab C++20](docs/screenshots/strategies_playbook.png) |
+
 ---
+
+## What's New in v6.0
+
+- **Investor Zone (`/investor`) with 10 PIN-Protected Profiles (1 Master + 9 Investors):** Salted `PBKDF2-HMAC-SHA256` (120k iterations) PIN hashing. Slot **#1 (Master)** can enter all 10 profiles, rename accounts, edit emails, and set/reset PINs for every slot.
+- **Educational Disclaimer Gate & 33 Global Brokers:** First-time position entry requires explicit educational-only acknowledgment. Dropdown covers top brokers across **USA, Europe, Germany, Poland, Japan, Asia & Crypto**.
+- **Portfolio Mode Toggle on `/home`:** Flip **`Portfolio Mode`** in the Home view bar to reveal a **Total Portfolio Summary Banner** (grouped by currency) plus per-card **shares · broker · market value · unrealized P&L**.
+- **End-of-Day Gmail Summaries (SMTP TLS):** Send instant portfolio digests (`POST /api/investor/email-summary`) or enable scheduled daily emails (`EMAIL_SCHEDULE_TIME=22:15` Warsaw time) via Gmail **App Password**.
+- **C++20 Quantitative Candle Projection Engine (`cpp/candle_engine.cpp`):** Zero-dependency SoA OHLCV pipeline computing geometry features, `EMA(9/21)`, `RSI(14)`, `ATR(14)`, pattern recognition (`DOJI`, `HAMMER`, `SHOOTING_STAR`, `ENGULFING`), and **stationary log-return ±1σ volatility cones (`+1 / +5 / +15` bars)** with microsecond timing (`elapsed_us`). Compiled natively in Docker (`g++ -O3 -std=c++20`) with a transparent Python mirror fallback on dev machines without a C++ compiler. See [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md).
 
 ## What's New in v5.2
 

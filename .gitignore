@@ -1,8 +1,12 @@
 .env
 .env.*
 !.env.example
+.session_secret
 __pycache__/
 *.py[cod]
 mysql-data/
 KONTYNUACJA.txt
 logs/
+cpp/candle_engine
+cpp/candle_engine.exe
+cpp/build/

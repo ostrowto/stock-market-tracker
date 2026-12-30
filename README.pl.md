@@ -1,10 +1,20 @@
-# Stock Market Tracker (PL · v5.2)
+# Stock Market Tracker (PL · v6.0)
 
 > 🌍 **Języki:** [English (README.md)](README.md) *(domyślny)* · **Polski** · [Deutsch (README.de.md)](README.de.md)
-> 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 🐇 **Scenariusze strategii (wzory + Δt):** [docs/STRATEGIES.md](docs/STRATEGIES.md)
+> 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 🐇 **Scenariusze strategii:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md)
 > Przełącznik języka w górnym pasku: **`EN | PL | DE`** (domyślnie startuje po **angielsku**).
 
-Samodzielnie hostowana aplikacja **Flask + MariaDB + Waitress** obejmująca **58 globalnych instrumentów** (**USA, DAX 40, GPW, Krypto 24/7, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`**), integrację z **Stock Clock One v2.0.0**, karty **Opcji / niemieckiego `HEBEL`**, **przypinanie kafelków gwiazdką `★`**, **dzienne statystyki zapisów w bazie** i łopatologiczne wyjaśnienia strategii.
+Samodzielnie hostowana aplikacja **Flask + MariaDB + Waitress + C++20** obejmująca **58 globalnych instrumentów** (**USA, DAX 40, GPW, Krypto 24/7, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`**), **Strefę Inwestora (10 profili PIN, 33 globalnych brokerów, Tryb Portfela, raporty Gmail EOD)**, **silnik projekcji świec C++20**, integrację z **Stock Clock One v2.0.0**, karty **Opcji / `HEBEL`**, **przypinanie gwiazdką `★`** i **dzienne statystyki zapisów w bazie**.
+
+---
+
+## Nowości w v6.0
+
+- **Strefa Inwestora (`/investor`) — 10 profili na PIN (1 Master + 9 Inwestorów):** bezpieczne hashowanie `PBKDF2-HMAC-SHA256` (120 tys. iteracji + sól). Slot **#1 (Master)** może wchodzić na wszystkie 10 kont, zmieniać nazwy, maile oraz resetować/ustawiać PIN-y.
+- **Zastrzeżenie edukacyjne i lista 33 globalnych brokerów:** pierwsze dodanie pozycji wymaga akceptacji komunikatu edukacyjnego. Lista obejmuje brokerów z **USA, Europy, Niemiec, Polski, Japonii, Azji i Krypto**.
+- **Tryb Portfela na `/home`:** przełącznik **`Portfel`** pokazuje **zbiorczy baner wartości portfela** (wg waluty) oraz na każdym posiadanym kafelku liczbę akcji, brokera, wycenę na żywo i niezrealizowany zysk/stratę (P&L).
+- **Email EOD z Gmaila (SMTP TLS):** wysyłka ręczna (**Wyślij podsumowanie teraz**) oraz automatyczna codziennie o `EMAIL_SCHEDULE_TIME` (domyślnie `22:15` czasu warszawskiego) przez **Hasło aplikacji Google**.
+- **Silnik predykcji świec w C++20 (`cpp/candle_engine.cpp`):** zoptymalizowana struktura **SoA** obliczająca cechy świec, `EMA(9/21)`, `RSI(14)`, `ATR(14)`, rozpoznawanie formacji (`DOJI`, `HAMMER`, `SHOOTING_STAR`, `ENGULFING`) oraz **projekcję log-zwrotów z stożkiem zmienności ±1σ (`+1 / +5 / +15` świec)** i pomiarem czasu w `μs`. Kompilowany automatycznie w Dockerze (`g++ -O3 -std=c++20`), z dokładnym odpowiednikiem Pythona na komputerach bez kompilatora C++. Szczegóły w [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md).
 
 ---
 
@@ -32,6 +42,10 @@ Samodzielnie hostowana aplikacja **Flask + MariaDB + Waitress** obejmująca **58
 | Stock Clock One v2.0.0 na Samsung Galaxy S20 FE (`SM-G781B`) |
 | :---: |
 | <img src="docs/screenshots/stock_clock_one_s20.png" width="640" alt="Stock Clock One v2.0.0 na Samsung Galaxy S20 FE" /> |
+
+| Strefa Inwestora (`/investor`) — 10 profili PIN i portfel | Laboratorium (`/strategies`) — silnik projekcji C++20 |
+| :---: | :---: |
+| ![Strefa Inwestora](docs/screenshots/investor_zone.png) | ![Laboratorium C++20](docs/screenshots/strategies_playbook.png) |
 
 ---
 

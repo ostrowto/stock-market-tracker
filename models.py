@@ -1,3 +1,7 @@
+import hashlib
+import hmac
+import os
+import secrets
 from datetime import timedelta
 
 from sqlalchemy import (
@@ -142,6 +146,108 @@ class Log(Base):
     tone = Column(String(20), default="neutral")
 
 
+def hash_pin(pin: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), bytes.fromhex(salt), 120_000)
+    return f"pbkdf2${salt}${dk.hex()}"
+
+
+def verify_pin(pin: str, stored_hash: str) -> bool:
+    if not pin or not stored_hash or not stored_hash.startswith("pbkdf2$"):
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 3:
+        return False
+    _, salt, hex_dk = parts
+    dk = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), bytes.fromhex(salt), 120_000)
+    return hmac.compare_digest(dk.hex(), hex_dk)
+
+
+GLOBAL_BROKERS = [
+    # USA
+    {"code": "IBKR", "name": "Interactive Brokers", "region": "Global / USA"},
+    {"code": "SCHWAB", "name": "Charles Schwab", "region": "USA"},
+    {"code": "FIDELITY", "name": "Fidelity Investments", "region": "USA"},
+    {"code": "VANGUARD", "name": "Vanguard", "region": "USA"},
+    {"code": "ROBINHOOD", "name": "Robinhood", "region": "USA"},
+    {"code": "WEBULL", "name": "Webull", "region": "USA"},
+    {"code": "MORGAN", "name": "Morgan Stanley / E*TRADE", "region": "USA"},
+    {"code": "TASTY", "name": "tastytrade", "region": "USA"},
+    # Europe
+    {"code": "XTB", "name": "XTB", "region": "Europe / Poland"},
+    {"code": "DEGIRO", "name": "DEGIRO (flatexDEGIRO)", "region": "Europe"},
+    {"code": "TR", "name": "Trade Republic", "region": "Europe / Germany"},
+    {"code": "SCALABLE", "name": "Scalable Capital", "region": "Europe / Germany"},
+    {"code": "SAXO", "name": "Saxo Bank", "region": "Europe / Global"},
+    {"code": "ETORO", "name": "eToro", "region": "Europe / Global"},
+    {"code": "COMDIRECT", "name": "comdirect", "region": "Germany"},
+    {"code": "CONSORS", "name": "Consorsbank", "region": "Germany"},
+    {"code": "IG", "name": "IG Group", "region": "Europe / UK"},
+    {"code": "T212", "name": "Trading 212", "region": "Europe / UK"},
+    {"code": "SWISSQUOTE", "name": "Swissquote", "region": "Switzerland / Europe"},
+    # Poland
+    {"code": "BOSSA", "name": "DM BOŚ (Bossa)", "region": "Poland"},
+    {"code": "MBANK", "name": "mBank eMakler", "region": "Poland"},
+    {"code": "PKO_BM", "name": "PKO BP Biuro Maklerskie", "region": "Poland"},
+    {"code": "SANTANDER_BM", "name": "Santander BM", "region": "Poland"},
+    # Japan & Asia
+    {"code": "SBI", "name": "SBI Securities", "region": "Japan"},
+    {"code": "RAKUTEN", "name": "Rakuten Securities", "region": "Japan"},
+    {"code": "NOMURA", "name": "Nomura Securities", "region": "Japan"},
+    {"code": "MONEX", "name": "Monex Securities", "region": "Japan"},
+    {"code": "MATSUI", "name": "Matsui Securities", "region": "Japan"},
+    {"code": "FUTU", "name": "Moomoo / Futu", "region": "Asia / Global"},
+    # Crypto
+    {"code": "BINANCE", "name": "Binance", "region": "Crypto"},
+    {"code": "COINBASE", "name": "Coinbase", "region": "Crypto"},
+    {"code": "KRAKEN", "name": "Kraken", "region": "Crypto"},
+    {"code": "OTHER", "name": "Other / Self-Custody", "region": "Global"},
+]
+
+
+class InvestorProfile(Base):
+    __tablename__ = "investor_profiles"
+
+    id = Column(Integer, primary_key=True)
+    slot_no = Column(Integer, nullable=False, unique=True)  # 1 = Master, 2..10 = Investors
+    display_name = Column(String(80), nullable=False)
+    email = Column(String(160))
+    is_master = Column(Integer, default=0, nullable=False)
+    pin_hash = Column(String(200))  # salted PBKDF2-HMAC-SHA256; NULL = PIN not yet set
+    edu_ack = Column(Integer, default=0, nullable=False)
+    updated_at = Column(DateTime)
+
+    def to_public_dict(self):
+        return {
+            "id": self.id,
+            "slot_no": self.slot_no,
+            "display_name": self.display_name,
+            "email": self.email or "",
+            "is_master": bool(self.is_master),
+            "pin_configured": bool(self.pin_hash),
+            "edu_ack": bool(self.edu_ack),
+            "updated_at": self.updated_at.isoformat(timespec="seconds") + "Z" if self.updated_at else None,
+        }
+
+
+class InvestorPosition(Base):
+    __tablename__ = "investor_positions"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "instrument_id", "broker", name="uq_pos_prof_inst_broker"),
+        Index("ix_pos_profile", "profile_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    profile_id = Column(Integer, nullable=False)
+    instrument_id = Column(Integer, nullable=False)
+    broker = Column(String(60), nullable=False)
+    shares = Column(Float, nullable=False, default=0.0)
+    avg_cost = Column(Float, nullable=False, default=0.0)
+    currency = Column(String(10))
+    notes = Column(String(240))
+    updated_at = Column(DateTime, nullable=False)
+
+
 def _yahoo_entry(name, symbol, mic, exchange, currency):
     return {
         "name": name,
@@ -267,6 +373,31 @@ def init_database(seed_defaults=True):
 
     if seed_defaults:
         seed_default_instruments()
+    seed_investor_profiles()
+
+
+def seed_investor_profiles():
+    db = SessionLocal()
+    try:
+        now = utc_now_naive()
+        master_pin = os.getenv("MASTER_PIN", "1234").strip() or "1234"
+        for slot in range(1, 11):
+            existing = db.query(InvestorProfile).filter(InvestorProfile.slot_no == slot).first()
+            if not existing:
+                db.add(
+                    InvestorProfile(
+                        slot_no=slot,
+                        display_name="Master" if slot == 1 else f"Investor {slot}",
+                        email=None,
+                        is_master=1 if slot == 1 else 0,
+                        pin_hash=hash_pin(master_pin) if slot == 1 else None,
+                        edu_ack=0,
+                        updated_at=now,
+                    )
+                )
+        db.commit()
+    finally:
+        db.close()
 
 
 def backfill_missing_candle_uids():

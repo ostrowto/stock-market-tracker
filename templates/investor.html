@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9b6b43">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Stock Market Tracker — Investor Zone</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    .hero-row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:14px; }
+    .hero-row h1 { margin:0; font-size:clamp(1.4rem,3vw,1.95rem); letter-spacing:-.02em; }
+    .sub { color:var(--muted); font-size:.86rem; margin-top:3px; }
+    .panel {
+      background:var(--soft); border:1px solid var(--line); border-radius:15px;
+      padding:16px; margin-bottom:14px; box-shadow:0 4px 18px rgba(63,53,40,.06);
+    }
+    .panel h2 { margin:0 0 6px; font-size:1.1rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .badge { font-size:.67rem; font-weight:800; padding:2px 8px; border-radius:999px; display:inline-block; text-transform:uppercase; }
+    .b-master { background:#3f3528; color:#f7e4b5; }
+    .b-ok { background:var(--up-bg); color:var(--up); }
+    .b-warn { background:#f7ebd1; color:#8f5e00; }
+    .b-err { background:var(--down-bg); color:var(--down); }
+    .b-neu { background:#e7dac0; color:#524432; }
+
+    /* Slot Grid for PIN Login */
+    .slot-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:9px; margin:12px 0 14px; }
+    .slot-card {
+      background:var(--card); border:1.5px solid var(--line); border-radius:12px;
+      padding:11px 12px; cursor:pointer; text-align:left; transition:all .12s ease;
+      display:flex; flex-direction:column; gap:4px;
+    }
+    .slot-card:hover { border-color:var(--accent); transform:translateY(-1px); }
+    .slot-card.selected { border-color:var(--accent); background:#fff7e6; box-shadow:0 4px 14px rgba(155,107,67,.18); }
+    .slot-top { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+    .slot-no { font-size:.7rem; font-weight:800; color:var(--muted); }
+    .slot-name { font-weight:800; font-size:.94rem; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .slot-meta { font-size:.71rem; color:var(--muted); }
+
+    .pin-box {
+      display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px;
+      background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px;
+    }
+    .field { display:flex; flex-direction:column; gap:3px; font-size:.76rem; color:var(--muted); min-width:0; }
+    .field input, .field select {
+      border:1px solid var(--line); background:#fffdf8; color:var(--ink);
+      border-radius:8px; padding:7px 9px; font-size:.86rem; width:100%; box-sizing:border-box;
+    }
+    .pin-input { width:160px !important; font-size:1.15rem !important; letter-spacing:.28em; text-align:center; font-weight:800; }
+    .hint-box {
+      background:#f7ebd1; border-left:4px solid #b8860b; padding:9px 12px;
+      border-radius:8px; font-size:.8rem; color:#5a4300; margin-top:12px;
+    }
+    .msg-bar { font-size:.82rem; font-weight:700; margin-top:8px; min-height:1.1em; }
+    .msg-bar.ok { color:var(--up); } .msg-bar.err { color:var(--down); }
+
+    /* Logged-in Dashboard */
+    .prof-bar {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;
+      background:linear-gradient(135deg,#fffaf0,#f3e8d2); border:1.5px solid var(--accent);
+      border-radius:14px; padding:13px 16px; margin-bottom:14px;
+    }
+    .prof-title { font-size:1.15rem; font-weight:800; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .prof-actions { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
+
+    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:9px; margin-bottom:14px; }
+    .kpi { background:var(--card); border:1px solid var(--line); border-radius:11px; padding:11px 13px; }
+    .kpi .lbl { font-size:.69rem; color:var(--muted); text-transform:uppercase; font-weight:700; }
+    .kpi .num { font-size:1.25rem; font-weight:800; margin-top:3px; }
+    .kpi .sub-num { font-size:.73rem; color:var(--muted); margin-top:2px; }
+
+    .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:9px; margin:10px 0; }
+    .table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:11px; background:var(--card); }
+    table { width:100%; border-collapse:collapse; font-size:.82rem; font-variant-numeric:tabular-nums; }
+    thead th { background:#eadcc1; text-align:left; padding:8px 9px; border-bottom:1px solid var(--line); white-space:nowrap; font-size:.75rem; text-transform:uppercase; }
+    tbody td { padding:7px 9px; border-bottom:1px solid #e6dac2; white-space:nowrap; vertical-align:middle; }
+    .tbl-in { border:1px solid var(--line); background:#fffdf8; color:var(--ink); border-radius:6px; padding:4px 6px; font-size:.8rem; width:100%; min-width:95px; box-sizing:border-box; }
+    .tbl-pin { min-width:80px; max-width:95px; letter-spacing:.12em; text-align:center; }
+
+    /* Educational Disclaimer Modal */
+    .modal-bg {
+      position:fixed; inset:0; background:rgba(40,32,22,.6); backdrop-filter:blur(2px);
+      display:none; align-items:center; justify-content:center; z-index:1000; padding:16px;
+    }
+    .modal-bg.open { display:flex; }
+    .modal-card {
+      background:#fcf7ec; border:2px solid var(--accent); border-radius:16px;
+      max-width:520px; width:100%; padding:22px; box-shadow:0 18px 48px rgba(0,0,0,.28);
+    }
+    .modal-card h3 { margin:0 0 8px; font-size:1.2rem; }
+    .modal-card p { font-size:.88rem; line-height:1.5; color:var(--ink); margin:0 0 12px; }
+    .modal-foot { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <div class="hero-row">
+    <div>
+      <h1 id="inv-title">🔐 Investor Zone — Portfolio & 10 Profiles</h1>
+      <div class="sub" id="inv-sub">PIN-protected personal portfolios across 33 global brokers, Portfolio Mode overlay on Home, Gmail EOD summaries & Master admin controls.</div>
+    </div>
+    <a class="btn" href="/home">← <span data-i18n="nav_home">Home</span></a>
+  </div>
+
+  <!-- LOGGED-OUT VIEW -->
+  <section class="panel" id="login-view" style="display:none">
+    <h2 id="login-h2">Select Your Profile & Enter PIN</h2>
+    <div class="sub" id="login-sub">Up to 10 investor profiles share this app. Slot #1 (Master) can manage all 10 slots, switch into any profile, and reset PINs.</div>
+    <div class="slot-grid" id="slot-grid"></div>
+    <div class="pin-box">
+      <div class="field">
+        <span id="lbl-sel-slot">Selected Profile</span>
+        <strong id="sel-slot-label" style="font-size:.98rem;color:var(--ink);padding:7px 2px">#1 Master</strong>
+      </div>
+      <label class="field">
+        <span id="lbl-pin">PIN (4–12 digits)</span>
+        <input class="pin-input" type="password" inputmode="numeric" maxlength="12" id="login-pin" placeholder="••••" autocomplete="off">
+      </label>
+      <button class="btn primary" type="button" id="btn-login" onclick="doLogin()">Unlock Profile</button>
+    </div>
+    <div class="msg-bar" id="login-msg"></div>
+    <div class="hint-box" id="login-hint">
+      ℹ️ <strong>First-time setup:</strong> Default Master demo PIN is <code>1234</code> unless overridden with <code>MASTER_PIN</code> in your server <code>.env</code> file. Change it after logging in! PINs are stored only as salted <code>PBKDF2-HMAC-SHA256</code> hashes.
+    </div>
+  </section>
+
+  <!-- LOGGED-IN VIEW -->
+  <div id="dash-view" style="display:none">
+    <div class="prof-bar">
+      <div>
+        <div class="prof-title">
+          <span id="pf-name">—</span>
+          <span class="badge b-neu" id="pf-slot-badge">#1</span>
+          <span class="badge b-master" id="pf-master-badge" style="display:none">MASTER</span>
+          <span class="badge b-ok" id="pf-edu-badge" style="display:none">EDU ✓</span>
+        </div>
+        <div class="sub" id="pf-email-sub">—</div>
+      </div>
+      <div class="prof-actions">
+        <a class="btn primary" href="/home" onclick="localStorage.setItem('smt_pf_mode','1')" id="btn-open-home-pf">📊 Open Home in Portfolio Mode</a>
+        <button class="btn" type="button" id="btn-back-master" style="display:none" onclick="switchSlot(1)">↩ Back to Master</button>
+        <button class="btn" type="button" id="btn-logout" onclick="doLogout()">Log Out</button>
+      </div>
+    </div>
+
+    <!-- Currency Totals KPI Strip -->
+    <div class="kpi-grid" id="pf-kpis"></div>
+
+    <!-- Add / Update Position -->
+    <section class="panel">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
+        <h2 id="add-pos-h2">➕ Add / Update Holding</h2>
+        <button class="btn" type="button" id="btn-open-edu" onclick="openEduModal()" style="font-size:.75rem">ⓘ Educational Disclaimer</button>
+      </div>
+      <div class="sub" id="add-pos-sub">If you save the same instrument + broker again, its shares and average cost are updated cleanly.</div>
+      <div class="form-grid">
+        <label class="field"><span id="lbl-inst">Instrument (58 global assets)</span>
+          <select id="pos-inst"></select>
+        </label>
+        <label class="field"><span id="lbl-broker">Broker (33 global brokers)</span>
+          <select id="pos-broker"></select>
+        </label>
+        <label class="field"><span id="lbl-shares">Shares / Units</span>
+          <input type="number" step="any" min="0" id="pos-shares" placeholder="e.g. 10.5">
+        </label>
+        <label class="field"><span id="lbl-avg">Avg Purchase Price</span>
+          <input type="number" step="any" min="0" id="pos-avg" placeholder="e.g. 185.00">
+        </label>
+        <label class="field"><span id="lbl-notes">Notes (optional)</span>
+          <input type="text" maxlength="240" id="pos-notes" placeholder="Long-term / DCA">
+        </label>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+        <button class="btn primary" type="button" id="btn-save-pos" onclick="savePosition()">Save Holding</button>
+        <span class="msg-bar" id="pos-msg" style="margin:0"></span>
+      </div>
+    </section>
+
+    <!-- Holdings Table -->
+    <section class="panel">
+      <h2 id="holdings-h2">💼 Holdings & Live Valuation</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol</th><th>Broker</th><th>Shares</th><th>Avg Cost</th><th>Last Price</th>
+              <th>Cost Basis</th><th>Market Value</th><th>Unrealized P&L</th><th>Today Δ</th><th>Notes</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="pos-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Gmail EOD Summary & Self Profile Settings -->
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+      <section class="panel" style="margin-bottom:0">
+        <h2 id="email-h2">📧 End-of-Day Gmail Summary</h2>
+        <div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:6px 0 10px">
+          <span class="badge b-warn" id="smtp-badge">SMTP: —</span>
+          <span class="sub" id="smtp-sched" style="margin:0">—</span>
+        </div>
+        <div class="field" style="margin-bottom:10px">
+          <span id="lbl-eod-to">Recipient Email (leave empty to use profile email)</span>
+          <input type="email" id="eod-email" placeholder="investor@example.com">
+        </div>
+        <button class="btn primary" type="button" id="btn-send-eod" onclick="sendEodEmail()">Send Summary Now</button>
+        <div class="msg-bar" id="eod-msg"></div>
+        <div class="hint-box" id="smtp-hint">
+          Configure <code>SMTP_USER</code> and a Gmail <strong>App Password</strong> (<code>SMTP_APP_PASSWORD</code>) in <code>.env</code> — never your regular Gmail password. Daily auto-send runs at <code>EMAIL_SCHEDULE_TIME</code> (default <code>22:15</code> Warsaw time).
+        </div>
+      </section>
+
+      <section class="panel" style="margin-bottom:0">
+        <h2 id="self-h2">⚙️ Active Profile Settings</h2>
+        <div class="form-grid" style="grid-template-columns:1fr">
+          <label class="field"><span id="lbl-self-name">Display Name</span>
+            <input type="text" id="self-name" maxlength="80">
+          </label>
+          <label class="field"><span id="lbl-self-email">Email for EOD Reports</span>
+            <input type="email" id="self-email" maxlength="160" placeholder="you@gmail.com">
+          </label>
+          <label class="field"><span id="lbl-self-pin">New PIN (4–12 digits, optional)</span>
+            <input type="password" inputmode="numeric" id="self-pin" maxlength="12" placeholder="Leave empty to keep current">
+          </label>
+        </div>
+        <button class="btn primary" type="button" id="btn-save-self" onclick="saveSelfProfile()">Update Profile</button>
+        <div class="msg-bar" id="self-msg"></div>
+      </section>
+    </div>
+
+    <!-- Master Admin Panel (10 Slots) -->
+    <section class="panel" id="master-panel" style="display:none;margin-top:14px">
+      <h2 id="master-h2">👑 Master Admin Console — All 10 Profiles</h2>
+      <div class="sub" id="master-sub">As Master (#1), you can enter any investor's profile, rename slots, update emails, or assign/reset PINs.</div>
+      <div class="table-wrap" style="margin-top:10px">
+        <table>
+          <thead>
+            <tr>
+              <th>Slot</th><th>Role</th><th>Name</th><th>Email</th><th>PIN Status</th><th>Set / Reset PIN</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="master-tbody"></tbody>
+        </table>
+      </div>
+      <div class="msg-bar" id="master-msg"></div>
+    </section>
+  </div>
+</main>
+
+<!-- Educational Disclaimer Gate Modal -->
+<div class="modal-bg" id="edu-modal" role="dialog" aria-modal="true" aria-labelledby="edu-modal-title">
+  <div class="modal-card">
+    <h3 id="edu-modal-title">🎓 Educational Purpose Disclaimer</h3>
+    <p id="edu-modal-body">
+      Stock Market Tracker's Investor Zone is strictly for <strong>educational, simulation, and personal tracking purposes only</strong>. Nothing in this app — including portfolio P&L, strategies, or C++20 projections — constitutes financial, investment, tax, or legal advice. Always verify quotes and balances directly with your licensed broker.
+    </p>
+    <p id="edu-modal-body2" style="color:var(--muted);font-size:.82rem">
+      Do you acknowledge this disclaimer and wish to unlock adding/editing holdings for this profile?
+    </p>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeEduModal()" id="edu-cancel">Cancel</button>
+      <button class="btn primary" type="button" onclick="acceptEdu()" id="edu-accept">✓ I Understand & Accept</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const TXT = {
+  en: {
+    title: '🔐 Investor Zone — Portfolio & 10 Profiles',
+    sub: 'PIN-protected personal portfolios across 33 global brokers, Portfolio Mode overlay on Home, Gmail EOD summaries & Master admin controls.',
+    login_h2: 'Select Your Profile & Enter PIN',
+    login_sub: 'Up to 10 investor profiles share this app. Slot #1 (Master) can manage all 10 slots, switch into any profile, and reset PINs.',
+    sel_slot: 'Selected Profile',
+    pin_lbl: 'PIN (4–12 digits)',
+    btn_login: 'Unlock Profile',
+    open_home: '📊 Open Home in Portfolio Mode',
+    back_master: '↩ Back to Master',
+    logout: 'Log Out',
+    add_h2: '➕ Add / Update Holding',
+    save_pos: 'Save Holding',
+    holdings_h2: '💼 Holdings & Live Valuation',
+    email_h2: '📧 End-of-Day Gmail Summary',
+    send_eod: 'Send Summary Now',
+    self_h2: '⚙️ Active Profile Settings',
+    save_self: 'Update Profile',
+    master_h2: '👑 Master Admin Console — All 10 Profiles',
+    master_sub: 'As Master (#1), you can enter any investor profile, rename slots, update emails, or assign/reset PINs.',
+    edu_title: '🎓 Educational Purpose Disclaimer',
+    edu_body: 'Stock Market Tracker\'s Investor Zone is strictly for educational, simulation, and personal tracking purposes only. Nothing in this app — including portfolio P&L, strategies, or C++20 projections — constitutes financial, investment, tax, or legal advice. Always verify quotes and balances directly with your licensed broker.',
+    edu_body2: 'Do you acknowledge this disclaimer and wish to unlock adding/editing holdings for this profile?',
+    edu_accept: '✓ I Understand & Accept',
+    no_pos: 'No holdings yet. Add your first position above to activate live P&L & Home Portfolio Mode.',
+    pin_set: 'PIN Set',
+    pin_unset: 'Not Set',
+  },
+  pl: {
+    title: '🔐 Strefa Inwestora — Portfel i 10 Profili',
+    sub: 'Logowanie PIN-em, 33 globalnych brokerów (USA/Europa/PL/Japonia/Krypto), Tryb Portfela na ekranie głównym, raport Gmail EOD i panel Mastera.',
+    login_h2: 'Wybierz profil i wpisz PIN',
+    login_sub: 'Aplikacja obsługuje do 10 profili inwestycyjnych. Slot #1 (Master) ma dostęp do wszystkich 10 kont i może resetować PIN-y.',
+    sel_slot: 'Wybrany profil',
+    pin_lbl: 'PIN (4–12 cyfr)',
+    btn_login: 'Odblokuj profil',
+    open_home: '📊 Otwórz Przegląd w Trybie Portfela',
+    back_master: '↩ Wróć do Mastera',
+    logout: 'Wyloguj',
+    add_h2: '➕ Dodaj / Zaktualizuj pozycję',
+    save_pos: 'Zapisz pozycję',
+    holdings_h2: '💼 Posiadane walory i wycena na żywo',
+    email_h2: '📧 Podsumowanie dnia przez Gmail (EOD)',
+    send_eod: 'Wyślij podsumowanie teraz',
+    self_h2: '⚙️ Ustawienia aktywnego profilu',
+    save_self: 'Zapisz profil',
+    master_h2: '👑 Panel Mastera — Wszystkie 10 profili',
+    master_sub: 'Jako Master (#1) możesz wejść na dowolny z 10 profili, zmieniać nazwy, maile oraz ustawiać/resetować PIN-y.',
+    edu_title: '🎓 Zastrzeżenie: wyłącznie cele edukacyjne',
+    edu_body: 'Strefa Inwestora służy wyłącznie celom edukacyjnym, symulacyjnym i prywatnemu śledzeniu danych. Żadna wartość, strategia ani projekcja C++20 nie stanowi porady inwestycyjnej, podatkowej ani prawnej. Zawsze weryfikuj kursy u swojego brokera.',
+    edu_body2: 'Czy akceptujesz ten komunikat i chcesz odblokować dodawanie/edycję pozycji dla tego profilu?',
+    edu_accept: '✓ Rozumiem i akceptuję',
+    no_pos: 'Brak zapisanych pozycji. Dodaj pierwszy walor powyżej, aby włączyć wycenę na żywo i Tryb Portfela.',
+    pin_set: 'PIN aktywny',
+    pin_unset: 'Brak PIN-u',
+  },
+  de: {
+    title: '🔐 Investor-Zone — Depot & 10 Profile',
+    sub: 'PIN-geschützte Depots für 33 globale Broker, Depot-Modus auf der Startseite, Gmail-Tagesbericht & Master-Verwaltung.',
+    login_h2: 'Profil wählen & PIN eingeben',
+    login_sub: 'Bis zu 10 Profile pro Instanz. Slot #1 (Master) verwaltet alle 10 Profile und kann PINs zurücksetzen.',
+    sel_slot: 'Ausgewähltes Profil',
+    pin_lbl: 'PIN (4–12 Ziffern)',
+    btn_login: 'Profil entsperren',
+    open_home: '📊 Startseite im Depot-Modus öffnen',
+    back_master: '↩ Zurück zu Master',
+    logout: 'Abmelden',
+    add_h2: '➕ Position hinzufügen / ändern',
+    save_pos: 'Position speichern',
+    holdings_h2: '💼 Bestand & Live-Bewertung',
+    email_h2: '📧 Täglicher Gmail-Bericht (EOD)',
+    send_eod: 'Bericht jetzt senden',
+    self_h2: '⚙️ Aktive Profileinstellungen',
+    save_self: 'Profil aktualisieren',
+    master_h2: '👑 Master-Konsole — Alle 10 Profile',
+    master_sub: 'Als Master (#1) können Sie in jedes Profil wechseln, Namen/E-Mails ändern und PINs zurücksetzen.',
+    edu_title: '🎓 Hinweis: Nur zu Bildungszwecken',
+    edu_body: 'Die Investor-Zone dient ausschließlich Bildungs-, Simulations- und privaten Tracking-Zwecken. Nichts in dieser App stellt eine Anlage-, Steuer- oder Rechtsberatung dar.',
+    edu_body2: 'Bestätigen Sie diesen Hinweis, um Positionen für dieses Profil zu bearbeiten?',
+    edu_accept: '✓ Verstanden & akzeptiert',
+    no_pos: 'Noch keine Positionen vorhanden. Fügen Sie oben Ihren ersten Wert hinzu.',
+    pin_set: 'PIN gesetzt',
+    pin_unset: 'Kein PIN',
+  }
+};
+
+function tx(k) {
+  const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  return (TXT[lang] && TXT[lang][k]) || TXT.en[k] || k;
+}
+function applyTexts() {
+  const map = {
+    'inv-title': 'title', 'inv-sub': 'sub', 'login-h2': 'login_h2', 'login-sub': 'login_sub',
+    'lbl-sel-slot': 'sel_slot', 'lbl-pin': 'pin_lbl', 'btn-login': 'btn_login',
+    'btn-open-home-pf': 'open_home', 'btn-back-master': 'back_master', 'btn-logout': 'logout',
+    'add-pos-h2': 'add_h2', 'btn-save-pos': 'save_pos', 'holdings-h2': 'holdings_h2',
+    'email-h2': 'email_h2', 'btn-send-eod': 'send_eod', 'self-h2': 'self_h2',
+    'btn-save-self': 'save_self', 'master-h2': 'master_h2', 'master-sub': 'master_sub',
+    'edu-modal-title': 'edu_title', 'edu-modal-body': 'edu_body', 'edu-modal-body2': 'edu_body2', 'edu-accept': 'edu_accept'
+  };
+  Object.entries(map).forEach(([id, key]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = tx(key);
+  });
+}
+
+function esc(t) { const d = document.createElement('div'); d.textContent = t ?? ''; return d.innerHTML; }
+function fmtMoney(v, cur) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+  return `${Number(v).toLocaleString(window.SMT_I18N ? window.SMT_I18N.getLocale() : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${cur ? ' ' + cur : ''}`;
+}
+function setMsg(id, text, ok) {
+  const el = document.getElementById(id);
+  el.textContent = text || '';
+  el.className = 'msg-bar ' + (text ? (ok ? 'ok' : 'err') : '');
+}
+
+let state = { selectedSlot: 1, me: null, portfolio: null, instruments: [], brokers: [], pendingSaveAfterEdu: false };
+
+async function loadStaticLists() {
+  if (!state.instruments.length) {
+    const [rI, rB] = await Promise.all([fetch('/api/instruments'), fetch('/api/brokers')]);
+    state.instruments = await rI.json();
+    state.brokers = await rB.json();
+
+    const instSel = document.getElementById('pos-inst');
+    instSel.innerHTML = state.instruments.map(i => `<option value="${i.id}">${esc(i.symbol)} — ${esc(i.name)} (${esc(i.currency || '')})</option>`).join('');
+
+    const byRegion = {};
+    state.brokers.forEach(b => { (byRegion[b.region] ||= []).push(b); });
+    const brSel = document.getElementById('pos-broker');
+    brSel.innerHTML = Object.entries(byRegion).map(([reg, arr]) =>
+      `<optgroup label="${esc(reg)}">${arr.map(b => `<option value="${esc(b.code)}">${esc(b.name)}</option>`).join('')}</optgroup>`
+    ).join('');
+  }
+}
+
+async function refreshAll() {
+  applyTexts();
+  const rMe = await fetch('/api/auth/me');
+  state.me = await rMe.json();
+
+  if (!state.me.authenticated) {
+    document.getElementById('login-view').style.display = 'block';
+    document.getElementById('dash-view').style.display = 'none';
+    renderSlotGrid();
+    return;
+  }
+
+  await loadStaticLists();
+  document.getElementById('login-view').style.display = 'none';
+  document.getElementById('dash-view').style.display = 'block';
+
+  const rPf = await fetch('/api/investor/portfolio');
+  if (rPf.ok) {
+    state.portfolio = await rPf.json();
+    renderDashboard();
+  }
+}
+
+function renderSlotGrid() {
+  const profiles = (state.me && state.me.profiles) || [];
+  if (!profiles.some(p => p.slot_no === state.selectedSlot) && profiles.length) state.selectedSlot = profiles[0].slot_no;
+  document.getElementById('slot-grid').innerHTML = profiles.map(p => `
+    <button type="button" class="slot-card ${p.slot_no === state.selectedSlot ? 'selected' : ''}" onclick="selectSlot(${p.slot_no})">
+      <div class="slot-top">
+        <span class="slot-no">#${p.slot_no}</span>
+        ${p.is_master ? '<span class="badge b-master">Master</span>' : `<span class="badge ${p.pin_configured ? 'b-ok' : 'b-warn'}">${p.pin_configured ? tx('pin_set') : tx('pin_unset')}</span>`}
+      </div>
+      <div class="slot-name">${esc(p.display_name)}</div>
+      <div class="slot-meta">${p.email ? esc(p.email) : (p.pin_configured ? 'Ready' : 'Needs Master PIN setup')}</div>
+    </button>`).join('');
+  const sel = profiles.find(p => p.slot_no === state.selectedSlot);
+  document.getElementById('sel-slot-label').textContent = sel ? `#${sel.slot_no} ${sel.display_name}` : `#${state.selectedSlot}`;
+}
+
+function selectSlot(n) {
+  state.selectedSlot = n;
+  renderSlotGrid();
+  document.getElementById('login-pin').focus();
+}
+
+async function doLogin() {
+  const pin = document.getElementById('login-pin').value.trim();
+  if (!pin) return setMsg('login-msg', 'Enter PIN.', false);
+  const res = await fetch('/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slot_no: state.selectedSlot, pin })
+  });
+  const d = await res.json();
+  if (!res.ok) return setMsg('login-msg', d.error || 'Login failed', false);
+  document.getElementById('login-pin').value = '';
+  setMsg('login-msg', '', true);
+  await refreshAll();
+}
+
+async function doLogout() {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  await refreshAll();
+}
+
+function renderDashboard() {
+  const pf = state.portfolio;
+  const ap = pf.profile;
+  const authProf = state.me.auth_profile;
+  const isMasterSession = Boolean(pf.is_master_session);
+
+  document.getElementById('pf-name').textContent = ap.display_name;
+  document.getElementById('pf-slot-badge').textContent = `Slot #${ap.slot_no}`;
+  document.getElementById('pf-master-badge').style.display = ap.is_master ? 'inline-block' : 'none';
+  document.getElementById('pf-edu-badge').style.display = ap.edu_ack ? 'inline-block' : 'none';
+  document.getElementById('pf-email-sub').textContent = ap.email ? `EOD email: ${ap.email}` : 'No email configured yet';
+  document.getElementById('btn-back-master').style.display = (isMasterSession && ap.slot_no !== 1) ? 'inline-block' : 'none';
+
+  document.getElementById('self-name').value = ap.display_name || '';
+  document.getElementById('self-email').value = ap.email || '';
+  document.getElementById('self-pin').value = '';
+  document.getElementById('eod-email').placeholder = ap.email || 'investor@example.com';
+
+  // SMTP status
+  const smtp = state.me.smtp || {};
+  const sb = document.getElementById('smtp-badge');
+  sb.className = 'badge ' + (smtp.configured ? 'b-ok' : 'b-warn');
+  sb.textContent = smtp.configured ? `SMTP: ${smtp.user || 'Ready'}` : 'SMTP: Not Configured (.env)';
+  document.getElementById('smtp-sched').textContent = `Daily schedule: ${smtp.schedule_warsaw || '22:15'} CET/CEST`;
+
+  // Currency KPIs
+  const totals = pf.totals_by_currency || {};
+  const entries = Object.entries(totals);
+  const kpiWrap = document.getElementById('pf-kpis');
+  if (!entries.length) {
+    kpiWrap.innerHTML = `<div class="kpi"><div class="lbl">Portfolio Total</div><div class="num">—</div><div class="sub-num">${tx('no_pos')}</div></div>`;
+  } else {
+    kpiWrap.innerHTML = entries.map(([cur, t]) => {
+      const pnlCls = t.pnl_abs >= 0 ? 'up' : 'down';
+      const dayCls = t.day_change_abs >= 0 ? 'up' : 'down';
+      const pnlPct = t.cost_basis > 0 ? ((t.pnl_abs / t.cost_basis) * 100).toFixed(2) : null;
+      return `
+        <div class="kpi">
+          <div class="lbl">Market Value (${esc(cur)})</div>
+          <div class="num">${fmtMoney(t.market_value, cur)}</div>
+          <div class="sub-num">Cost: ${fmtMoney(t.cost_basis, cur)}</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">Unrealized P&L (${esc(cur)})</div>
+          <div class="num ${pnlCls}">${t.pnl_abs >= 0 ? '+' : ''}${fmtMoney(t.pnl_abs, cur)}</div>
+          <div class="sub-num ${pnlCls}">${pnlPct !== null ? (t.pnl_abs >= 0 ? '+' : '') + pnlPct + '%' : '—'} · Today: <span class="${dayCls}">${t.day_change_abs >= 0 ? '+' : ''}${fmtMoney(t.day_change_abs, cur)}</span></div>
+        </div>`;
+    }).join('');
+  }
+
+  // Holdings table
+  const brokerMap = Object.fromEntries(state.brokers.map(b => [b.code, b.name]));
+  const tb = document.getElementById('pos-tbody');
+  if (!pf.positions || !pf.positions.length) {
+    tb.innerHTML = `<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:18px">${tx('no_pos')}</td></tr>`;
+  } else {
+    tb.innerHTML = pf.positions.map(p => {
+      const pc = (p.pnl_abs || 0) >= 0 ? 'up' : 'down';
+      const dc = (p.day_change_abs || 0) >= 0 ? 'up' : 'down';
+      return `
+        <tr>
+          <td><a href="/instrument/${p.instrument_id}" style="font-weight:800;color:var(--ink)">${esc(p.symbol)}</a><br><small style="color:var(--muted)">${esc((p.name || '').split(' (')[0])}</small></td>
+          <td>${esc(brokerMap[p.broker] || p.broker)}</td>
+          <td><strong>${p.shares}</strong></td>
+          <td>${fmtMoney(p.avg_cost, p.currency)}</td>
+          <td>${p.last_price !== null ? fmtMoney(p.last_price, p.currency) : '—'}</td>
+          <td>${fmtMoney(p.cost_basis, p.currency)}</td>
+          <td><strong>${p.market_value !== null ? fmtMoney(p.market_value, p.currency) : '—'}</strong></td>
+          <td class="${pc}">${p.pnl_abs !== null ? `${p.pnl_abs >= 0 ? '+' : ''}${fmtMoney(p.pnl_abs, p.currency)} (${p.pnl_pct >= 0 ? '+' : ''}${p.pnl_pct}%)` : '—'}</td>
+          <td class="${dc}">${p.day_change_abs !== null ? `${p.day_change_abs >= 0 ? '+' : ''}${fmtMoney(p.day_change_abs, p.currency)}` : '—'}</td>
+          <td><small style="color:var(--muted)">${esc(p.notes)}</small></td>
+          <td style="display:flex;gap:5px">
+            <button class="btn" type="button" style="padding:3px 7px;font-size:.73rem" onclick='prefillPos(${JSON.stringify(p).replace(/'/g, "&#39;")})'>Edit</button>
+            <button class="btn" type="button" style="padding:3px 7px;font-size:.73rem;color:var(--down)" onclick="deletePos(${p.id})">✕</button>
+          </td>
+        </tr>`;
+    }).join('');
+  }
+
+  // Master Admin Table
+  const mp = document.getElementById('master-panel');
+  if (isMasterSession) {
+    mp.style.display = 'block';
+    document.getElementById('master-tbody').innerHTML = (state.me.profiles || []).map(p => `
+      <tr>
+        <td><strong>#${p.slot_no}</strong></td>
+        <td>${p.is_master ? '<span class="badge b-master">Master</span>' : '<span class="badge b-neu">Investor</span>'}</td>
+        <td><input class="tbl-in" id="m-name-${p.slot_no}" value="${esc(p.display_name)}"></td>
+        <td><input class="tbl-in" id="m-email-${p.slot_no}" value="${esc(p.email)}" placeholder="optional@gmail.com"></td>
+        <td><span class="badge ${p.pin_configured ? 'b-ok' : 'b-warn'}">${p.pin_configured ? tx('pin_set') : tx('pin_unset')}</span></td>
+        <td><input class="tbl-in tbl-pin" type="password" inputmode="numeric" id="m-pin-${p.slot_no}" placeholder="new PIN"></td>
+        <td style="display:flex;gap:5px">
+          <button class="btn primary" type="button" style="padding:4px 8px;font-size:.74rem" onclick="masterSaveSlot(${p.slot_no})">Save</button>
+          <button class="btn" type="button" style="padding:4px 8px;font-size:.74rem" ${p.slot_no === ap.slot_no ? 'disabled' : ''} onclick="switchSlot(${p.slot_no})">Enter →</button>
+        </td>
+      </tr>`).join('');
+  } else {
+    mp.style.display = 'none';
+  }
+}
+
+function prefillPos(p) {
+  document.getElementById('pos-inst').value = p.instrument_id;
+  document.getElementById('pos-broker').value = p.broker;
+  document.getElementById('pos-shares').value = p.shares;
+  document.getElementById('pos-avg').value = p.avg_cost;
+  document.getElementById('pos-notes').value = p.notes || '';
+  document.getElementById('pos-shares').focus();
+}
+
+function openEduModal() { document.getElementById('edu-modal').classList.add('open'); }
+function closeEduModal() { document.getElementById('edu-modal').classList.remove('open'); state.pendingSaveAfterEdu = false; }
+
+async function acceptEdu() {
+  const res = await fetch('/api/auth/ack-edu', { method: 'POST' });
+  if (res.ok) {
+    document.getElementById('edu-modal').classList.remove('open');
+    const shouldSave = state.pendingSaveAfterEdu;
+    state.pendingSaveAfterEdu = false;
+    await refreshAll();
+    if (shouldSave) await savePosition();
+  }
+}
+
+async function savePosition() {
+  if (!state.portfolio || !state.portfolio.profile.edu_ack) {
+    state.pendingSaveAfterEdu = true;
+    openEduModal();
+    return;
+  }
+  const body = {
+    instrument_id: Number(document.getElementById('pos-inst').value),
+    broker: document.getElementById('pos-broker').value,
+    shares: Number(document.getElementById('pos-shares').value),
+    avg_cost: Number(document.getElementById('pos-avg').value || 0),
+    notes: document.getElementById('pos-notes').value.trim(),
+  };
+  if (!body.shares || body.shares <= 0) return setMsg('pos-msg', 'Enter shares > 0.', false);
+  const res = await fetch('/api/investor/positions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const d = await res.json();
+  if (!res.ok) return setMsg('pos-msg', d.error || 'Error saving position', false);
+  state.portfolio = Object.assign({}, d.portfolio, { is_master_session: state.portfolio.is_master_session });
+  document.getElementById('pos-shares').value = '';
+  document.getElementById('pos-avg').value = '';
+  document.getElementById('pos-notes').value = '';
+  setMsg('pos-msg', 'Holding saved ✓', true);
+  renderDashboard();
+}
+
+async function deletePos(id) {
+  const res = await fetch(`/api/investor/positions/${id}`, { method: 'DELETE' });
+  if (!res.ok) return;
+  const d = await res.json();
+  state.portfolio = Object.assign({}, d.portfolio, { is_master_session: state.portfolio.is_master_session });
+  renderDashboard();
+}
+
+async function saveSelfProfile() {
+  const res = await fetch('/api/auth/update-profile', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      display_name: document.getElementById('self-name').value.trim(),
+      email: document.getElementById('self-email').value.trim(),
+      new_pin: document.getElementById('self-pin').value.trim(),
+    })
+  });
+  const d = await res.json();
+  if (!res.ok) return setMsg('self-msg', d.error || 'Update failed', false);
+  setMsg('self-msg', 'Profile updated ✓', true);
+  await refreshAll();
+}
+
+async function masterSaveSlot(slotNo) {
+  const res = await fetch('/api/auth/update-profile', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      slot_no: slotNo,
+      display_name: document.getElementById(`m-name-${slotNo}`).value.trim(),
+      email: document.getElementById(`m-email-${slotNo}`).value.trim(),
+      new_pin: document.getElementById(`m-pin-${slotNo}`).value.trim(),
+    })
+  });
+  const d = await res.json();
+  if (!res.ok) return setMsg('master-msg', `Slot #${slotNo}: ${d.error}`, false);
+  document.getElementById(`m-pin-${slotNo}`).value = '';
+  setMsg('master-msg', `Slot #${slotNo} updated ✓`, true);
+  await refreshAll();
+}
+
+async function switchSlot(slotNo) {
+  const res = await fetch('/api/auth/switch', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slot_no: slotNo })
+  });
+  if (res.ok) await refreshAll();
+}
+
+async function sendEodEmail() {
+  const btn = document.getElementById('btn-send-eod');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/investor/email-summary', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: document.getElementById('eod-email').value.trim() })
+    });
+    const d = await res.json();
+    setMsg('eod-msg', d.message || (res.ok ? 'Email sent!' : 'Failed'), res.ok);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('login-pin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+window.addEventListener('smt:lang', () => {
+  applyTexts();
+  if (state.me && !state.me.authenticated) renderSlotGrid();
+  else if (state.portfolio) renderDashboard();
+});
+refreshAll();
+</script>
+</body>
+</html>

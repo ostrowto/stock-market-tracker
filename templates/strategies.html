@@ -70,6 +70,15 @@
       border-radius:8px; padding:7px 10px; color:#2c241b; overflow-x:auto;
     }
     .play-ex { font-size:.76rem; color:var(--muted); line-height:1.4; }
+    .cpp-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:9px; margin:10px 0; }
+    .cpp-proj {
+      background:var(--card); border:1px solid var(--line); border-radius:11px; padding:11px 12px;
+      display:flex; flex-direction:column; gap:3px;
+    }
+    .cpp-proj .hz { font-size:.7rem; font-weight:800; color:var(--accent); text-transform:uppercase; }
+    .cpp-proj .px { font-size:1.18rem; font-weight:800; }
+    .cpp-proj .cone { font-size:.72rem; color:var(--muted); }
+    .cpp-head-row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
   </style>
 </head>
 <body>
@@ -88,6 +97,26 @@
     <h2 id="playbook-title">🐇 Dead-Rabbit Simple Guide: How the 4 Strategies Work (Math + Δt)</h2>
     <div class="sub" id="playbook-sub">Plain-language analogies, exact formulas used by our Python engine, and concrete worked examples.</div>
     <div class="play-grid" id="playbook-grid"></div>
+  </section>
+
+  <!-- C++20 Quantitative Candle Projection Engine -->
+  <section class="panel" id="cpp-sec">
+    <div class="cpp-head-row">
+      <div>
+        <h2>⚡ C++20 Quantitative Candle Projection Engine</h2>
+        <div class="sub">Cache-friendly SoA OHLCV pipeline (<code>cpp/candle_engine.cpp</code>): geometry features, EMA(9/21), RSI(14), ATR(14), candlestick pattern recognition & stationary log-return ±1σ volatility cone.</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span class="badge b-neu" id="cpp-engine-badge">engine: —</span>
+        <span class="badge b-ok" id="cpp-latency-badge">— μs</span>
+        <button class="btn primary" type="button" onclick="loadCppForecast()">↻ Run C++ Projection</button>
+      </div>
+    </div>
+    <div class="kpi-grid" id="cpp-kpis"></div>
+    <div class="cpp-grid" id="cpp-projections"></div>
+    <div class="caveat" style="margin-top:6px">
+      📐 <strong>Model design:</strong> Forecasts operate on stationary log-returns <code>r<sub>t</sub> = ln(C<sub>t</sub>/C<sub>t−1</sub>)</code> rather than raw prices, producing probabilistic <code>+1 / +5 / +15</code> bar cones (<code>±σ·√h</code>). Native C++20 binary is compiled automatically in Docker (<code>g++ -O3 -std=c++20</code>); when absent on a Windows dev host, the identical <code>python-mirror</code> runs transparently.
+    </div>
   </section>
 
   <!-- MODULE A: Claude-style Paper Tester + Safety Switch -->
@@ -229,7 +258,50 @@ async function init() {
     const nvda = list.find(x => x.symbol === 'NVDA') || list.find(x => x.symbol === 'AAPL') || list[0];
     sel.value = nvda.id;
   }
-  await Promise.all([runBacktest(), loadScanner(false)]);
+  await Promise.all([runBacktest(), loadScanner(false), loadCppForecast()]);
+}
+
+async function loadCppForecast() {
+  const instId = document.getElementById('bt-inst').value;
+  const tf = document.getElementById('bt-tf').value || '5m';
+  if (!instId) return;
+  const res = await fetch(`/api/instruments/${instId}/cpp-forecast?tf=${encodeURIComponent(tf)}`);
+  if (!res.ok) return;
+  const d = await res.json();
+  document.getElementById('cpp-engine-badge').textContent = (d.engine || '—').split(' ')[0];
+  document.getElementById('cpp-engine-badge').title = d.engine || '';
+  document.getElementById('cpp-latency-badge').textContent = d.elapsed_us !== undefined ? `${d.elapsed_us} μs` : '— μs';
+
+  const kpiWrap = document.getElementById('cpp-kpis');
+  const projWrap = document.getElementById('cpp-projections');
+  if (!d.available) {
+    kpiWrap.innerHTML = `<div class="kpi"><div class="lbl">Status</div><div class="num">Insufficient bars (${d.bars || 0})</div><div class="sub-num">Need ≥ 5 candles for ${esc(d.symbol || '')} (${esc(tf)})</div></div>`;
+    projWrap.innerHTML = '';
+    return;
+  }
+  const f = d.features || {};
+  const sigCls = d.signal === 'BULLISH_BIAS' ? 'up' : (d.signal === 'BEARISH_BIAS' ? 'down' : '');
+  const cur = d.currency || '';
+  kpiWrap.innerHTML = [
+    ['Symbol / Bars', `${esc(d.symbol)} · ${esc(d.timeframe)}`, `${d.bars} bars analyzed`, ''],
+    ['Signal Bias', esc(d.signal), `Score: ${d.score >= 0 ? '+' : ''}${d.score}`, sigCls],
+    ['Pattern', esc(d.pattern), `Body ratio: ${f.body_ratio_pct ?? '—'}%`, ''],
+    ['Last Close', `${fmtNum(d.last_close, 3)} ${esc(cur)}`, `EMA9 ${fmtNum(d.ema9, 2)} / EMA21 ${fmtNum(d.ema21, 2)}`, ''],
+    ['RSI(14) / ATR(14)', `${d.rsi14}`, `ATR: ${fmtNum(d.atr14, 4)} ${esc(cur)}`, d.rsi14 < 32 ? 'up' : (d.rsi14 > 68 ? 'down' : '')],
+    ['σ Log-Return', `${d.sigma_log_return_pct}%`, `Drift: ${d.drift_bp_per_bar >= 0 ? '+' : ''}${d.drift_bp_per_bar} bp/bar`, ''],
+    ['Wicks (Up / Low)', `${fmtNum(f.upper_shadow, 3)} / ${fmtNum(f.lower_shadow, 3)}`, `Body: ${fmtNum(f.body_size, 3)}`, ''],
+  ].map(([lbl, num, sub, cls]) => `<div class="kpi"><div class="lbl">${lbl}</div><div class="num ${cls}">${num}</div><div class="sub-num">${sub}</div></div>`).join('');
+
+  projWrap.innerHTML = (d.projections || []).map(p => {
+    const cls = p.delta_pct >= 0 ? 'up' : 'down';
+    return `
+      <div class="cpp-proj">
+        <span class="hz">+${p.horizon} bar${p.horizon > 1 ? 's' : ''} (${esc(d.timeframe)})</span>
+        <span class="px">${fmtNum(p.price, 3)} ${esc(cur)}</span>
+        <span class="${cls}" style="font-size:.82rem;font-weight:800">${p.delta_pct >= 0 ? '▲ +' : '▼ '}${p.delta_pct}%</span>
+        <span class="cone">±1σ cone: ${fmtNum(p.low_1sigma, 3)} – ${fmtNum(p.high_1sigma, 3)}</span>
+      </div>`;
+  }).join('');
 }
 
 async function runBacktest() {
@@ -251,6 +323,7 @@ async function runBacktest() {
   const res = await fetch('/api/strategies/backtest?' + params);
   if (!res.ok) return;
   const d = await res.json();
+  loadCppForecast();
 
   const sw = d.safety_switch || {};
   const banner = document.getElementById('sw-banner');
