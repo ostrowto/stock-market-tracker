@@ -7,6 +7,27 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.5] — Deutsche Börse Live Feed (20 DAX ISINs), Hourly Bar Counts, Clickable Candle UID Modal & Full `/docs` Reference
+
+### Added
+- **Live Deutsche Börse (`XETR` / `XFRA`) Enrichment for All 20 DAX Stocks (`models.py`, `market_data.py`, `app.py`, `templates/index.html`)**
+  - Added verified `DAX_ISINS` mapping for all 20 German DAX 40 starter stocks (including Rheinmetall `RHM.DE` → `DE0007030009`) and automatic backfill in `init_database()` for existing `.DE` rows missing an ISIN.
+  - Added cached `fetch_deutsche_boerse_snapshot(isin)` combining `price_information/single`, `quote_box/single` (both `XETR` & `XFRA`, 60s TTL), and `equity_key_data` (15m TTL: market cap, P/E, EPS, dividend yield/DPS, Beta 250d/30d, volatility, Sharpe, Alpha 30d, correlation).
+  - Added `GET /api/instruments/<id>/deutsche-boerse` and `POST /api/instruments/<id>/add-deutsche-boerse` (`{"mic": "XETR" | "XFRA"}`) to add a native `deutsche_boerse` tracking source in one click for `/compare`.
+  - Added warm-themed **Deutsche Börse — Official Live Feed** panel inside `/instrument/<id>` (hidden automatically for non-DE/no-ISIN stocks like `AAPL`), including automatic **reference close mismatch warning** when Yahoo diverges by `> 1.5 pp` from official XETRA (e.g., `RHM.DE` `+11.01%` vs official `+1.33%`).
+- **Taller Hourly Distribution Bars with Centered Candle Counts (`templates/index.html`, `templates/hourly.html`)**
+  - Increased stacked `.hm-bar` height from `14px` → `20px` and rendered exact candle counts (`up` / `down` / `flat`) centered inside each bar segment in crisp small black bold text (`10px`, `#111`), while keeping all existing table columns intact.
+- **Clickable Candle Signature (`candle_uid`) Modal & Single-Page `/docs` Reference (`templates/index.html`, `templates/docs.html`, `templates/_topbar.html`, `app.py`)**
+  - Made every `candle_uid` in column 2 of the Active and Archive candle tables clickable, opening a modal with a **symbolic proportional OHLC SVG candlestick**, key metrics (`O/H/L/C`, `body_change_pct`, `step_change_pct`, volume, body/range share), copy-UID button, and explicit reference to column 2 (*Signature / DB UID*).
+  - Added a prominent circled **`i`** link below the candle table (and on the Hourly Distribution heading / topbar right) opening **`/docs#<anchor>`** in a new tab.
+  - Created comprehensive anchor-driven single-page documentation **`templates/docs.html`** (`/docs`) documenting every column of the candle table with an SVG candlestick anatomy diagram, `candle_uid` format, hourly distribution, Deutsche Börse integration, quantitative signals, sources/RBAC, database, and MIT/legal disclaimers.
+
+### Verified
+- Live API check: 61 instruments, 20/20 `.DE` rows backfilled with ISIN, `RHM.DE` live XETRA (`861.80`, `+1.33%`, prev `850.50`, €140.0M turnover, 885 fixings) + XFRA + `equity_key_data`, `AAPL` hidden, bad MIC returns HTTP `400`.
+- Playwright E2E across `/instrument/48`, `/hourly`, `/docs#candle-table`, and `/instrument/1`: **0 console/page errors**; captured `rheinmetall_deutsche_boerse.png`, `hourly_bars_counts.png`, `candle_uid_modal.png`, and `docs_candle_table.png`.
+
+---
+
 ## [v6.4] — Master-Only Starter Data Management, Gold & Oil Commodities & Per-Source Collect/Show Switches
 
 ### Added

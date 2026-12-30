@@ -443,6 +443,177 @@ def fetch_deutsche_boerse_quote(isin, mic="XETR"):
     }
 
 
+_db_cache_lock = threading.Lock()
+_db_venue_cache = {}     # (isin, mic) -> (epoch_sec, dict)
+_db_keydata_cache = {}   # isin -> (epoch_sec, dict)
+_DB_VENUE_TTL_SEC = 60
+_DB_KEYDATA_TTL_SEC = 900
+
+
+def _fetch_db_venue(isin, mic, force=False):
+    key = (isin.upper(), mic.upper())
+    now = time.time()
+    if not force:
+        with _db_cache_lock:
+            cached = _db_venue_cache.get(key)
+            if cached and (now - cached[0]) < _DB_VENUE_TTL_SEC:
+                return cached[1]
+
+    q_isin = urllib.parse.quote(isin.upper())
+    q_mic = urllib.parse.quote(mic.upper())
+    pi_url = f"https://api.live.deutsche-boerse.com/v1/data/price_information/single?isin={q_isin}&mic={q_mic}"
+    qb_url = f"https://api.live.deutsche-boerse.com/v1/data/quote_box/single?isin={q_isin}&mic={q_mic}"
+
+    try:
+        pi = _http_json(pi_url, timeout=10)
+    except Exception:
+        return None
+    if not isinstance(pi, dict):
+        return None
+    last_price = _safe_float(pi.get("lastPrice"))
+    if last_price is None or last_price <= 0:
+        return None
+
+    qb = {}
+    try:
+        raw_qb = _http_json(qb_url, timeout=8)
+        if isinstance(raw_qb, dict):
+            qb = raw_qb
+    except Exception:
+        qb = {}
+
+    change_abs = _safe_float(pi.get("changeToPrevDayAbsolute"))
+    change_pct = _safe_float(pi.get("changeToPrevDayInPercent"))
+    closing_prev = _safe_float(pi.get("closingPricePrevTradingDay"))
+    if change_abs is not None and (last_price - change_abs) > 0:
+        derived_prev = round(last_price - change_abs, 4)
+    else:
+        derived_prev = closing_prev
+
+    indicator = (pi.get("lastPriceIndicator") or "").strip().upper()
+    if indicator == "R":
+        session_tag = "RETAIL EXT"
+    elif mic.upper() == "XFRA":
+        session_tag = "FRANKFURT"
+    else:
+        session_tag = "XETRA"
+
+    t_start = (pi.get("tradingTimeStart") or "").strip()
+    t_end = (pi.get("tradingTimeEnd") or "").strip()
+    trading_hours = f"{t_start[:5]}–{t_end[:5]}" if (t_start and t_end) else None
+
+    bid = _safe_float(qb.get("bidLimit"))
+    ask = _safe_float(qb.get("askLimit"))
+    bid_size = _safe_float(qb.get("bidSize"))
+    ask_size = _safe_float(qb.get("askSize"))
+    spread_abs = _safe_float(qb.get("spreadAbsolute"))
+    spread_rel = _safe_float(qb.get("spreadRelative"))
+    if (bid is None or bid <= 0) and (ask is None or ask <= 0):
+        bid = None
+        ask = None
+        bid_size = None
+        ask_size = None
+        spread_abs = None
+        spread_rel = None
+
+    ts_raw = pi.get("timestampLastPrice") or qb.get("timestamp")
+    ts_utc = _parse_iso_to_utc_naive(ts_raw)
+    currency = ((pi.get("currency") or {}).get("originalValue") or "EUR").strip()
+
+    out = {
+        "mic": (pi.get("mic") or mic).upper(),
+        "isin": (pi.get("isin") or isin).upper(),
+        "currency": currency,
+        "last_price": last_price,
+        "prev_close": derived_prev,
+        "closing_prev_raw": closing_prev,
+        "change_abs": change_abs,
+        "change_pct": change_pct,
+        "open": _safe_float(qb.get("open")) or _safe_float(pi.get("openingPrice")),
+        "day_low": _safe_float(pi.get("dayLow")),
+        "day_high": _safe_float(pi.get("dayHigh")),
+        "weeks52_low": _safe_float(pi.get("weeks52Low")),
+        "weeks52_high": _safe_float(pi.get("weeks52High")),
+        "turnover_pieces": _safe_float(pi.get("turnoverInPieces")),
+        "turnover_eur": _safe_float(pi.get("turnoverInEur")),
+        "fixings": int(pi.get("priceFixings")) if pi.get("priceFixings") is not None else None,
+        "bid": bid,
+        "ask": ask,
+        "bid_size": bid_size,
+        "ask_size": ask_size,
+        "spread_abs": spread_abs,
+        "spread_rel": spread_rel,
+        "trading_status": (qb.get("tradingStatus") or pi.get("tradingStatus") or "").strip() or None,
+        "trading_hours": trading_hours,
+        "last_price_indicator": indicator or None,
+        "session_tag": session_tag,
+        "timestamp_iso": ts_raw,
+        "timestamp_utc": ts_utc.isoformat(timespec="seconds") + "Z" if ts_utc else None,
+    }
+    with _db_cache_lock:
+        _db_venue_cache[key] = (now, out)
+    return out
+
+
+def _fetch_db_key_data(isin, force=False):
+    key = isin.upper()
+    now = time.time()
+    if not force:
+        with _db_cache_lock:
+            cached = _db_keydata_cache.get(key)
+            if cached and (now - cached[0]) < _DB_KEYDATA_TTL_SEC:
+                return cached[1]
+
+    url = f"https://api.live.deutsche-boerse.com/v1/data/equity_key_data?isin={urllib.parse.quote(key)}"
+    try:
+        j = _http_json(url, timeout=10)
+    except Exception:
+        return None
+    if not isinstance(j, dict) or not j:
+        return None
+
+    out = {
+        "market_cap": _safe_float(j.get("marketCapitalization")),
+        "pe_ratio": _safe_float(j.get("priceEarningsRatio")),
+        "eps": _safe_float(j.get("winPerShare")),
+        "dividend_per_share": _safe_float(j.get("dividendPerShare")),
+        "dividend_year": j.get("dividendYear"),
+        "dividend_yield": _safe_float(j.get("dividendYield")),
+        "beta_250": _safe_float(j.get("beta250")),
+        "beta_30": _safe_float(j.get("beta30")),
+        "volatility_250": _safe_float(j.get("volatility250")),
+        "volatility_30": _safe_float(j.get("volatility30")),
+        "sharpe_250": _safe_float(j.get("sharpeRatio250")),
+        "sharpe_30": _safe_float(j.get("sharpeRatio30")),
+        "alpha_30": _safe_float(j.get("alpha30")),
+        "correlation_250": _safe_float(j.get("correlation250")),
+        "shares_outstanding": _safe_float(j.get("numberOfShares")),
+        "ref_time": j.get("referenceTime") or j.get("timestamp"),
+    }
+    with _db_cache_lock:
+        _db_keydata_cache[key] = (now, out)
+    return out
+
+
+def fetch_deutsche_boerse_snapshot(isin, force=False):
+    """Fetch live Deutsche Börse quotes for XETR & XFRA plus equity_key_data (cached)."""
+    if not isin:
+        return None
+    clean_isin = isin.strip().upper()
+    xetr = _fetch_db_venue(clean_isin, "XETR", force=force)
+    xfra = _fetch_db_venue(clean_isin, "XFRA", force=force)
+    key_data = _fetch_db_key_data(clean_isin, force=force)
+    if not xetr and not xfra:
+        return None
+    return {
+        "isin": clean_isin,
+        "xetr": xetr,
+        "xfra": xfra,
+        "key_data": key_data,
+        "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
 # ---------------------------------------------------------------------------
 # TradingView global scanner JSON API (keyless, batch multi-timeframe OHLCV)
 # ---------------------------------------------------------------------------

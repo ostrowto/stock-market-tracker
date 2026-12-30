@@ -160,8 +160,14 @@
       padding:5px 8px; border-bottom:1px solid #e6dac2; font-size:.8rem; font-variant-numeric:tabular-nums;
     }
     .hm-row.hm-total { background:#eadcc1; font-weight:800; border-top:2px solid var(--line); border-bottom:0; }
-    .hm-bar { display:flex; height:14px; border-radius:5px; overflow:hidden; background:#e2d7c1; }
-    .hm-bar .u { background:var(--up); } .hm-bar .d { background:var(--down); } .hm-bar .f { background:#9d927f; }
+    .hm-bar { display:flex; height:20px; border-radius:6px; overflow:hidden; background:#e2d7c1; }
+    .hm-bar .u, .hm-bar .d, .hm-bar .f {
+      display:flex; align-items:center; justify-content:center;
+      font-size:10px; font-weight:800; color:#111; line-height:1;
+      overflow:hidden; white-space:nowrap; letter-spacing:-0.01em;
+      text-shadow:0 0 2px rgba(255,255,255,.35);
+    }
+    .hm-bar .u { background:var(--up); } .hm-bar .d { background:var(--down); } .hm-bar .f { background:#a99e8a; }
 
     h3 { margin:14px 0 8px; font-size:1rem; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
     .pill-tag { font-size:.71rem; padding:2px 8px; border-radius:999px; font-weight:700; }
@@ -173,6 +179,42 @@
     tbody tr.row-up { background:rgba(47,125,66,.05); } tbody tr.row-down { background:rgba(166,61,53,.05); }
     tbody tr.archived { opacity:.76; }
     .uid { font:11px "Cascadia Mono",Consolas,monospace; color:var(--muted); }
+    .uid-btn {
+      background:none; border:0; padding:1px 4px; margin:-1px -4px; border-radius:5px;
+      font:11px "Cascadia Mono",Consolas,monospace; color:#6b4c2f; cursor:pointer;
+      text-decoration:underline dotted rgba(107,76,47,.55); text-underline-offset:2px;
+    }
+    .uid-btn:hover { background:#efe4cd; color:var(--ink); text-decoration:underline solid var(--accent); }
+    .doc-i-bar {
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
+      margin-top:10px; padding:8px 12px; background:var(--card); border:1px dashed var(--line);
+      border-radius:10px; font-size:.8rem; color:var(--muted);
+    }
+    .doc-i-link {
+      display:inline-flex; align-items:center; gap:7px; color:var(--ink); text-decoration:none; font-weight:700;
+    }
+    .doc-i-link:hover .doc-i-circle { background:var(--accent); color:#fff; }
+    .doc-i-circle {
+      display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px;
+      border-radius:50%; background:#dfd2b8; color:var(--ink); font-size:12px; font-weight:900;
+      font-style:italic; font-family:Georgia,serif; border:1px solid var(--line); flex-shrink:0;
+      transition:background .12s ease, color .12s ease;
+    }
+    dialog#candle-modal {
+      max-width:560px; width:94vw; border:1px solid var(--line); border-radius:16px;
+      background:var(--soft); color:var(--ink); padding:18px 20px; box-shadow:0 20px 54px rgba(0,0,0,.32);
+    }
+    dialog#candle-modal::backdrop { background:rgba(30,24,18,.48); }
+    .cm-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px; }
+    .cm-uid { font:700 12.5px "Cascadia Mono",Consolas,monospace; background:#efe5cf; border:1px solid var(--line); border-radius:7px; padding:3px 8px; word-break:break-all; }
+    .cm-note { font-size:.77rem; color:var(--muted); background:#f5ecd9; border-left:3px solid var(--accent); border-radius:6px; padding:6px 9px; margin-bottom:10px; }
+    .cm-body { display:grid; grid-template-columns:150px 1fr; gap:14px; align-items:center; }
+    @media(max-width:520px) { .cm-body { grid-template-columns:1fr; } }
+    .cm-svg-box { background:var(--card); border:1px solid var(--line); border-radius:11px; padding:8px; display:flex; align-items:center; justify-content:center; }
+    .cm-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; font-size:.79rem; font-variant-numeric:tabular-nums; }
+    .cm-kv { background:var(--card); border:1px solid #e6dac2; border-radius:8px; padding:5px 8px; }
+    .cm-kv span { display:block; font-size:.66rem; color:var(--muted); text-transform:uppercase; }
+    .cm-kv strong { font-size:.86rem; }
 
     .log-screen { height:170px; overflow-y:auto; background:#23201a; color:#f4ecda; border-radius:10px; font:12px/1.45 "Cascadia Mono",Consolas,monospace; padding:6px 0; }
     .log-row { display:grid; grid-template-columns:48px 148px 100px minmax(180px,1fr) 58px; gap:8px; padding:3px 10px; border-bottom:1px solid #353027; }
@@ -183,6 +225,59 @@
       max-width:620px; width:92vw; border:1px solid var(--line); border-radius:16px;
       background:var(--soft); color:var(--ink); padding:20px; box-shadow:0 18px 48px rgba(0,0,0,.28);
     }
+
+    /* Deutsche Börse live enrichment panel */
+    .dbo-panel {
+      background:var(--card); border:1px solid var(--line); border-radius:12px;
+      padding:12px 14px; margin-bottom:12px;
+    }
+    .dbo-head {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;
+      padding-bottom:8px; border-bottom:1px solid #e6dac2; margin-bottom:10px;
+    }
+    .dbo-title { display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-weight:800; font-size:.94rem; }
+    .dbo-isin {
+      font:700 11px "Cascadia Mono",Consolas,monospace; background:#efe5cf;
+      border:1px solid var(--line); border-radius:6px; padding:2px 7px; color:var(--ink);
+    }
+    .dbo-warn {
+      display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+      background:#f7ebd1; border:1px solid #e2c57e; color:#734b00;
+      border-radius:9px; padding:7px 11px; font-size:.8rem; margin-bottom:10px;
+    }
+    .dbo-venues { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:10px; }
+    .dbo-venue {
+      background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:10px 12px;
+      display:flex; flex-direction:column; gap:7px;
+    }
+    .dbo-vtop { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+    .dbo-vname { font-weight:800; font-size:.85rem; }
+    .dbo-vmeta { font-size:.73rem; color:var(--muted); margin-top:2px; }
+    .dbo-vprice { text-align:right; font-variant-numeric:tabular-nums; }
+    .dbo-vprice .p { font-size:1.25rem; font-weight:800; line-height:1.1; }
+    .dbo-vprice .c { font-size:.79rem; font-weight:700; }
+    .dbo-stats {
+      display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px;
+      font-size:.76rem; font-variant-numeric:tabular-nums; border-top:1px dashed #dfd2b8; padding-top:6px;
+    }
+    .dbo-stats div { display:flex; justify-content:space-between; gap:6px; }
+    .dbo-stats span { color:var(--muted); }
+    .dbo-vfoot {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px;
+      border-top:1px dashed #dfd2b8; padding-top:6px; font-size:.73rem; color:var(--muted);
+    }
+    .dbo-keygrid {
+      display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:6px;
+      margin-top:10px; padding-top:10px; border-top:1px solid #e6dac2;
+    }
+    .dbo-kv {
+      background:var(--soft); border:1px solid #e6dac2; border-radius:8px; padding:6px 8px;
+      font-variant-numeric:tabular-nums;
+    }
+    .dbo-kv .k { font-size:.67rem; text-transform:uppercase; color:var(--muted); letter-spacing:.03em; }
+    .dbo-kv .v { font-size:.88rem; font-weight:800; margin-top:1px; }
+    .dbo-kv .s { font-size:.68rem; color:var(--muted); }
+    .dbo-btn-sm { padding:4px 9px; font-size:.75rem; border-radius:7px; }
     dialog#help-modal::backdrop { background:rgba(30,24,18,.45); }
     dialog#help-modal h4 { margin:0 0 8px; font-size:1.1rem; }
     dialog#help-modal p { margin:0 0 12px; line-height:1.5; font-size:.9rem; }
@@ -258,6 +353,25 @@
       <div class="sig-card"><div class="slbl"><span data-i18n="sig_atr">ATR(20) / Stop</span><span class="sig-badge sig-warn" title="Gap-down caveat: size using open risk, not close">GAP!</span></div><div class="sval" id="sig-atr-v">—</div><div class="ssub" id="sig-atr-s">—</div></div>
       <div class="sig-card"><div class="slbl"><span data-i18n="sig_sma">Regime SMA (Grok)</span><span class="sig-badge sig-neutral" id="sig-sma-b">—</span></div><div class="sval" id="sig-sma-v">—</div><div class="ssub" id="sig-sma-s">—</div></div>
       <div class="sig-card" id="sig-opt-card"><div class="slbl"><span>Options / HEBEL</span><span class="sig-badge sig-neutral" id="sig-opt-b">—</span></div><div class="sval" id="sig-opt-v">—</div><div class="ssub" id="sig-opt-s">—</div></div>
+    </div>
+
+    <div class="dbo-panel" id="dbo-panel" style="display:none">
+      <div class="dbo-head">
+        <div class="dbo-title">
+          <span>🇩🇪 <span id="dbo-title-txt">Deutsche Börse — Live Official Feed</span></span>
+          <span class="dbo-isin" id="dbo-isin">—</span>
+          <span class="sig-badge sig-ok" id="dbo-status-badge">XETR · XFRA</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <span id="dbo-fetched" style="font-size:.73rem;color:var(--muted)"></span>
+          <button class="btn dbo-btn-sm" id="dbo-refresh-btn" type="button" onclick="loadDeutscheBoerseLive(true)">↻ Refresh</button>
+          <a class="btn dbo-btn-sm" href="/compare">⇄ Compare</a>
+        </div>
+      </div>
+      <div class="dbo-warn" id="dbo-divergence-warn" style="display:none"></div>
+      <div class="dbo-venues" id="dbo-venues"></div>
+      <div class="dbo-keygrid" id="dbo-keydata" style="display:none"></div>
+      <div id="dbo-note" style="font-size:.72rem;color:var(--muted);margin-top:8px"></div>
     </div>
 
     <div class="tf-bar">
@@ -362,13 +476,21 @@
         </table>
       </div>
     </details>
+
+    <div class="doc-i-bar">
+      <a class="doc-i-link" href="/docs#candle-table" target="_blank" rel="noopener" title="Otwórz pełną dokumentację kolumn tabeli świec w nowej karcie">
+        <span class="doc-i-circle">i</span>
+        <span id="tbl-doc-hint">Opis tabeli świec (O, H, L, C, Świeca %, vs poprz. %, Sygnatura ID bazy) — pełna dokumentacja w nowej karcie ↗</span>
+      </a>
+      <a class="btn dbo-btn-sm" href="/docs#candle-uid" target="_blank" rel="noopener">UID ↗</a>
+    </div>
   </section>
 
   <!-- Warsaw Hourly Pattern / Behavioral Heatmap -->
   <section class="panel" id="heatmap-panel">
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
       <div>
-        <strong style="font-size:1.05rem"><span data-i18n="det_hm_title">Hourly Distribution (Warsaw)</span> <button class="help-icon" type="button" onclick="showHelp('heatmap')">i</button></strong>
+        <strong style="font-size:1.05rem"><span data-i18n="det_hm_title">Hourly Distribution (Warsaw)</span> <a class="doc-i-circle" href="/docs#hourly-distribution" target="_blank" rel="noopener" title="Dokumentacja rozkładu godzinowego (nowa karta)" style="width:19px;height:19px;font-size:11px;text-decoration:none;vertical-align:middle;margin-left:4px">i</a></strong>
         <div class="sub" data-i18n="det_hm_sub">Which hours a stock tends to rise, drop, and trade heaviest volume</div>
       </div>
       <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
@@ -409,6 +531,31 @@
   <h4 id="help-title">Instrukcja</h4>
   <p id="help-body"></p>
   <button class="btn primary" type="button" onclick="document.getElementById('help-modal').close()">Zamknij</button>
+</dialog>
+
+<dialog id="candle-modal">
+  <div class="cm-head">
+    <div>
+      <div style="font-weight:800;font-size:.98rem;margin-bottom:4px" id="cm-title">Podgląd świecy</div>
+      <div class="cm-uid" id="cm-uid">—</div>
+    </div>
+    <button class="btn dbo-btn-sm" type="button" onclick="document.getElementById('candle-modal').close()">✕</button>
+  </div>
+  <div class="cm-note" id="cm-note">Wpis z tabeli poniżej — kolumna 2: Sygnatura (ID bazy).</div>
+  <div class="cm-body">
+    <div class="cm-svg-box" id="cm-svg"></div>
+    <div class="cm-grid" id="cm-grid"></div>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:12px">
+    <a class="doc-i-link" href="/docs#candle-table" target="_blank" rel="noopener" style="font-size:.79rem">
+      <span class="doc-i-circle" style="width:19px;height:19px;font-size:11px">i</span>
+      <span id="cm-doc-txt">Pełny opis kolumn i świecy (nowa karta) ↗</span>
+    </a>
+    <div style="display:flex;gap:6px">
+      <button class="btn dbo-btn-sm" type="button" id="cm-copy-btn" onclick="copyModalUid()">Kopiuj UID</button>
+      <button class="btn primary dbo-btn-sm" type="button" onclick="document.getElementById('candle-modal').close()">Zamknij</button>
+    </div>
+  </div>
 </dialog>
 
 <script>
@@ -773,21 +920,28 @@ function resetTableFilters() {
   applyTableFilters();
 }
 
+let _candleByUid = {};
+let _modalUidCurrent = '';
+
 function renderTable(tbodyId, rows, isArchive) {
   const tb = document.getElementById(tbodyId);
   if (!rows.length) {
     tb.innerHTML = `<tr><td colspan="12" style="text-align:center;color:var(--muted);padding:14px">${isArchive ? 'Brak starszych świec w archiwum.' : 'Brak świec dla tego zakresu.'}</td></tr>`;
     return;
   }
+  rows.forEach(c => { if (c.candle_uid) _candleByUid[c.candle_uid] = c; });
   tb.innerHTML = rows.map(c => {
     const dirCls = c.direction === 2 ? 'row-up' : (c.direction === 1 ? 'row-down' : '');
     const txtCls = c.direction === 2 ? 'up' : (c.direction === 1 ? 'down' : 'flat');
     const arrow = c.direction === 2 ? '▲ WZROST' : (c.direction === 1 ? '▼ SPADEK' : '— STAB.');
     const stepCls = c.step_change_pct > 0 ? 'up' : (c.step_change_pct < 0 ? 'down' : 'flat');
+    const uidHtml = c.candle_uid
+      ? `<button type="button" class="uid-btn" onclick="openCandleModal('${esc(c.candle_uid)}')" title="Kliknij, aby zobaczyć symboliczną świecę i szczegóły z kolumny 2 (Sygnatura ID bazy)">${esc(c.candle_uid)}</button>`
+      : '—';
     return `
       <tr class="${dirCls} ${isArchive ? 'archived' : ''}">
         <td><strong>#${c.seq}</strong></td>
-        <td class="uid">${esc(c.candle_uid || '—')}</td>
+        <td class="uid">${uidHtml}</td>
         <td>${fmtLocal(c.bucket_start)}</td>
         <td>${fmtNum(c.open)}</td><td>${fmtNum(c.high)}</td><td>${fmtNum(c.low)}</td><td><strong>${fmtNum(c.close)}</strong></td>
         <td class="${txtCls}">${fmtPct(c.body_change_pct)}</td>
@@ -797,6 +951,78 @@ function renderTable(tbodyId, rows, isArchive) {
         <td>${esc(c.session_tag || '—')}</td>
       </tr>`;
   }).join('');
+}
+
+function buildCandleSvg(c) {
+  const o = Number(c.open ?? c.close ?? 0);
+  const cVal = Number(c.close ?? o);
+  const h = Math.max(Number(c.high ?? Math.max(o, cVal)), o, cVal);
+  const l = Math.min(Number(c.low ?? Math.min(o, cVal)), o, cVal);
+  const isUp = c.direction === 2;
+  const isDn = c.direction === 1;
+  const color = isUp ? '#2f7d42' : (isDn ? '#a63d35' : '#756b5a');
+  const fill = isUp ? '#2f7d42' : (isDn ? '#a63d35' : '#9b907c');
+  const W = 132, H = 176, padT = 18, padB = 18, plotH = H - padT - padB;
+  const span = Math.max(h - l, Math.abs(h) * 0.0005, 0.01);
+  const yOf = (v) => padT + ((h - v) / span) * plotH;
+  const yH = yOf(h), yL = yOf(l), yO = yOf(o), yC = yOf(cVal);
+  const bodyTop = Math.min(yO, yC);
+  const bodyH = Math.max(4, Math.abs(yC - yO));
+  return `
+    <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" aria-label="Symbolic candle OHLC">
+      <line x1="8" y1="${yH.toFixed(1)}" x2="${W-8}" y2="${yH.toFixed(1)}" stroke="#e3d6bb" stroke-dasharray="3,2"/>
+      <line x1="8" y1="${yL.toFixed(1)}" x2="${W-8}" y2="${yL.toFixed(1)}" stroke="#e3d6bb" stroke-dasharray="3,2"/>
+      <line x1="58" y1="${yH.toFixed(1)}" x2="58" y2="${yL.toFixed(1)}" stroke="${color}" stroke-width="2.5" stroke-linecap="round"/>
+      <rect x="40" y="${bodyTop.toFixed(1)}" width="36" height="${bodyH.toFixed(1)}" rx="2" fill="${fill}" stroke="${color}" stroke-width="1.2"/>
+      <text x="82" y="${(yH + 4).toFixed(1)}" font-size="10" font-family="Cascadia Mono,monospace" fill="#746753">H ${fmtNum(h)}</text>
+      <text x="82" y="${(yL + 4).toFixed(1)}" font-size="10" font-family="Cascadia Mono,monospace" fill="#746753">L ${fmtNum(l)}</text>
+      <text x="6" y="${(yO + 3).toFixed(1)}" font-size="9.5" font-weight="700" font-family="Cascadia Mono,monospace" fill="#3f3528">O</text>
+      <text x="6" y="${(yC + 3).toFixed(1)}" font-size="9.5" font-weight="700" font-family="Cascadia Mono,monospace" fill="${color}">C</text>
+    </svg>`;
+}
+
+function openCandleModal(uid) {
+  const c = _candleByUid[uid];
+  if (!c) return;
+  _modalUidCurrent = uid;
+  const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  const dirTxt = c.direction === 2 ? '▲ WZROST' : (c.direction === 1 ? '▼ SPADEK' : '— STAB.');
+  const dirCls = c.direction === 2 ? 'up' : (c.direction === 1 ? 'down' : 'flat');
+  document.getElementById('cm-title').textContent = lang === 'pl' ? `Świeca #${c.seq} (${dirTxt})` : (lang === 'de' ? `Kerze #${c.seq} (${dirTxt})` : `Candle #${c.seq} (${dirTxt})`);
+  document.getElementById('cm-uid').textContent = uid;
+  document.getElementById('cm-note').textContent = lang === 'pl'
+    ? 'Wpis z tabeli poniżej — kolumna 2: Sygnatura (ID bazy). Unikalny klucz w bazie MariaDB gwarantuje brak duplikatów między PC i Stock Clock One.'
+    : (lang === 'de'
+      ? 'Eintrag aus der Tabelle unten — Spalte 2: Signatur (DB-ID). Der eindeutige Schlüssel in MariaDB verhindert Duplikate zwischen PC und Stock Clock One.'
+      : 'Entry from the table below — column 2: Signature (DB UID). This deterministic key in MariaDB prevents duplicates between PC and Stock Clock One.');
+  document.getElementById('cm-svg').innerHTML = buildCandleSvg(c);
+  const rangeVal = (c.high !== null && c.low !== null) ? Number(c.high) - Number(c.low) : null;
+  const bodyVal = (c.close !== null && c.open !== null) ? Math.abs(Number(c.close) - Number(c.open)) : null;
+  const bodyShare = (rangeVal && rangeVal > 0 && bodyVal !== null) ? `${(bodyVal / rangeVal * 100).toFixed(0)}%` : '—';
+  const rows = [
+    ['Czas (PL)', fmtLocal(c.bucket_start)],
+    ['Sesja', esc(c.session_tag || '—')],
+    ['O (Open)', fmtNum(c.open)],
+    ['H (High)', fmtNum(c.high)],
+    ['L (Low)', fmtNum(c.low)],
+    ['C (Close)', `<span class="${dirCls}">${fmtNum(c.close)}</span>`],
+    ['Świeca % (C−O)', `<span class="${dirCls}">${fmtPct(c.body_change_pct)}</span>`],
+    ['vs poprz. %', `<span class="${c.step_change_pct>0?'up':(c.step_change_pct<0?'down':'flat')}">${fmtPct(c.step_change_pct)}</span>`],
+    ['Wolumen', fmtVol(c.volume)],
+    ['Zakres H−L / korpus', `${rangeVal !== null ? fmtNum(rangeVal) : '—'} (${bodyShare})`],
+  ];
+  document.getElementById('cm-grid').innerHTML = rows.map(([k, v]) => `<div class="cm-kv"><span>${k}</span><strong>${v}</strong></div>`).join('');
+  document.getElementById('candle-modal').showModal();
+}
+
+function copyModalUid() {
+  if (!_modalUidCurrent || !navigator.clipboard) return;
+  navigator.clipboard.writeText(_modalUidCurrent).then(() => {
+    const b = document.getElementById('cm-copy-btn');
+    const old = b.textContent;
+    b.textContent = '✓ OK';
+    setTimeout(() => { b.textContent = old; }, 1200);
+  });
 }
 
 async function loadOptionsHebel() {
@@ -829,8 +1055,212 @@ async function loadOptionsHebel() {
   } catch (e) {}
 }
 
+function fmtEurCompact(v) {
+  if (v === null || v === undefined || isNaN(v)) return '—';
+  const a = Math.abs(v);
+  if (a >= 1e9) return `€${(v / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `€${(v / 1e6).toFixed(2)}M`;
+  if (a >= 1e3) return `€${(v / 1e3).toFixed(1)}k`;
+  return `€${Number(v).toFixed(0)}`;
+}
+
+async function trackDeutscheBoerseVenue(mic, btnEl) {
+  if (!currentId) return;
+  const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '…'; }
+  try {
+    const res = await fetch(`/api/instruments/${currentId}/add-deutsche-boerse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mic })
+    });
+    const data = await res.json();
+    if (res.status === 201 || res.status === 409) {
+      await loadDeutscheBoerseLive(false);
+    } else {
+      const msg = data.error || (lang === 'pl' ? 'Błąd dodawania źródła' : 'Failed to add source');
+      alert(msg);
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = `+ ${mic}`; }
+    }
+  } catch (e) {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = `+ ${mic}`; }
+  }
+}
+
+async function loadDeutscheBoerseLive(forceRefresh = false) {
+  const panel = document.getElementById('dbo-panel');
+  if (!panel || !currentId) return;
+  const reqId = currentId;
+  const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  const L = lang === 'pl' ? {
+    title: 'Deutsche Börse — oficjalne notowania na żywo',
+    refresh: '↻ Odśwież',
+    compare: '⇄ Porównaj',
+    prev: 'Zamkn. poprz.',
+    open: 'Otwarcie',
+    range: 'Zakres dnia',
+    w52: '52 tyg.',
+    turnover: 'Obrót',
+    fixings: 'Transakcje (fix.)',
+    spread: 'Bid / Ask',
+    hours: 'Godziny',
+    track: (m) => `+ Śledź ${m} live`,
+    tracked: (m) => `✓ ${m} śledzone`,
+    note: 'Źródło: oficjalne API live.deutsche-boerse.com (XETR/XFRA + equity_key_data). Wykres świecowy 1m/5m/15m/1h pochodzi z Yahoo, ponieważ Deutsche Börse udostępnia bieżące notowania bez archiwalnych świec intraday.',
+    divWarn: (yp, xp, yPrev, xPrev) => `Uwaga na rozbieżność bazy dnia: Yahoo liczy <strong>${yp}</strong> (poprz. zamkn. ${yPrev}), natomiast oficjalna XETRA podaje <strong>${xp}</strong> (poprz. zamkn. ${xPrev}).`,
+    mcap: 'Kapitalizacja', pe: 'C/Z (P/E)', eps: 'EPS', div: 'Stopa dyw.',
+    beta: 'Beta 250d', vol: 'Zmienność 250d', sharpe: 'Sharpe 250d', alpha: 'Alpha 30d', corr: 'Korelacja 250d',
+    updated: 'Stan',
+    xetrLbl: 'XETRA (elektroniczna)',
+    xfraLbl: 'XFRA (parkiet Frankfurt)',
+  } : (lang === 'de' ? {
+    title: 'Deutsche Börse — offizielle Live-Kurse',
+    refresh: '↻ Aktualisieren',
+    compare: '⇄ Vergleichen',
+    prev: 'Vortag',
+    open: 'Eröffnung',
+    range: 'Tagesspanne',
+    w52: '52 Wochen',
+    turnover: 'Umsatz',
+    fixings: 'Preisfestst.',
+    spread: 'Geld / Brief',
+    hours: 'Handelszeit',
+    track: (m) => `+ ${m} live verfolgen`,
+    tracked: (m) => `✓ ${m} aktiv`,
+    note: 'Quelle: offizielles live.deutsche-boerse.com API (XETR/XFRA + equity_key_data). Intraday-Kerzen (1m/5m/15m/1h) stammen weiterhin von Yahoo, da Deutsche Börse keine Intraday-Historie liefert.',
+    divWarn: (yp, xp, yPrev, xPrev) => `Hinweis Vortagesschluss: Yahoo meldet <strong>${yp}</strong> (Vortag ${yPrev}), offiziell auf XETRA gilt <strong>${xp}</strong> (Vortag ${xPrev}).`,
+    mcap: 'Marktkap.', pe: 'KGV (P/E)', eps: 'EPS', div: 'Div.-Rendite',
+    beta: 'Beta 250T', vol: 'Volatilität 250T', sharpe: 'Sharpe 250T', alpha: 'Alpha 30T', corr: 'Korrelation 250T',
+    updated: 'Stand',
+    xetrLbl: 'XETRA (elektronisch)',
+    xfraLbl: 'XFRA (Börse Frankfurt)',
+  } : {
+    title: 'Deutsche Börse — Official Live Feed',
+    refresh: '↻ Refresh',
+    compare: '⇄ Compare',
+    prev: 'Prev close',
+    open: 'Open',
+    range: 'Day range',
+    w52: '52W range',
+    turnover: 'Turnover',
+    fixings: 'Fixings',
+    spread: 'Bid / Ask',
+    hours: 'Hours',
+    track: (m) => `+ Track ${m} Live`,
+    tracked: (m) => `✓ ${m} Tracked`,
+    note: 'Source: official live.deutsche-boerse.com API (XETR/XFRA + equity_key_data). Intraday 1m/5m/15m/1h candles remain powered by Yahoo because Deutsche Börse does not serve intraday bar history.',
+    divWarn: (yp, xp, yPrev, xPrev) => `Reference close mismatch: Yahoo shows <strong>${yp}</strong> (prev close ${yPrev}), while official XETRA reports <strong>${xp}</strong> (prev close ${xPrev}).`,
+    mcap: 'Market Cap', pe: 'P/E Ratio', eps: 'EPS', div: 'Div Yield',
+    beta: 'Beta 250d', vol: 'Volatility 250d', sharpe: 'Sharpe 250d', alpha: 'Alpha 30d', corr: 'Corr 250d',
+    updated: 'Updated',
+    xetrLbl: 'XETRA (electronic)',
+    xfraLbl: 'XFRA (Frankfurt floor)',
+  });
+
+  try {
+    const url = `/api/instruments/${reqId}/deutsche-boerse${forceRefresh ? '?refresh=1' : ''}`;
+    const res = await fetch(url);
+    if (!res.ok) { panel.style.display = 'none'; return; }
+    const d = await res.json();
+    if (reqId !== currentId) return;
+    if (!d.available) { panel.style.display = 'none'; return; }
+
+    panel.style.display = '';
+    document.getElementById('dbo-title-txt').textContent = L.title;
+    document.getElementById('dbo-isin').textContent = d.isin || '—';
+    document.getElementById('dbo-refresh-btn').textContent = L.refresh;
+    document.getElementById('dbo-note').textContent = L.note;
+    const availMics = [d.xetr ? 'XETR' : null, d.xfra ? 'XFRA' : null].filter(Boolean);
+    document.getElementById('dbo-status-badge').textContent = availMics.join(' · ') || 'LIVE';
+    const fetchedTxt = d.fetched_at ? fmtLocal(d.fetched_at, true) : '';
+    document.getElementById('dbo-fetched').textContent = fetchedTxt ? `${L.updated}: ${fetchedTxt}` : '';
+
+    // Check Yahoo vs official XETRA divergence
+    const warnEl = document.getElementById('dbo-divergence-warn');
+    const latestBar = (lastReport && lastReport.window_candles && lastReport.window_candles.length)
+      ? lastReport.window_candles[lastReport.window_candles.length - 1]
+      : null;
+    if (d.xetr && d.xetr.change_pct !== null && d.xetr.change_pct !== undefined && latestBar && latestBar.prev_close && latestBar.prev_close > 0 && d.source === 'yahoo') {
+      const yPct = ((latestBar.close - latestBar.prev_close) / latestBar.prev_close) * 100;
+      if (Math.abs(yPct - d.xetr.change_pct) > 1.5) {
+        warnEl.innerHTML = '⚠ ' + L.divWarn(fmtPct(yPct), fmtPct(d.xetr.change_pct), fmtNum(latestBar.prev_close), fmtNum(d.xetr.prev_close));
+        warnEl.style.display = '';
+      } else {
+        warnEl.style.display = 'none';
+      }
+    } else {
+      warnEl.style.display = 'none';
+    }
+
+    const tracked = d.tracked_mics || {};
+    const venueCards = [d.xetr, d.xfra].filter(Boolean).map(v => {
+      const chgCls = v.change_pct > 0 ? 'up' : (v.change_pct < 0 ? 'down' : 'flat');
+      const sign = (v.change_abs !== null && v.change_abs >= 0) ? '+' : '';
+      const bidAsk = (v.bid !== null && v.ask !== null)
+        ? `${fmtNum(v.bid)} / ${fmtNum(v.ask)}${v.spread_rel !== null ? ` (${v.spread_rel.toFixed(2)}%)` : ''}`
+        : '—';
+      const tsTxt = v.timestamp_utc ? fmtLocal(v.timestamp_utc, false) : '—';
+      const isTracked = Boolean(tracked[v.mic]);
+      const actBtn = isTracked
+        ? `<a class="btn dbo-btn-sm" href="/instrument/${tracked[v.mic]}">${L.tracked(v.mic)}</a>`
+        : `<button class="btn dbo-btn-sm" type="button" onclick="trackDeutscheBoerseVenue('${v.mic}', this)">${L.track(v.mic)}</button>`;
+      return `
+        <div class="dbo-venue">
+          <div class="dbo-vtop">
+            <div>
+              <div class="dbo-vname">${v.mic === 'XETR' ? L.xetrLbl : L.xfraLbl}</div>
+              <div class="dbo-vmeta">${esc(v.trading_status || v.session_tag || '')}${v.last_price_indicator ? ' · ' + esc(v.last_price_indicator) : ''}</div>
+            </div>
+            <div class="dbo-vprice">
+              <div class="p">${fmtNum(v.last_price)} ${esc(v.currency || 'EUR')}</div>
+              <div class="c ${chgCls}">${v.change_pct !== null ? fmtPct(v.change_pct) : '—'}${v.change_abs !== null ? ` (${sign}${fmtNum(v.change_abs)})` : ''}</div>
+            </div>
+          </div>
+          <div class="dbo-stats">
+            <div><span>${L.prev}</span><strong>${fmtNum(v.prev_close)}</strong></div>
+            <div><span>${L.open}</span><strong>${fmtNum(v.open)}</strong></div>
+            <div><span>${L.range}</span><strong>${fmtNum(v.day_low)} – ${fmtNum(v.day_high)}</strong></div>
+            <div><span>${L.w52}</span><strong>${fmtNum(v.weeks52_low)} – ${fmtNum(v.weeks52_high)}</strong></div>
+            <div><span>${L.turnover}</span><strong>${fmtEurCompact(v.turnover_eur)}</strong></div>
+            <div><span>${L.fixings}</span><strong>${v.fixings !== null ? v.fixings.toLocaleString() : '—'} (${fmtVol(v.turnover_pieces)})</strong></div>
+            <div><span>${L.spread}</span><strong>${bidAsk}</strong></div>
+            <div><span>${L.hours}</span><strong>${esc(v.trading_hours || '—')} CET</strong></div>
+          </div>
+          <div class="dbo-vfoot">
+            <span>${esc(tsTxt)}</span>
+            ${actBtn}
+          </div>
+        </div>`;
+    });
+    document.getElementById('dbo-venues').innerHTML = venueCards.join('');
+
+    const kd = d.key_data;
+    const kdEl = document.getElementById('dbo-keydata');
+    if (kd) {
+      const pctFmt = (x) => (x !== null && x !== undefined && !isNaN(x)) ? `${(x * 100).toFixed(1)}%` : '—';
+      const items = [
+        [L.mcap, fmtEurCompact(kd.market_cap), kd.shares_outstanding ? `${fmtVol(kd.shares_outstanding)} sh.` : ''],
+        [L.pe, kd.pe_ratio !== null && kd.pe_ratio !== undefined ? kd.pe_ratio.toFixed(2) : '—', ''],
+        [L.eps, kd.eps !== null && kd.eps !== undefined ? `${kd.eps.toFixed(2)} €` : '—', ''],
+        [L.div, kd.dividend_yield !== null && kd.dividend_yield !== undefined ? `${kd.dividend_yield.toFixed(2)}%` : '—', kd.dividend_per_share !== null && kd.dividend_per_share !== undefined ? `${kd.dividend_per_share.toFixed(2)} €${kd.dividend_year ? ' (' + kd.dividend_year + ')' : ''}` : ''],
+        [L.beta, kd.beta_250 !== null && kd.beta_250 !== undefined ? kd.beta_250.toFixed(2) : '—', kd.beta_30 !== null && kd.beta_30 !== undefined ? `30d: ${kd.beta_30.toFixed(2)}` : ''],
+        [L.vol, pctFmt(kd.volatility_250), kd.volatility_30 !== null && kd.volatility_30 !== undefined ? `30d: ${pctFmt(kd.volatility_30)}` : ''],
+        [L.sharpe, kd.sharpe_250 !== null && kd.sharpe_250 !== undefined ? kd.sharpe_250.toFixed(2) : '—', kd.sharpe_30 !== null && kd.sharpe_30 !== undefined ? `30d: ${kd.sharpe_30.toFixed(2)}` : ''],
+        [L.alpha, kd.alpha_30 !== null && kd.alpha_30 !== undefined ? kd.alpha_30.toFixed(2) : '—', kd.correlation_250 !== null && kd.correlation_250 !== undefined ? `${L.corr}: ${kd.correlation_250.toFixed(2)}` : ''],
+      ];
+      kdEl.innerHTML = items.map(([k, v, s]) => `<div class="dbo-kv"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`).join('');
+      kdEl.style.display = '';
+    } else {
+      kdEl.style.display = 'none';
+    }
+  } catch (e) {
+    panel.style.display = 'none';
+  }
+}
+
 async function loadDailySignals() {
   loadOptionsHebel();
+  loadDeutscheBoerseLive(false);
   if (!currentId) return;
   try {
     const res = await fetch(`/api/instruments/${currentId}/signals?tf=${currentTf}`);
@@ -909,6 +1339,7 @@ async function loadHeatmap() {
   const lblTotal = lang === 'pl' ? 'Razem' : (lang === 'de' ? 'Gesamt' : 'Total');
   const lblBars = lang === 'pl' ? 'świec' : (lang === 'de' ? 'Kerzen' : 'bars');
 
+  const segLbl = (cnt, pct) => (Number(cnt || 0) > 0 && Number(pct || 0) >= 6) ? `${cnt}` : '';
   body.innerHTML = data.hours.map(h => {
     const netCls = h.avg_net_pct > 0 ? 'up' : (h.avg_net_pct < 0 ? 'down' : 'flat');
     const sharePct = totalCandles > 0 ? (Number(h.candles || 0) / totalCandles * 100) : 0;
@@ -916,9 +1347,9 @@ async function loadHeatmap() {
       <div class="hm-row">
         <strong>${h.label}</strong>
         <div class="hm-bar" title="${h.candles} ${lblBars} (${h.days}d): ▲ ${h.up} (${h.up_pct}%), ▼ ${h.down} (${h.down_pct}%), — ${h.flat} (${h.flat_pct}%)">
-          <div class="u" style="width:${h.up_pct}%"></div>
-          <div class="d" style="width:${h.down_pct}%"></div>
-          <div class="f" style="width:${h.flat_pct}%"></div>
+          <div class="u" style="width:${h.up_pct}%">${segLbl(h.up, h.up_pct)}</div>
+          <div class="d" style="width:${h.down_pct}%">${segLbl(h.down, h.down_pct)}</div>
+          <div class="f" style="width:${h.flat_pct}%">${segLbl(h.flat, h.flat_pct)}</div>
         </div>
         <span><strong class="up">${h.up}</strong>/<strong class="down">${h.down}</strong> · <span class="${netCls}">${fmtPct(h.avg_net_pct, 3)}</span></span>
         <span class="hm-hide"><span class="up">${h.avg_up_pct!==null?'+'+h.avg_up_pct.toFixed(2)+'%':'—'}</span> / <span class="down">${h.avg_down_pct!==null?h.avg_down_pct.toFixed(2)+'%':'—'}</span></span>
@@ -929,9 +1360,9 @@ async function loadHeatmap() {
       <div class="hm-row hm-total">
         <span>${lblTotal}</span>
         <div class="hm-bar" title="${totalUp} up (${upAll.toFixed(1)}%) · ${totalDown} down (${dnAll.toFixed(1)}%) · ${totalFlat} flat (${flAll.toFixed(1)}%)">
-          <div class="u" style="width:${upAll.toFixed(2)}%"></div>
-          <div class="d" style="width:${dnAll.toFixed(2)}%"></div>
-          <div class="f" style="width:${flAll.toFixed(2)}%"></div>
+          <div class="u" style="width:${upAll.toFixed(2)}%">${segLbl(totalUp, upAll)}</div>
+          <div class="d" style="width:${dnAll.toFixed(2)}%">${segLbl(totalDown, dnAll)}</div>
+          <div class="f" style="width:${flAll.toFixed(2)}%">${segLbl(totalFlat, flAll)}</div>
         </div>
         <span><span class="up">${totalUp}</span>/<span class="down">${totalDown}</span> · <span class="${wNetCls}">${fmtPct(wNet, 3)}</span></span>
         <span class="hm-hide" style="color:var(--muted);font-weight:600">${totalCandles.toLocaleString()} ${lblBars}</span>

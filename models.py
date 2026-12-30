@@ -262,11 +262,35 @@ class InvestorPosition(Base):
     updated_at = Column(DateTime, nullable=False)
 
 
-def _yahoo_entry(name, symbol, mic, exchange, currency):
+DAX_ISINS = {
+    "ADS.DE": "DE000A1EWWW0",   # adidas AG
+    "AIR.DE": "NL0000235190",   # Airbus SE
+    "ALV.DE": "DE0008404005",   # Allianz SE
+    "BAS.DE": "DE000BASF111",   # BASF SE
+    "BAYN.DE": "DE000BAY0017",  # Bayer AG
+    "BEI.DE": "DE0005200000",   # Beiersdorf AG
+    "BMW.DE": "DE0005190003",   # BMW AG
+    "DB1.DE": "DE0005810055",   # Deutsche Börse AG
+    "DHL.DE": "DE0005552004",   # DHL Group
+    "DTE.DE": "DE0005557508",   # Deutsche Telekom AG
+    "EOAN.DE": "DE000ENAG999",  # E.ON SE
+    "IFX.DE": "DE0006231004",   # Infineon Technologies AG
+    "MBG.DE": "DE0007100000",   # Mercedes-Benz Group AG
+    "MRK.DE": "DE0006599905",   # Merck KGaA
+    "MUV2.DE": "DE0008430026",  # Munich Re
+    "RHM.DE": "DE0007030009",   # Rheinmetall AG
+    "RWE.DE": "DE0007037129",   # RWE AG
+    "SAP.DE": "DE0007164600",   # SAP SE
+    "SIE.DE": "DE0007236101",   # Siemens AG
+    "VOW3.DE": "DE0007664039",  # Volkswagen AG Vz.
+}
+
+
+def _yahoo_entry(name, symbol, mic, exchange, currency, isin=None):
     return {
         "name": name,
         "symbol": symbol,
-        "isin": None,
+        "isin": isin or DAX_ISINS.get(symbol.upper()),
         "mic": mic,
         "exchange": exchange,
         "source": "yahoo",
@@ -308,27 +332,27 @@ DEFAULT_INSTRUMENTS = [
     _yahoo_entry("Dino Polska S.A.", "DNP.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("Allegro.eu S.A.", "ALE.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("CD PROJEKT S.A.", "CDR.WA", "XWAR", "GPW", "PLN"),
-    # 20 largest German DAX 40 stocks (XETRA)
-    _yahoo_entry("SAP SE", "SAP.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Siemens AG", "SIE.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Allianz SE", "ALV.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Deutsche Telekom AG", "DTE.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Airbus SE", "AIR.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Mercedes-Benz Group AG", "MBG.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("BMW AG", "BMW.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Volkswagen AG Vz.", "VOW3.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Munich Re", "MUV2.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Deutsche Börse AG", "DB1.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("BASF SE", "BAS.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Bayer AG", "BAYN.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Infineon Technologies AG", "IFX.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("adidas AG", "ADS.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("DHL Group", "DHL.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("E.ON SE", "EOAN.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("RWE AG", "RWE.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Rheinmetall AG", "RHM.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Merck KGaA", "MRK.DE", "XETR", "XETRA", "EUR"),
-    _yahoo_entry("Beiersdorf AG", "BEI.DE", "XETR", "XETRA", "EUR"),
+    # 20 largest German DAX 40 stocks (XETRA + native Deutsche Börse ISINs)
+    _yahoo_entry("SAP SE", "SAP.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["SAP.DE"]),
+    _yahoo_entry("Siemens AG", "SIE.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["SIE.DE"]),
+    _yahoo_entry("Allianz SE", "ALV.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["ALV.DE"]),
+    _yahoo_entry("Deutsche Telekom AG", "DTE.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["DTE.DE"]),
+    _yahoo_entry("Airbus SE", "AIR.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["AIR.DE"]),
+    _yahoo_entry("Mercedes-Benz Group AG", "MBG.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["MBG.DE"]),
+    _yahoo_entry("BMW AG", "BMW.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["BMW.DE"]),
+    _yahoo_entry("Volkswagen AG Vz.", "VOW3.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["VOW3.DE"]),
+    _yahoo_entry("Munich Re", "MUV2.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["MUV2.DE"]),
+    _yahoo_entry("Deutsche Börse AG", "DB1.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["DB1.DE"]),
+    _yahoo_entry("BASF SE", "BAS.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["BAS.DE"]),
+    _yahoo_entry("Bayer AG", "BAYN.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["BAYN.DE"]),
+    _yahoo_entry("Infineon Technologies AG", "IFX.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["IFX.DE"]),
+    _yahoo_entry("adidas AG", "ADS.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["ADS.DE"]),
+    _yahoo_entry("DHL Group", "DHL.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["DHL.DE"]),
+    _yahoo_entry("E.ON SE", "EOAN.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["EOAN.DE"]),
+    _yahoo_entry("RWE AG", "RWE.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["RWE.DE"]),
+    _yahoo_entry("Rheinmetall AG", "RHM.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["RHM.DE"]),
+    _yahoo_entry("Merck KGaA", "MRK.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["MRK.DE"]),
+    _yahoo_entry("Beiersdorf AG", "BEI.DE", "XETR", "XETRA", "EUR", isin=DAX_ISINS["BEI.DE"]),
     # 3 Major Crypto (24/7 UTC)
     _yahoo_entry("Bitcoin", "BTC-USD", "CRYPTO", "CRYPTO", "USD"),
     _yahoo_entry("Ethereum", "ETH-USD", "CRYPTO", "CRYPTO", "USD"),
@@ -397,6 +421,16 @@ def init_database(seed_defaults=True):
                     "WHERE source = :src AND symbol = :sym AND (mic = :mic OR (:mic IS NULL AND mic IS NULL))"
                 ),
                 {"src": item["source"], "sym": item["symbol"], "mic": item["mic"]},
+            )
+
+        # Backfill verified DAX ISINs on any existing .DE instruments missing an ISIN
+        for sym, isin_code in DAX_ISINS.items():
+            conn.execute(
+                text(
+                    "UPDATE instruments SET isin = :isin "
+                    "WHERE UPPER(symbol) = :sym AND (isin IS NULL OR isin = '')"
+                ),
+                {"isin": isin_code, "sym": sym.upper()},
             )
 
     # Backfill candle_uid for any existing candles created before this migration

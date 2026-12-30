@@ -63,10 +63,16 @@
     table.hm-tbl { width:100%; border-collapse:collapse; font-size:.81rem; font-variant-numeric:tabular-nums; }
     table.hm-tbl thead th { background:#eadcc1; text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); white-space:nowrap; font-size:.74rem; }
     table.hm-tbl tbody td { padding:5px 9px; border-bottom:1px solid #e6dac2; white-space:nowrap; vertical-align:middle; }
-    .hm-bar { display:flex; height:14px; min-width:220px; width:100%; border-radius:6px; overflow:hidden; background:#ddd2bc; }
+    .hm-bar { display:flex; height:20px; min-width:220px; width:100%; border-radius:6px; overflow:hidden; background:#ddd2bc; }
+    .hm-bar .u, .hm-bar .d, .hm-bar .f {
+      display:flex; align-items:center; justify-content:center;
+      font-size:10px; font-weight:800; color:#111; line-height:1;
+      overflow:hidden; white-space:nowrap; letter-spacing:-0.01em;
+      text-shadow:0 0 2px rgba(255,255,255,.35);
+    }
     .hm-bar .u { background:var(--up); }
     .hm-bar .d { background:var(--down); }
-    .hm-bar .f { background:#a39782; }
+    .hm-bar .f { background:#a99e8a; }
     .hm-hour { font-weight:800; width:58px; }
 
     /* Exchange selector tabs inside aggregate panel */
@@ -362,15 +368,16 @@ function renderHoursTable(hours, marketCode) {
           ${hours.map(r => {
             const netCls = (r.avg_net_pct || 0) > 0 ? 'up' : ((r.avg_net_pct || 0) < 0 ? 'down' : 'flat');
             const sharePct = totalCandles > 0 ? (Number(r.candles || 0) / totalCandles * 100) : 0;
+            const segLbl = (cnt, pct) => (Number(cnt || 0) > 0 && Number(pct || 0) >= 6) ? `${cnt}` : '';
             return `
               <tr>
                 <td class="hm-hour">${r.label}</td>
                 <td style="color:var(--muted);font-size:.76rem;white-space:nowrap">${formatLocalFromWarsaw(r.hour, marketCode)}</td>
                 <td style="width:42%">
                   <div class="hm-bar" title="${r.up} up (${r.up_pct}%) · ${r.down} down (${r.down_pct}%) · ${r.flat} flat (${r.flat_pct}%) · ${r.candles} bars / ${r.days}d">
-                    <span class="u" style="width:${r.up_pct}%"></span>
-                    <span class="d" style="width:${r.down_pct}%"></span>
-                    <span class="f" style="width:${r.flat_pct}%"></span>
+                    <span class="u" style="width:${r.up_pct}%">${segLbl(r.up, r.up_pct)}</span>
+                    <span class="d" style="width:${r.down_pct}%">${segLbl(r.down, r.down_pct)}</span>
+                    <span class="f" style="width:${r.flat_pct}%">${segLbl(r.flat, r.flat_pct)}</span>
                   </div>
                 </td>
                 <td><strong class="up">${r.up}</strong>/<strong class="down">${r.down}</strong> · <span class="${netCls}">${fmtSigned(r.avg_net_pct, 3)}</span></td>
@@ -388,9 +395,9 @@ function renderHoursTable(hours, marketCode) {
             <td colspan="2">${tx('row_total')} (${hours.length}h)</td>
             <td>
               <div class="hm-bar" title="${totalUp} up (${upAllPct.toFixed(1)}%) · ${totalDown} down (${dnAllPct.toFixed(1)}%) · ${totalFlat} flat (${flAllPct.toFixed(1)}%)">
-                <span class="u" style="width:${upAllPct.toFixed(2)}%"></span>
-                <span class="d" style="width:${dnAllPct.toFixed(2)}%"></span>
-                <span class="f" style="width:${flAllPct.toFixed(2)}%"></span>
+                <span class="u" style="width:${upAllPct.toFixed(2)}%">${(totalUp > 0 && upAllPct >= 6) ? totalUp : ''}</span>
+                <span class="d" style="width:${dnAllPct.toFixed(2)}%">${(totalDown > 0 && dnAllPct >= 6) ? totalDown : ''}</span>
+                <span class="f" style="width:${flAllPct.toFixed(2)}%">${(totalFlat > 0 && flAllPct >= 6) ? totalFlat : ''}</span>
               </div>
             </td>
             <td><span class="up">${totalUp}</span>/<span class="down">${totalDown}</span> · <span class="${wNetCls}">${fmtSigned(weightedNet, 3)}</span></td>

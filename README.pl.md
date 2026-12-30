@@ -1,11 +1,11 @@
-# Stock Market Tracker (PL · v6.4)
+# Stock Market Tracker (PL · v6.5)
 
 > 🌍 **Języki:** [English (README.md)](README.md) *(domyślny)* · **Polski** · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategie:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Historia wersji:** [CHANGELOG.md](CHANGELOG.md)
 > Przełącznik języka w górnym pasku: **`EN | PL | DE`** (domyślnie startuje po **angielsku**).
 
 **Zobacz *kiedy* rynek naprawdę się porusza — nie tylko na jakiej cenie się zamknął.**
-Stock Market Tracker to samodzielnie hostowana platforma analityczna **Flask + MariaDB + Waitress + C++20** stworzona dla inwestorów, pasjonatów danych i inżynierów, którzy chcą budować **własną bazę wiedzy rynkowej**, prowadzić **prywatne profile użytkowników na PIN** i odkrywać **statystyczny rytm godzinowy** na **61 globalnych instrumentach** (USA, DAX 40, GPW, Krypto 24/7, **Złoto i Ropa**, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`).
+Stock Market Tracker to samodzielnie hostowana platforma analityczna **Flask + MariaDB + Waitress + C++20** stworzona dla inwestorów, pasjonatów danych i inżynierów, którzy chcą budować **własną bazę wiedzy rynkowej**, prowadzić **prywatne profile użytkowników na PIN** i odkrywać **statystyczny rytm godzinowy** na **61 globalnych instrumentach** (USA, DAX 40 z **notowaniami na żywo Deutsche Börse XETR/XFRA**, GPW, Krypto 24/7, **Złoto i Ropa**, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`).
 
 ---
 
@@ -36,6 +36,11 @@ W repozytorium znajduje się **bezzależnościowy silnik C++20** (`candle_engine
 ---
 
 ## Najważniejsze nowości
+
+### v6.5
+- **Oficjalne notowania na żywo Deutsche Börse (`XETR` / `XFRA`) dla 20 spółek DAX:** zweryfikowane ISIN-y (w tym Rheinmetall `RHM.DE` → `DE0007030009`), oficjalna zmiana dzienna, obrót w EUR, liczba fixingów, wskaźniki fundamentalne `equity_key_data`, ostrzeżenie o rozbieżności kursu odniesienia Yahoo vs XETRA (np. `+11.01%` vs `+1.33%`) oraz przycisk `+ Śledź XETR/XFRA live` pod `/compare`.
+- **Wyższe paski rozkładu godzinowego (`20px`) z liczbą świec na środku:** czarna, czytelna czcionka na zielonych, czerwonych i szarych odcinkach (bez usuwania żadnej kolumny z tabeli).
+- **Klikalna sygnatura świecy (`candle_uid`) + pełna dokumentacja `/docs`:** kliknięcie w ID w kolumnie 2 otwiera okno z symboliczną świecą OHLC SVG; kółko **`i`** pod tabelą otwiera nową kartę `/docs#candle-table` z dokładnym opisem wszystkich 12 kolumn.
 
 ### v6.4
 - **Zarządzanie danymi startowymi tylko dla Mastera (`/sources`, `/investor`):** wyłącznie **Master (Slot #1)** może usuwać/przywracać zestaw startowy (61 spółek, ETF, krypto, złoto i ropa) oraz włączać/wyłączać zbieranie w tle (`HTTP 403` dla kont Slave). Przy usuwaniu aplikacja pyta, czy dalej pobierać w tle, czy zatrzymać; przy przywracaniu — czy dodać do własnych spółek, czy zapisać datowaną kopię zapasową JSON (`logs/backups/`) bez kasowania świec.

@@ -1,11 +1,11 @@
-# Stock Market Tracker (DE · v6.4)
+# Stock Market Tracker (DE · v6.5)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) *(Standard)* · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
 > 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
 > Sprachumschalter in der Navigationsleiste: **`EN | PL | DE`** (Standard: **Englisch**).
 
 **Sehen, *wann* sich Märkte wirklich bewegen — nicht nur, wo sie geschlossen haben.**
-Stock Market Tracker ist eine selbst gehostete **Flask + MariaDB + Waitress + C++20**-Analyseplattform für **61 globale Instrumente** (USA, DAX 40, GPW Warschau, Krypto 24/7, **Gold & Öl-Futures**, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`). Sie vereint eigene historische Intraday-Datenhaltung, **10 private PIN-Benutzerprofile** und eine **marktübergreifende Stundenanalyse** in Warschauer Zeit sowie lokaler Börsenzeit.
+Stock Market Tracker ist eine selbst gehostete **Flask + MariaDB + Waitress + C++20**-Analyseplattform für **61 globale Instrumente** (USA, DAX 40 mit **offiziellem Deutsche-Börse-Live-Feed XETR/XFRA**, GPW Warschau, Krypto 24/7, **Gold & Öl-Futures**, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`). Sie vereint eigene historische Intraday-Datenhaltung, **10 private PIN-Benutzerprofile** und eine **marktübergreifende Stundenanalyse** in Warschauer Zeit sowie lokaler Börsenzeit.
 
 ---
 
@@ -36,6 +36,11 @@ Ein abhängigkeitsfreies **C++20-Paket** (`candle_engine.cpp`, `hourly_stats.hpp
 ---
 
 ## Highlights der Versionen
+
+### v6.5
+- **Offizieller Deutsche-Börse-Live-Feed (`XETR` / `XFRA`) für alle 20 DAX-Aktien:** verifizierte ISINs (inkl. Rheinmetall `RHM.DE` → `DE0007030009`), offizielle Tagesveränderung, EUR-Umsatz, `equity_key_data`-Kennzahlen, automatische Warnung bei Vortagesschluss-Abweichungen zwischen Yahoo und XETRA sowie 1-Klick-Tracking für `/compare`.
+- **Höhere Stundenbalken (`20px`) mit zentrierter Kerzenanzahl:** gut lesbare schwarze Schrift direkt in jedem Balkensegment (alle Tabellenspalten bleiben unverändert).
+- **Klickbare `candle_uid`-Vorschau & Gesamtdokumentation `/docs`:** ein Klick auf die Signatur in Spalte 2 öffnet ein modales Fenster mit symbolischer OHLC-SVG-Kerze; das eingekreiste **`i`** öffnet Ankerabschnitte auf `/docs` in einem neuen Tab.
 
 ### v6.4
 - **Starter-Datenverwaltung nur für Master (`/sources`, `/investor`):** Nur **Master (Slot #1)** kann das Starter-Set (61 Aktien, ETFs, Krypto, Gold & Öl) entfernen/wiederherstellen und die Hintergrund-Erfassung steuern (`HTTP 403` für Slave-Profile). Mit Wahlmöglichkeit für Hintergrund-Erfassung und datiertem JSON-Backup (`logs/backups/`) ohne Datenverlust.

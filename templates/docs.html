@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9b6b43">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Stock Market Tracker — Pełna dokumentacja / Full Reference</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    html { scroll-behavior: smooth; }
+    .doc-hero {
+      background: linear-gradient(135deg, #fffaf0, #f1e5cd);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 20px 22px;
+      margin-bottom: 14px;
+    }
+    .doc-hero h1 { margin: 0 0 6px; font-size: clamp(1.5rem, 3vw, 2.15rem); }
+    .doc-hero .sub { color: var(--muted); font-size: .92rem; line-height: 1.5; }
+    .toc {
+      position: sticky; top: 8px; z-index: 5;
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      background: rgba(251, 246, 234, .96); backdrop-filter: blur(6px);
+      border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px;
+      margin-bottom: 14px; box-shadow: 0 4px 14px rgba(63,53,40,.08);
+    }
+    .toc a {
+      text-decoration: none; color: var(--ink); font-size: .79rem; font-weight: 700;
+      border: 1px solid var(--line); background: var(--card); border-radius: 999px;
+      padding: 4px 10px;
+    }
+    .toc a:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+    section.doc-sec {
+      scroll-margin-top: 72px;
+      background: var(--soft); border: 1px solid var(--line); border-radius: 15px;
+      padding: 18px 20px; margin-bottom: 14px;
+      box-shadow: 0 4px 18px rgba(63,53,40,.05);
+    }
+    section.doc-sec:target {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(155, 107, 67, .24);
+    }
+    section.doc-sec h2 {
+      margin: 0 0 10px; font-size: 1.22rem; color: var(--ink);
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      border-bottom: 1px solid #e6dac2; padding-bottom: 8px;
+    }
+    .sec-anchor { font-size: .75rem; color: var(--muted); font-family: "Cascadia Mono", Consolas, monospace; text-decoration: none; }
+    .doc-sec p, .doc-sec li { font-size: .9rem; line-height: 1.6; color: #463b2c; }
+    table.ref-tbl {
+      width: 100%; border-collapse: collapse; font-size: .84rem;
+      background: var(--card); border: 1px solid var(--line); border-radius: 11px; overflow: hidden;
+      margin-top: 10px;
+    }
+    table.ref-tbl th {
+      background: #eadcc1; text-align: left; padding: 8px 10px;
+      border-bottom: 1px solid var(--line); font-size: .78rem; text-transform: uppercase; letter-spacing: .02em;
+    }
+    table.ref-tbl td {
+      padding: 8px 10px; border-bottom: 1px solid #e6dac2; vertical-align: top; line-height: 1.5;
+    }
+    table.ref-tbl tr:last-child td { border-bottom: 0; }
+    code, .mono {
+      font-family: "Cascadia Mono", Consolas, monospace; font-size: .82em;
+      background: #efe5cf; border-radius: 5px; padding: 1px 5px; color: #3f3528;
+    }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; margin-top: 10px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; }
+    .card h3 { margin: 0 0 6px; font-size: .98rem; }
+    .code-box {
+      background: #231e17; color: #f2e7cf; border-radius: 10px; padding: 11px 13px;
+      font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace; overflow-x: auto; margin: 9px 0;
+    }
+    .callout {
+      background: #f7ebd1; border-left: 4px solid #b8860b; border-radius: 8px;
+      padding: 10px 13px; font-size: .86rem; color: #543e00; margin-top: 10px;
+    }
+    .anatomy-wrap {
+      display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+      background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+      padding: 12px 16px; margin: 10px 0;
+    }
+    .formula {
+      display: inline-block; background: #efe5cf; border: 1px solid var(--line);
+      border-radius: 7px; padding: 2px 8px; font: 700 12px "Cascadia Mono", Consolas, monospace;
+    }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <div class="doc-hero">
+    <h1>📚 Pełna dokumentacja techniczna i giełdowa — Stock Market Tracker</h1>
+    <div class="sub">
+      Jedna kompletna baza wiedzy z kotwicami do każdej tabeli, wykresu, sygnatury i modułu aplikacji.
+      Wszystkie ikony <strong><em>i</em></strong> w kółku prowadzą dokładnie do właściwej sekcji na tej stronie.
+      <br><span style="font-size:.8rem">Single-page reference manual with deep links (anchors) for every table column, candlestick anatomy, hourly distribution, Deutsche Börse live feed, signals, database, and disclaimers.</span>
+    </div>
+  </div>
+
+  <nav class="toc" aria-label="Spis treści dokumentacji">
+    <a href="#candle-table">📊 Tabela świec (OHLC)</a>
+    <a href="#candle-uid">🔑 Sygnatura ID bazy</a>
+    <a href="#hourly-distribution">🕒 Rozkład godzinowy</a>
+    <a href="#deutsche-boerse">🇩🇪 Deutsche Börse</a>
+    <a href="#signals">🧠 Sygnały A–D &amp; HEBEL</a>
+    <a href="#data-sources">⚙ Źródła &amp; Master/Slave</a>
+    <a href="#database">🗄 MariaDB &amp; Stock Clock One</a>
+    <a href="#disclaimer">⚠ Licencja &amp; Ograniczenia</a>
+  </nav>
+
+  <!-- 1. CANDLE TABLE -->
+  <section class="doc-sec" id="candle-table">
+    <h2>📊 Tabela świec — dokładny opis wszystkich 12 kolumn <a class="sec-anchor" href="#candle-table">#candle-table</a></h2>
+    <p>
+      Tabela aktywnych świec sesji (oraz zwijane archiwum starszych dni poniżej niej) pokazuje każde pojedyncze
+      notowanie interwałowe (<code>1m</code>, <code>5m</code>, <code>15m</code> lub <code>1h</code>) zapisane w bazie MariaDB.
+      <strong>Kliknięcie w unikalną sygnaturę w kolumnie 2</strong> otwiera okno podglądu z symbolicznym wykresem OHLC tej konkretnej świecy.
+    </p>
+
+    <div class="anatomy-wrap">
+      <svg width="310" height="170" viewBox="0 0 310 170" xmlns="http://www.w3.org/2000/svg" aria-label="Anatomia świecy wzrostowej i spadkowej">
+        <!-- Bullish candle -->
+        <text x="68" y="18" text-anchor="middle" font-size="11" font-weight="800" fill="#2f7d42">▲ WZROSTOWA (C &gt; O)</text>
+        <line x1="68" y1="32" x2="68" y2="146" stroke="#2f7d42" stroke-width="2.5"/>
+        <rect x="48" y="64" width="40" height="54" rx="2" fill="#2f7d42"/>
+        <text x="96" y="36" font-size="10.5" font-weight="700" fill="#3f3528">H (High) — maks.</text>
+        <text x="96" y="68" font-size="10.5" font-weight="700" fill="#2f7d42">C (Close) — zamkn.</text>
+        <text x="96" y="94" font-size="9.5" fill="#746753">Korpus = |C − O|</text>
+        <text x="96" y="121" font-size="10.5" font-weight="700" fill="#3f3528">O (Open) — otw.</text>
+        <text x="96" y="149" font-size="10.5" font-weight="700" fill="#3f3528">L (Low) — min.</text>
+
+        <!-- Bearish candle -->
+        <text x="232" y="18" text-anchor="middle" font-size="11" font-weight="800" fill="#a63d35">▼ SPADKOWA (C &lt; O)</text>
+        <line x1="232" y1="32" x2="232" y2="146" stroke="#a63d35" stroke-width="2.5"/>
+        <rect x="212" y="56" width="40" height="60" rx="2" fill="#a63d35"/>
+        <text x="198" y="36" text-anchor="end" font-size="10.5" font-weight="700" fill="#3f3528">H</text>
+        <text x="258" y="60" font-size="10.5" font-weight="700" fill="#3f3528">O</text>
+        <text x="258" y="90" font-size="9.5" fill="#746753">Cień górny</text>
+        <text x="258" y="119" font-size="10.5" font-weight="700" fill="#a63d35">C</text>
+        <text x="198" y="149" text-anchor="end" font-size="10.5" font-weight="700" fill="#3f3528">L</text>
+      </svg>
+      <div style="flex:1;min-width:220px;font-size:.86rem;line-height:1.58">
+        <strong>Jak szybko czytać świecę?</strong>
+        <ul style="margin:6px 0 0;padding-left:18px">
+          <li><strong>Korpus (Open → Close):</strong> pokazuje siłę ruchu między początkiem a końcem interwału.</li>
+          <li><strong>Górny cień (High − max(O, C)):</strong> odrzucenie wyższych cen przez sprzedających.</li>
+          <li><strong>Dolny cień (min(O, C) − Low):</strong> odrzucenie niższych cen przez kupujących.</li>
+          <li><strong>Doji (C ≈ O):</strong> równowaga sił — brak przewagi kupujących i sprzedających.</li>
+        </ul>
+      </div>
+    </div>
+
+    <table class="ref-tbl">
+      <thead>
+        <tr>
+          <th style="width:155px">Kolumna</th>
+          <th>Znaczenie i wzór</th>
+          <th style="width:210px">Przykład / wskazówka</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. # (seq)</strong></td>
+          <td>Numer porządkowy świecy w bieżącym oknie analizy lub archiwum. Pomaga szybko odwołać się do konkretnego słupka na wykresie i w eksporcie CSV.</td>
+          <td><code>#505</code> = ostatnia minuta sesji; <code>#1</code> = pierwsza świeca okna.</td>
+        </tr>
+        <tr>
+          <td><strong>2. Sygnatura (ID bazy)</strong></td>
+          <td>Deterministyczny identyfikator <code>candle_uid</code> w bazie MariaDB. Zapobiega duplikatom przy równoległym zapisie z PC oraz telefonu Stock Clock One. <strong>Kliknij ją</strong>, aby otworzyć podgląd symbolicznej świecy OHLC.</td>
+          <td><code>20261229-1602-XETR-RHM.DE-1m</code><br><a href="#candle-uid">Zobacz pełny rozkład UID ↓</a></td>
+        </tr>
+        <tr>
+          <td><strong>3. Czas (PL)</strong></td>
+          <td>Data i godzina rozpoczęcia przedziału czasowego świecy przeliczona zawsze na strefę <strong>Europe/Warsaw (CET/CEST)</strong>. W bazie dane przechowywane są w UTC.</td>
+          <td>Dla US 15:30 PL = 09:30 ET (otwarcie NYSE/NASDAQ).</td>
+        </tr>
+        <tr>
+          <td><strong>4. O (Open)</strong></td>
+          <td>Cena pierwszej transakcji zawartej w danym interwale (otwarcie świecy).</td>
+          <td><code>861,40</code> EUR na początku minuty.</td>
+        </tr>
+        <tr>
+          <td><strong>5. H (High)</strong></td>
+          <td>Najwyższa cena osiągnięta w trakcie trwania świecy (szczyt górnego cienia).</td>
+          <td><code>H ≥ O</code> oraz <code>H ≥ C</code> zawsze.</td>
+        </tr>
+        <tr>
+          <td><strong>6. L (Low)</strong></td>
+          <td>Najniższa cena osiągnięta w trakcie trwania świecy (dno dolnego cienia).</td>
+          <td><code>L ≤ O</code> oraz <code>L ≤ C</code> zawsze.</td>
+        </tr>
+        <tr>
+          <td><strong>7. C (Close)</strong></td>
+          <td>Ostatnia cena w danym interwale (zamknięcie świecy). To od niej najczęściej liczone są wskaźniki techniczne (SMA, RSI, IBS).</td>
+          <td>Pogrubiona, bo jest najważniejszą ceną odniesienia dla kolejnej świecy.</td>
+        </tr>
+        <tr>
+          <td><strong>8. Świeca % (body_change_pct)</strong></td>
+          <td>Procentowa zmiana <strong>wewnątrz samej świecy</strong> — od jej własnego otwarcia do zamknięcia:<br><span class="formula">(C − O) / O × 100%</span></td>
+          <td>Np. <code>+0.12%</code> oznacza świecę wzrostową; nie uwzględnia ewentualnej luki między świecami.</td>
+        </tr>
+        <tr>
+          <td><strong>9. vs poprz. % (step_change_pct)</strong></td>
+          <td>Procentowa zmiana zamknięcia bieżącej świecy względem <strong>zamknięcia poprzedniej świecy</strong>:<br><span class="formula">(Cᵢ − Cᵢ₋₁) / Cᵢ₋₁ × 100%</span></td>
+          <td>Różni się od „Świeca %”, gdy między końcem poprzedniej a początkiem nowej minuty wystąpiła luka cenowa.</td>
+        </tr>
+        <tr>
+          <td><strong>10. Wolumen (Volume)</strong></td>
+          <td>Liczba akcji / jednostek (lub kontraktów) zawartych w danym przedziale czasowym. Nagły skok wolumenu potwierdza siłę wybicia lub kapitulację.</td>
+          <td>Wartość <code>0</code> po godzinach (np. <code>AFTER-HOURS</code>) oznacza brak transakcji lub źródło bez wolumenu tickowego.</td>
+        </tr>
+        <tr>
+          <td><strong>11. Kierunek (Direction)</strong></td>
+          <td>Klasyfikacja świecy w bazie (kod <code>2 / 1 / 0</code>):<br>• <strong class="up">▲ WZROST (2)</strong> gdy <code>C &gt; O</code><br>• <strong class="down">▼ SPADEK (1)</strong> gdy <code>C &lt; O</code><br>• <strong class="flat">— STAB. (0)</strong> gdy <code>C = O</code> (flat / doji)</td>
+          <td>Na podstawie tego pola budowane są paski w <a href="#hourly-distribution">Rozkładzie godzinowym</a>.</td>
+        </tr>
+        <tr>
+          <td><strong>12. Sesja (session_tag)</strong></td>
+          <td>Faza handlu, do której należy dana świeca: <code>PRE-MARKET</code>, <code>REGULAR</code>, <code>AFTER-HOURS</code> (USA), <code>XETRA</code>, <code>FRANKFURT</code>, <code>RETAIL EXT</code> (Niemcy), <code>TV LIVE</code> (TradingView) lub sesja 24/7 dla kryptowalut.</td>
+          <td>Pozwala odfiltrować tylko sesję właściwą (<code>REGULAR</code>) lub sprawdzić handel pozasesyjny.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- 2. CANDLE UID -->
+  <section class="doc-sec" id="candle-uid">
+    <h2>🔑 Unikalna sygnatura świecy (<code>candle_uid</code>) <a class="sec-anchor" href="#candle-uid">#candle-uid</a></h2>
+    <p>Każda świeca zapisywana w MariaDB otrzymuje jednoznaczny klucz zbudowany wyłącznie z czasu UTC, kodu giełdy (MIC), symbolu i interwału:</p>
+    <div class="code-box">20261229-1602-XETR-RHM.DE-1m
+└──┬───┘ └─┬┘ └─┬┘ └─┬──┘ └┬┘
+ DataUTC  UTC  MIC  Ticker TF</div>
+    <ul>
+      <li><strong>DataUTC / UTC:</strong> dokładny początek minuty w strefie UTC (np. <code>1602</code> UTC = <code>17:02</code> CET zimą / <code>18:02</code> CEST latem).</li>
+      <li><strong>MIC:</strong> standard ISO 10383 identyfikujący rynek (<code>XNAS</code> NASDAQ, <code>XNYS</code> NYSE, <code>XETR</code> XETRA, <code>XFRA</code> Frankfurt, <code>XWAR</code> GPW, <code>CRYPTO</code>).</li>
+      <li><strong>Dlaczego to ważne?</strong> Gdy komputer/Synology oraz telefon <strong>Stock Clock One</strong> próbują zapisać tę samą minutę, baza wykonuje bezpieczne <code>UPSERT</code> zamiast tworzyć duplikaty.</li>
+      <li><strong>W aplikacji:</strong> kliknięcie dowolnego UID w kolumnie 2 tabeli świec wyświetla symboliczną świecę OHLC, zakres <code>H−L</code>, udział korpusu oraz przycisk kopiowania UID.</li>
+    </ul>
+  </section>
+
+  <!-- 3. HOURLY DISTRIBUTION -->
+  <section class="doc-sec" id="hourly-distribution">
+    <h2>🕒 Rozkład godzinowy (czas warszawski PL) <a class="sec-anchor" href="#hourly-distribution">#hourly-distribution</a></h2>
+    <p>
+      Jeden z najważniejszych modułów analitycznych aplikacji (dostępny na dole raportu każdej spółki oraz na dedykowanej stronie <a href="/hourly">/hourly</a>).
+      Grupuje historyczne świece według godziny doby w strefie <code>Europe/Warsaw</code>, aby odkryć powtarzalne zachowania rynku.
+    </p>
+    <table class="ref-tbl">
+      <thead><tr><th style="width:170px">Element</th><th>Jak to interpretować?</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Pasek ▲ / ▼ / — (wys. 20px)</strong></td><td>Zielony = świece wzrostowe, czerwony = spadkowe, szary = płaskie (doji). <strong>Liczby wpisane czarną czcionką na środku każdego odcinka</strong> pokazują dokładną liczbę świec (np. <code>62</code> / <code>48</code> / <code>10</code>), gdy segment ma co najmniej 6% szerokości.</td></tr>
+        <tr><td><strong>▲ / ▼ / net</strong></td><td>Liczba świec wzrostowych i spadkowych oraz średnia zmiana netto na świecę (<span class="formula">avg(body_change_pct)</span>) w danej godzinie.</td></tr>
+        <tr><td><strong>avg +Δ% / −Δ%</strong></td><td>Średni rozmiar ruchu wyłącznie dla świec wzrostowych oraz wyłącznie dla spadkowych — pomaga odróżnić „dużo małych zielonych świec” od „rzadkich, ale gwałtownych spadków”.</td></tr>
+        <tr><td><strong>Wolumen</strong></td><td>Suma wolumenu w danej godzinie dla wybranego zakresu dni (Dziś / 7 dni / 30 dni / Wszystko).</td></tr>
+        <tr><td><strong>% Share (prawa kolumna)</strong></td><td>Procentowy udział świec z danej godziny w całym wybranym dniu/okresie. Na dole wiersz <strong>Razem</strong> sumuje cały rozkład do <code>100.0%</code>.</td></tr>
+        <tr><td><strong>Filtry kalendarzowe</strong></td><td>Możesz zawęzić analizę do konkretnego dnia tygodnia (Pn–Pt) albo dni specjalnych: <code>rozliczeniowych (5/10/15/20/25/30)</code>, <code>końca miesiąca</code> i <code>OpEx (3. piątek)</code>.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- 4. DEUTSCHE BÖRSE -->
+  <section class="doc-sec" id="deutsche-boerse">
+    <h2>🇩🇪 Deutsche Börse — oficjalne notowania na żywo (XETR / XFRA) <a class="sec-anchor" href="#deutsche-boerse">#deutsche-boerse</a></h2>
+    <p>
+      Dla wszystkich <strong>20 niemieckich spółek z indeksu DAX</strong> (w tym <strong>Rheinmetall AG — <code>RHM.DE</code> / <code>DE0007030009</code></strong>)
+      aplikacja uzupełnia dane z Yahoo Finance o bezpośrednie, oficjalne API <code>api.live.deutsche-boerse.com</code>.
+    </p>
+    <div class="grid2">
+      <div class="card">
+        <h3>Dlaczego Yahoo potrafi pokazać np. +11.01% zamiast +1.33%?</h3>
+        <p>Wykresy Yahoo Finance dla spółek <code>.DE</code> używają czasem jako punktu odniesienia <code>chartPreviousClose</code> sprzed kilku sesji (szczególnie po godzinach 17:30 CET). Oficjalny feed <strong>XETRA (<code>price_information/single</code>)</strong> podaje właściwe zamknięcie z poprzedniego dnia oraz obrót w EUR i liczbę fixingów.</p>
+        <p>Gdy różnica między Yahoo a XETR przekroczy <strong>1.5 pp</strong>, panel Deutsche Börse automatycznie wyświetla żółte ostrzeżenie o rozbieżności.</p>
+      </div>
+      <div class="card">
+        <h3>Co dokładnie pobieramy?</h3>
+        <ul>
+          <li><strong><code>price_information/single</code>:</strong> kurs, zmiana dzienna, otwarcie, zakres dnia, 52W High/Low, obrót EUR/szt., liczba fixingów, godziny handlu.</li>
+          <li><strong><code>quote_box/single</code>:</strong> status sesji oraz aktualny Bid / Ask i spread (gdy rynek kwotuje).</li>
+          <li><strong><code>equity_key_data</code>:</strong> kapitalizacja, C/Z (P/E), EPS, dywidenda, Beta 250d/30d, zmienność, Sharpe, Alpha 30d, korelacja.</li>
+          <li><strong>Przycisk „+ Śledź XETR / XFRA live”:</strong> dodaje osobny strumień Deutsche Börse, aby porównywać go z Yahoo na <a href="/compare">/compare</a>.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout">
+      ℹ️ Oficjalny darmowy endpoint Deutsche Börse nie udostępnia archiwalnych świec intraday (<code>price_history</code> zwraca pusty obiekt <code>{}</code>), dlatego historia świec <code>1m/5m/15m/1h</code> nadal pochodzi z Yahoo, a Deutsche Börse działa jako warstwa weryfikacyjna i fundamentalna na żywo.
+    </div>
+  </section>
+
+  <!-- 5. SIGNALS -->
+  <section class="doc-sec" id="signals">
+    <h2>🧠 Pasek sygnałów ilościowych (A–D) oraz Options / HEBEL <a class="sec-anchor" href="#signals">#signals</a></h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>Data Gate (Claude)</h3>
+        <p>Sprawdza ostatnie 12 świec pod kątem luk czasowych przed zaufaniem statystykom (<code>OK / GAPS / WARMUP</code>).</p>
+      </div>
+      <div class="card">
+        <h3>ORB 30m (ChatGPT)</h3>
+        <p>Zaznacza pierwsze 30 minut sesji właściwej żółtym pasmem na wykresie i oznacza pierwsze wybicie świecą z korpusem <code>≥ 50%</code>.</p>
+      </div>
+      <div class="card">
+        <h3>IBS Daily (Gemini) &amp; ATR(20)</h3>
+        <p><span class="formula">IBS = (Close − Low) / (High − Low)</span>. Wartość <code>&lt; 0.20</code> = zamknięcie przy dołku dnia; <code>&gt; 0.80</code> = silne momentum. <strong>ATR(20)</strong> wylicza edukacyjny stop odniesienia <code>2.5×ATR</code>.</p>
+      </div>
+      <div class="card">
+        <h3>Regime SMA (Grok) &amp; Options / HEBEL</h3>
+        <p>Ocenia położenie ceny nad <code>SMA50 / SMA150 / SMA200</code> (<code>0/3 – 3/3</code>). Kafelek <strong>Options / HEBEL</strong> pobiera stosunek Put/Call oraz orientacyjną dźwignię najbliższych serii.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. SOURCES -->
+  <section class="doc-sec" id="data-sources">
+    <h2>⚙ Zarządzanie źródłami, tryb Master/Slave i kopie zapasowe <a class="sec-anchor" href="#data-sources">#data-sources</a></h2>
+    <ul>
+      <li><strong>Przełączniki <code>Show</code> i <code>Collect</code>:</strong> działają niezależnie — możesz ukryć spółkę z ekranu głównego (<code>Show = OFF</code>), ale nadal zbierać jej świece w tle (<code>Collect = ON</code>), albo tylko wyświetlać bez pobierania.</li>
+      <li><strong>Profil Master (Slot #1):</strong> jako jedyny może usuwać lub przywracać zestaw startowy (61 walorów: USA, GPW, DAX, Krypto, Surowce, Azja/Bliski Wschód/ETF). Przywracanie zapisuje datowaną kopię JSON w <code>logs/backups/</code>.</li>
+      <li><strong>Konto gościa / Slave:</strong> nie może modyfikować zestawu startowego (serwer zwraca HTTP <code>401</code> / <code>403</code>).</li>
+    </ul>
+  </section>
+
+  <!-- 7. DATABASE -->
+  <section class="doc-sec" id="database">
+    <h2>🗄 Architektura bazy MariaDB / Synology i Stock Clock One <a class="sec-anchor" href="#database">#database</a></h2>
+    <p>Wszystkie świece przechowywane są w centralnej bazie <strong>MariaDB</strong> (np. na NAS Synology lub lokalnie). Telefon Android <strong>Stock Clock One</strong> może wysyłać paczki danych przez <code>POST /api/ingest</code>, a serwer automatycznie wstrzymuje duplikowanie zapytań dla tych samych tickerów przez 3 minuty.</p>
+    <ul>
+      <li><strong>Tabele główne:</strong> <code>instruments</code>, <code>candles</code>, <code>logs</code>, <code>investor_profiles</code>, <code>investor_positions</code>, <code>hourly_snapshots</code>.</li>
+      <li><strong>Hub plików i eksportu:</strong> zobacz <a href="/synology">/synology</a> oraz stronę dziennych statystyk <a href="/stats">/stats</a>.</li>
+    </ul>
+  </section>
+
+  <!-- 8. DISCLAIMER -->
+  <section class="doc-sec" id="disclaimer">
+    <h2>⚠ Licencja MIT, cele edukacyjne i ograniczenia modeli <a class="sec-anchor" href="#disclaimer">#disclaimer</a></h2>
+    <div class="callout">
+      <strong>Wyłącznie cele edukacyjne i badawcze:</strong> Aplikacja nie stanowi porady inwestycyjnej. Dane rynkowe pochodzą z publicznie dostępnych serwisów zewnętrznych (Yahoo Finance, Deutsche Börse, TradingView) i mogą zawierać opóźnienia, błędy bazy odniesienia lub braki świec.
+    </div>
+    <p style="margin-top:8px">
+      Kod aplikacji objęty jest licencją <strong>MIT</strong> (z zachowaniem noty autorskiej <em>Revelio-Trading</em> dla koncepcji modeli).
+      Pełne warunki prawne, 8 ograniczeń statystycznych modeli (look-ahead, survivorship bias, koszty transakcyjne, luki otwarcia itd.) oraz linki do regulaminów portali danych znajdziesz na stronie <a href="/legal">/legal</a> oraz <a href="/strategies#caveats-sec">/strategies#caveats-sec</a>.
+    </p>
+  </section>
+</main>
+</body>
+</html>

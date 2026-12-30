@@ -1,11 +1,18 @@
-# Stock Market Tracker (v6.4)
+# Stock Market Tracker (v6.5)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
 > Built-in UI language switcher: **`EN | PL | DE`** (defaults to **English**).
 
 **See *when* markets actually move — not just where they closed.**
-Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** market intelligence platform built for traders, learners, and engineers who want full ownership of their historical intraday data, **private multi-user portfolio workspaces**, and **statistical time-of-day clarity** across **61 global instruments** (USA, Germany DAX 40, Poland GPW, Crypto 24/7, **Gold & Crude Oil Futures**, Japan, Korea, Hong Kong, Saudi Arabia & iShares Biotech ETF `IBB`).
+Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** market intelligence platform built for traders, learners, and engineers who want full ownership of their historical intraday data, **private multi-user portfolio workspaces**, and **statistical time-of-day clarity** across **61 global instruments** (USA, Germany DAX 40 with **live Deutsche Börse XETR/XFRA enrichment**, Poland GPW, Crypto 24/7, **Gold & Crude Oil Futures**, Japan, Korea, Hong Kong, Saudi Arabia & iShares Biotech ETF `IBB`).
+
+---
+
+## What's New in v6.5
+- **Live Deutsche Börse (`XETR` / `XFRA`) Feed for all 20 DAX Stocks:** verified ISIN backfill (e.g., Rheinmetall `RHM.DE` → `DE0007030009`), official day change & turnover, `equity_key_data` fundamentals, automatic **Yahoo vs XETRA close-mismatch warning**, and 1-click live venue tracking for `/compare`.
+- **Hourly Distribution Bar Counts:** taller `20px` stacked bars with exact candle counts printed in crisp black font centered inside each segment (keeping all table columns intact).
+- **Clickable `candle_uid` Preview & Single-Page `/docs`:** click any signature in column 2 of the candle table to inspect a proportional OHLC SVG candlestick modal; circled **`i`** icons open anchored sections of the comprehensive `/docs` reference page in a new tab.
 
 ---
 
@@ -40,6 +47,14 @@ Under the hood, Stock Market Tracker includes a **zero-dependency C++20 suite** 
 | Live Overview (English default, 3-word logo, Saved Today pill, ★ Pins, 3-col MAX/MIN) | Expanded Data Flow Accordion + Rich 2-col Donut View |
 | :---: | :---: |
 | ![Live Overview](docs/screenshots/home_overview.png) | ![2-Col Donut View](docs/screenshots/home_donuts_2col.png) |
+
+| Rheinmetall (`RHM.DE`) — Live Deutsche Börse (`XETR` / `XFRA`) + Key Data | Hourly Distribution Bars (`20px` + Centered Candle Counts) |
+| :---: | :---: |
+| ![Rheinmetall Deutsche Börse](docs/screenshots/rheinmetall_deutsche_boerse.png) | ![Hourly Bar Counts](docs/screenshots/hourly_bars_counts.png) |
+
+| Clickable `candle_uid` OHLC Modal | Single-Page Documentation (`/docs#candle-table`) |
+| :---: | :---: |
+| ![Candle UID Modal](docs/screenshots/candle_uid_modal.png) | ![Docs Reference](docs/screenshots/docs_candle_table.png) |
 
 | Details View (`RHM.DE`) with Live Onvista `HEBEL` Card | Synology NAS & MariaDB Hub (Saved Today + Exports) |
 | :---: | :---: |

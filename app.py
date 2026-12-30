@@ -46,6 +46,7 @@ from config import (
 from market_data import (
     fetch_benchmark_index,
     fetch_daily_history,
+    fetch_deutsche_boerse_snapshot,
     fetch_options_snapshot,
     parse_instrument_url,
     preview_instrument,
@@ -54,6 +55,7 @@ from market_data import (
 from cpp_forecast import run_cpp_forecast
 from emailer import send_portfolio_summary_email, smtp_status
 from models import (
+    DAX_ISINS,
     DEFAULT_INSTRUMENTS,
     GLOBAL_BROKERS,
     Candle,
@@ -226,6 +228,11 @@ def strategies_page():
 @app.route("/guide")
 def guide_page():
     return render_template("guide.html", active_page="guide")
+
+
+@app.route("/docs")
+def docs_page():
+    return render_template("docs.html", active_page="docs")
 
 
 @app.route("/compare")
@@ -818,6 +825,132 @@ def api_instrument_options(instrument_id):
             exchange=inst.exchange,
         )
         return jsonify(snap)
+    finally:
+        db.close()
+
+
+def _slugify_equity_name(name):
+    import re
+    slug = (name or "").lower().strip()
+    repl = {"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "é": "e", "è": "e", "ó": "o", "ą": "a", "ć": "c", "ę": "e", "ł": "l", "ń": "n", "ś": "s", "ź": "z", "ż": "z"}
+    for k, v in repl.items():
+        slug = slug.replace(k, v)
+    slug = re.sub(r"[^a-z0-9]+", "-", slug).strip("-")
+    return slug or "equity"
+
+
+@app.route("/api/instruments/<int:instrument_id>/deutsche-boerse")
+def api_instrument_deutsche_boerse(instrument_id):
+    force = request.args.get("refresh") in ("1", "true", "yes")
+    db = SessionLocal()
+    try:
+        inst = db.get(Instrument, instrument_id)
+        if not inst or inst.deleted_at is not None:
+            return jsonify(error="Instrument not found"), 404
+        sym_u = (inst.symbol or "").strip().upper()
+        isin = (inst.isin or "").strip().upper() or DAX_ISINS.get(sym_u)
+        if not isin:
+            return jsonify(available=False, symbol=inst.symbol, reason="no_isin"), 200
+        # Only expose Deutsche Börse live feed for German / European ISINs tracked on XETR/XFRA or DAX_ISINS
+        is_de_venue = (
+            sym_u in DAX_ISINS
+            or sym_u.endswith(".DE")
+            or sym_u.endswith(".F")
+            or (inst.mic or "").upper() in ("XETR", "XFRA")
+            or (inst.source or "").lower() == "deutsche_boerse"
+        )
+        if not is_de_venue:
+            return jsonify(available=False, symbol=inst.symbol, isin=isin, reason="not_de_venue"), 200
+
+        snap = fetch_deutsche_boerse_snapshot(isin, force=force)
+        if not snap:
+            return jsonify(available=False, symbol=inst.symbol, isin=isin, reason="upstream_empty"), 200
+
+        tracked_rows = (
+            db.query(Instrument)
+            .filter(
+                Instrument.source == "deutsche_boerse",
+                Instrument.isin == isin,
+                Instrument.deleted_at.is_(None),
+            )
+            .all()
+        )
+        tracked_mics = {((r.mic or "XETR").upper()): r.id for r in tracked_rows}
+        return jsonify(
+            available=True,
+            symbol=inst.symbol,
+            name=inst.name,
+            source=inst.source,
+            tracked_mics=tracked_mics,
+            **snap,
+        )
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/add-deutsche-boerse", methods=["POST"])
+def api_add_deutsche_boerse_source(instrument_id):
+    payload = request.get_json(silent=True) or {}
+    mic = (payload.get("mic") or "XETR").strip().upper()
+    if mic not in ("XETR", "XFRA"):
+        return jsonify(error="Unsupported MIC (allowed: XETR, XFRA)."), 400
+
+    db = SessionLocal()
+    try:
+        inst = db.get(Instrument, instrument_id)
+        if not inst or inst.deleted_at is not None:
+            return jsonify(error="Instrument not found"), 404
+        sym_u = (inst.symbol or "").strip().upper()
+        isin = (inst.isin or "").strip().upper() or DAX_ISINS.get(sym_u)
+        if not isin:
+            return jsonify(error="Missing ISIN for this instrument."), 400
+
+        dup = (
+            db.query(Instrument)
+            .filter(
+                Instrument.source == "deutsche_boerse",
+                Instrument.isin == isin,
+                Instrument.mic == mic,
+                Instrument.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if dup:
+            return jsonify(
+                error=f"Deutsche Börse ({mic}) feed is already tracked.",
+                instrument_id=dup.id,
+            ), 409
+
+        base_sym = sym_u.split(".")[0] if "." in sym_u else sym_u
+        slug = _slugify_equity_name(inst.name)
+        exchange_label = "XETRA" if mic == "XETR" else "FRANKFURT"
+        url = f"https://live.deutsche-boerse.com/equity/{slug}?mic={mic}&isin={isin}&symbol={base_sym}"
+        now = utc_now_naive()
+        max_ord = db.query(func.max(Instrument.sort_order)).scalar() or 0
+        new_inst = Instrument(
+            name=inst.name,
+            symbol=base_sym,
+            isin=isin,
+            url=url,
+            mic=mic,
+            exchange=exchange_label,
+            source="deutsche_boerse",
+            currency="EUR",
+            active=1,
+            main_view=1,
+            is_default=0,
+            sort_order=int(max_ord) + 1,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(new_inst)
+        db.commit()
+        with _overview_cache_lock:
+            _overview_cache.clear()
+        add_log("SOURCES", f"Added Deutsche Börse ({mic}) live feed: {new_inst.name} ({isin})", "OK", "ok")
+        invalidate_backfill(new_inst.id)
+        trigger_immediate_refresh()
+        return jsonify(status="added", instrument=new_inst.to_dict()), 201
     finally:
         db.close()
 
