@@ -66,6 +66,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
           <span data-i18n="nav_hourly">Hourly</span>
         </a>
+        <a class="smt-tab {% if active_page == 'patterns' %}active{% endif %}" href="/patterns">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="3" x2="8" y2="21"/><rect x="5" y="7" width="6" height="8" rx="1"/><line x1="16" y1="3" x2="16" y2="21"/><rect x="13" y="9" width="6" height="7" rx="1"/></svg>
+          <span>Patterns</span>
+        </a>
         <a class="smt-tab {% if active_page == 'stats' %}active{% endif %}" href="/stats">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg>
           <span data-i18n="nav_stats">Statistics</span>
@@ -99,7 +103,12 @@
         <button type="button" data-lang="en" onclick="SMT_I18N.setLang('en')">EN</button>
         <button type="button" data-lang="de" onclick="SMT_I18N.setLang('de')">DE</button>
       </div>
+      <button type="button" class="smt-bar-btn" id="smt-modules-btn" onclick="window.SMT_MODULES && window.SMT_MODULES.openModal()" title="Optional MIT Modules" style="display:inline-flex;align-items:center;gap:4px;font-weight:700;padding:4px 8px;border-radius:999px;background:#f4ecdc;border:1px solid #d7cbb4;color:#2b2319;cursor:pointer;font-size:.76rem">
+        <span>🧩</span>
+        <span id="smt-mod-count" style="font-size:.66rem;background:#746753;color:#fff;padding:1px 5px;border-radius:999px">0/3</span>
+      </button>
       <a class="help-icon" href="/docs" target="_blank" rel="noopener" style="text-decoration:none" title="Full Documentation (new tab)">i</a>
     </div>
   </nav>
 </div>
+<script src="/static/modules.js" defer></script>

@@ -7,6 +7,30 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.9] — Opt-In MIT Modules Panel, Chart Overlay Markers & Cross-Market `/patterns` Scanner
+
+### Added
+- **Opt-In MIT Modules Panel (`static/modules.js`, `templates/_topbar.html`, `app.py`)**
+  - Added `OPTIONAL_MODULES_CATALOG` and **`GET/POST /api/modules`** putting all third-party conceptually inspired features behind explicit, **default-OFF** toggles with direct GitHub source links & MIT license badges:
+    - `revelio_signals` (`Revelio-Trading/ai-trading-contest`, MIT) — quantitative daily signals strip (`#sig-strip`).
+    - `candlestick_ohlc_bak` (`przemyslawbak/OHLC_Candlestick_Patterns`, MIT) — C++20 35-pattern engine, *AccuracyTrials* backtest, `▲/▼` chart markers, and `/patterns` scanner.
+    - `motivewave_trend` (`RauchenwaldC/motivewave-candlestick-pattern-study`, MIT) — Dual-MA trend-context filtering (`EMA 20/50` / `SMA 50/200`) and trend-matched bonus/cohort.
+  - Persists to `investor_profiles.prefs_json["optional_modules"]` (with `MODULES` live log entry) for PIN-logged-in profiles, or `localStorage` (`smt_optional_modules_v1`) for guests.
+  - Added compact **`🧩 0/3`** button in `_topbar.html`, inline opt-in bars (`#sig-optin-bar`, `#pat-optin-bar`) on `/instrument/<id>`, and an opt-in gate on `/patterns`.
+- **Native C++20 `--batch` Scanner & `/api/patterns/scan` (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`, `app.py`)**
+  - Added **`--batch`** mode (`@INST <id>` stdin blocks) scanning all **61 active assets in a single subprocess spawn**.
+  - Added `scan_market_patterns_batch()` (`90s` bounded cache, `2.5s` timeout, Python fallback) using `resolve_market_profile()` for accurate market codes (`US`, `DE`, `GPW`, `ASIA`, `ME`, `CRYPTO`, `COMMODITIES`).
+- **Chart Overlay Markers & Cross-Market `/patterns` Page (`templates/index.html`, `templates/patterns.html`, `templates/docs.html`)**
+  - Added toggleable **`▲/▼ Patterns`** button (`#chart-patterns-btn`, defaults OFF) rendering emerald `▲` / crimson `▼` triangles + score labels directly on `canvas#candle-chart`.
+  - Created **`/patterns`** scanner page with KPIs, filters (`TF`, `Trend`, `Direction`, `Market`, `Min Score`, `Trend-matched only`), `1m` noise warning banner, and `/docs#candlestick-patterns` documentation.
+
+### Verified
+- `g++ -O3 -std=c++20 -Wall -Wextra -static`: **0 warnings**; `test_patterns.exe`: **`43/43 passed (35/35 catalog, 49 µs)`**; `test_backtest.exe`: **`43/43 passed (528 µs)`**.
+- Live Waitress API: `GET /api/modules` → `3` modules all default `False`; `GET /api/patterns/scan?tf=15m&trend=ema` → `cpp-20`, **`61` instruments, `183` hits, `187 ms`** (DE: `20/60`, GPW: `9/27`, US: `22/66`, ASIA: `3/9`).
+- Playwright E2E across `/instrument/48` (disabled default → modal enable → `#sig-strip`/`#pat-panel`/`▲/▼ Patterns` active), `/patterns` (disabled gate + enabled 183-row table), and `/docs#candlestick-patterns`: **0 console/page errors**; captured `docs/screenshots/modules_modal.png`, `docs/screenshots/patterns_scanner.png`, and `docs/screenshots/instrument_patterns_markers.png`.
+
+---
+
 ## [v6.8] — C++20 Historical Pattern Effectiveness Engine (*AccuracyTrials*, MFE/MAE & Welford t-stat)
 
 ### Added

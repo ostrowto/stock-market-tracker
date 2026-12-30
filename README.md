@@ -1,4 +1,4 @@
-# Stock Market Tracker (v6.8)
+# Stock Market Tracker (v6.9)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Pattern Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
@@ -9,7 +9,12 @@ Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** mar
 
 ---
 
-## What's New in v6.8
+## What's New in v6.9
+- **Opt-In MIT Modules Panel (`🧩` in topbar, `static/modules.js`, `GET/POST /api/modules`):** every conceptually inspired open-source feature now defaults to **OFF** and can be toggled individually with explicit GitHub source links & MIT license badges (`revelio_signals`, `candlestick_ohlc_bak`, `motivewave_trend`), saved in `investor_profiles.prefs_json` (for PIN-logged-in users) or `localStorage`.
+- **Cross-Market `/patterns` Scanner & C++20 `--batch` Mode:** scans all **61 active assets in one pass** (~`187 ms` end-to-end) via `GET /api/patterns/scan` with `TF`, `Trend`, `Direction`, `Market`, `Min Score`, and `Trend-matched` filters — plus an opt-in gate when disabled.
+- **Toggleable `▲/▼ Patterns` Chart Markers:** optional overlay button on `canvas#candle-chart` inside `/instrument/<id>` (defaults OFF) drawing emerald `▲` / crimson `▼` triangles + confluence score labels.
+
+### Previous Highlight — v6.8
 - **C++20 Historical Effectiveness Engine (`cpp/pattern_backtest.hpp`, `cpp/pattern_backtest.cpp`):** evaluates all 35 patterns over up to **`5000` bars** (`487 µs`!) with **Welford online mean/variance**, **`+1 / +5 / +15` hit rates & returns**, **`MFE / MAE`**, **`+5` one-sample `t-stat`**, and **`all` / `trend_matched` / `vol_confirmed`** cohort splits — plus `n < 10` low-confidence guards and neutral `|Δ%|` handling.
 - **Lazy-Loaded UI & Unit Tests:** added `Recent | Effectiveness` tabs inside `#pat-panel` (`GET /api/instruments/<id>/patterns/backtest`), CTest **`cpp/tests/test_backtest.cpp`** (**43/43 passed**), and screenshot `docs/screenshots/cpp_patterns_backtest.png`.
 

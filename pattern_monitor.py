@@ -19,6 +19,8 @@ import threading
 import time
 from pathlib import Path
 
+from config import resolve_market_profile
+
 BASE_DIR = Path(__file__).resolve().parent
 BIN_CANDIDATES = (
     BASE_DIR / "cpp" / "pattern_monitor.exe",
@@ -577,6 +579,180 @@ def scan_patterns_backtest(instrument_id, timeframe, rows, trend_mode="ema", min
     result["patterns"] = enriched
     result["timeframe"] = timeframe
 
+    with _cache_lock:
+        if len(_cache) > 256:
+            _cache.clear()
+        _cache[cache_key] = (now, result)
+    return result
+
+
+def scan_market_patterns_batch(instruments_rows, timeframe="15m", trend_mode="ema", max_hits_per_sym=3, scan_bars=25):
+    """
+    Scan ALL active instruments in ONE single C++20 subprocess spawn (`--batch`).
+    `instruments_rows`: list of (Instrument, chronological Candle rows).
+    Returns cached summary + flat hit list across the entire market.
+    """
+    trend_mode = "sma" if str(trend_mode).lower() == "sma" else "ema"
+    scan_bars = max(1, min(120, int(scan_bars or 25)))
+    max_hits_per_sym = max(1, min(10, int(max_hits_per_sym or 3)))
+
+    sig_parts = []
+    for inst, rows in instruments_rows:
+        if rows:
+            ts = rows[-1].bucket_start.isoformat() if rows[-1].bucket_start else ""
+            sig_parts.append(f"{inst.id}:{len(rows)}:{ts}")
+    cache_key = ("batch", str(timeframe), trend_mode, scan_bars, "|".join(sig_parts)[:512])
+    now = time.time()
+    with _cache_lock:
+        cached = _cache.get(cache_key)
+        if cached and (now - cached[0]) < 90:
+            return cached[1]
+
+    meta_by_id = {}
+    inst_by_id = {}
+    stdin_lines = []
+    for inst, rows in instruments_rows:
+        if not rows or len(rows) < 5:
+            continue
+        tail = rows[-300:]
+        inst_by_id[inst.id] = inst
+        meta_list = []
+        stdin_lines.append(f"@INST {inst.id}")
+        for r in tail:
+            o = float(r.open if r.open is not None else r.close)
+            h = float(r.high if r.high is not None else max(o, r.close))
+            l = float(r.low if r.low is not None else min(o, r.close))
+            c = float(r.close)
+            v = float(r.volume or 0.0)
+            stdin_lines.append(f"{o:.6f},{h:.6f},{l:.6f},{c:.6f},{v:.2f}")
+            meta_list.append({
+                "bucket_start": (r.bucket_start.isoformat(timespec="seconds") + "Z") if r.bucket_start else None,
+                "candle_uid": r.candle_uid,
+                "close": c,
+            })
+        meta_by_id[inst.id] = meta_list
+
+    parsed = None
+    native_bin = _find_native_binary()
+    if native_bin is not None and stdin_lines:
+        try:
+            cmd = [
+                str(native_bin), "--batch",
+                "--trend", trend_mode,
+                "--scan", str(scan_bars),
+                "--max", str(max_hits_per_sym),
+            ]
+            proc = subprocess.run(
+                cmd,
+                input="\n".join(stdin_lines) + "\n",
+                text=True,
+                capture_output=True,
+                timeout=2.5,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                obj = json.loads(proc.stdout.strip().splitlines()[-1])
+                if isinstance(obj, dict) and obj.get("available"):
+                    parsed = obj
+        except Exception:
+            parsed = None
+
+    if parsed is None:
+        # Lightweight Python fallback per instrument
+        t0 = time.perf_counter()
+        inst_out = []
+        for inst, rows in instruments_rows:
+            if not rows or len(rows) < 5:
+                continue
+            bars = [
+                (
+                    float(r.open if r.open is not None else r.close),
+                    float(r.high if r.high is not None else r.close),
+                    float(r.low if r.low is not None else r.close),
+                    float(r.close),
+                    float(r.volume or 0.0),
+                )
+                for r in rows[-300:]
+            ]
+            fb = _python_fallback(bars, trend_mode=trend_mode, min_score=0)
+            if fb.get("available"):
+                inst_out.append({
+                    "id": inst.id,
+                    "bars": fb["bars"],
+                    "trend": fb["trend"],
+                    "atr14": fb.get("atr14", 0.0),
+                    "has_volume": fb.get("has_volume", False),
+                    "hits": [h for h in fb.get("hits", []) if h.get("offset_from_end", 999) < scan_bars][:max_hits_per_sym],
+                })
+        parsed = {
+            "available": True,
+            "engine": "python-fallback",
+            "version": "v6.9",
+            "catalog_size": CATALOG_SIZE,
+            "trend_mode": trend_mode,
+            "trend_label": "SMA50/200" if trend_mode == "sma" else "EMA20/50",
+            "total_elapsed_us": int((time.perf_counter() - t0) * 1_000_000),
+            "instruments": inst_out,
+        }
+
+    flat_hits = []
+    scanned_count = len(parsed.get("instruments") or [])
+    for entry in parsed.get("instruments") or []:
+        iid = int(entry.get("id", -1))
+        inst = inst_by_id.get(iid)
+        if not inst:
+            continue
+        meta_list = meta_by_id.get(iid) or []
+        for h in entry.get("hits") or []:
+            idx = int(h.get("idx", -1))
+            cm = meta_list[idx] if 0 <= idx < len(meta_list) else {}
+            code = h.get("name", "")
+            pm = PATTERN_META.get(code)
+            en, pl, de, kind, desc = pm[:5] if pm else (code, code, code, "other", "")
+            flat_hits.append({
+                "instrument_id": inst.id,
+                "symbol": inst.symbol,
+                "name": inst.name,
+                "exchange": inst.exchange or "",
+                "market": resolve_market_profile(inst.symbol, inst.mic, inst.exchange, inst.currency).get("market", ""),
+                "trend": entry.get("trend", "NEUTRAL"),
+                "atr14": entry.get("atr14", 0.0),
+                "has_volume": bool(entry.get("has_volume")),
+                "code": code,
+                "label_en": en,
+                "label_pl": pl,
+                "label_de": de,
+                "kind": kind,
+                "description": desc,
+                "direction": h.get("direction", 0),
+                "bars": h.get("bars", 1),
+                "offset_from_end": h.get("offset_from_end", 0),
+                "trend_matched": bool(h.get("trend_matched")),
+                "body_ratio": h.get("body_ratio", 0.0),
+                "atr_ratio": h.get("atr_ratio", 0.0),
+                "vol_ratio": h.get("vol_ratio", 0.0),
+                "vol_confirmed": bool(h.get("vol_confirmed")),
+                "score": h.get("score", 0),
+                "bucket_start": cm.get("bucket_start"),
+                "candle_uid": cm.get("candle_uid"),
+                "close": cm.get("close"),
+            })
+
+    flat_hits.sort(key=lambda x: (x["offset_from_end"], -int(x["score"])))
+
+    result = {
+        "available": True,
+        "engine": parsed.get("engine", "cpp-20"),
+        "version": parsed.get("version", "v6.9"),
+        "timeframe": timeframe,
+        "catalog_size": CATALOG_SIZE,
+        "trend_mode": trend_mode,
+        "trend_label": parsed.get("trend_label", "EMA20/50"),
+        "total_elapsed_us": parsed.get("total_elapsed_us", 0),
+        "instruments_scanned": scanned_count,
+        "total_hits": len(flat_hits),
+        "hits": flat_hits,
+    }
     with _cache_lock:
         if len(_cache) > 256:
             _cache.clear()

@@ -53,7 +53,7 @@ from market_data import (
     search_yahoo,
 )
 from cpp_forecast import run_cpp_forecast
-from pattern_monitor import scan_patterns_backtest, scan_patterns_preview
+from pattern_monitor import scan_market_patterns_batch, scan_patterns_backtest, scan_patterns_preview
 from emailer import send_portfolio_summary_email, smtp_status
 from models import (
     DAX_ISINS,
@@ -234,6 +234,98 @@ def guide_page():
 @app.route("/docs")
 def docs_page():
     return render_template("docs.html", active_page="docs")
+
+
+@app.route("/patterns")
+def patterns_page():
+    return render_template("patterns.html", active_page="patterns")
+
+
+OPTIONAL_MODULES_CATALOG = [
+    {
+        "id": "revelio_signals",
+        "title_en": "Quantitative Daily Signals",
+        "title_pl": "Dzienne sygnały ilościowe",
+        "title_de": "Tägliche Quant-Signale",
+        "desc_en": "Adds the Data Gate, ORB 30m breakout box, IBS Daily, ATR(20)/Stop, SMA 50/150/200 Regime, and Options/HEBEL cards on instrument charts.",
+        "desc_pl": "Dodaje karty: Bramka Danych, ORB 30m (ramka wybicia), IBS dzienny, ATR(20)/Stop, Reżim SMA 50/150/200 oraz Opcje/HEBEL.",
+        "desc_de": "Aktiviert Data Gate, ORB 30m, IBS Täglich, ATR(20)/Stop, SMA 50/150/200-Regime und Optionen/HEBEL auf den Chartseiten.",
+        "source_name": "Revelio-Trading / ai-trading-contest",
+        "source_url": "https://github.com/Revelio-Trading/ai-trading-contest",
+        "license": "MIT",
+        "default_enabled": False,
+    },
+    {
+        "id": "candlestick_ohlc_bak",
+        "title_en": "C++20 Candlestick Patterns & Backtest",
+        "title_pl": "Formacje świecowe C++20 i backtest",
+        "title_de": "C++20-Kerzenmuster & Backtest",
+        "desc_en": "Enables the 35-pattern C++20 detector, AccuracyTrials effectiveness stats (+1/+5/+15, MFE/MAE, t-stat), ▲/▼ chart markers, and the /patterns market scanner.",
+        "desc_pl": "Włącza wykrywacz 35 formacji w C++20, statystyki skuteczności AccuracyTrials (+1/+5/+15, MFE/MAE, t-stat), znaczniki ▲/▼ na wykresie oraz skaner /patterns.",
+        "desc_de": "Aktiviert den 35-Muster-C++20-Detektor, AccuracyTrials-Trefferquoten (+1/+5/+15, MFE/MAE, t-Stat), ▲/▼-Markierungen und den /patterns-Scanner.",
+        "source_name": "przemyslawbak / OHLC_Candlestick_Patterns",
+        "source_url": "https://github.com/przemyslawbak/OHLC_Candlestick_Patterns",
+        "license": "MIT",
+        "default_enabled": False,
+    },
+    {
+        "id": "motivewave_trend",
+        "title_en": "Dual-MA Trend-Context Filtering",
+        "title_pl": "Filtrowanie trendu (EMA 20/50 · SMA 50/200)",
+        "title_de": "Dual-MA-Trendkontext-Filter",
+        "desc_en": "Adds EMA 20/50 and SMA 50/200 trend-context badges, trend-matched scoring bonuses, and the Trend cohort inside the pattern backtest.",
+        "desc_pl": "Dodaje odznaki kontekstu trendu EMA 20/50 i SMA 50/200, premie punktowe za zgodność z trendem oraz kohortę „Trend” w backteście.",
+        "desc_de": "Fügt EMA 20/50- & SMA 50/200-Trend-Badges, Trend-Scoring-Boni und die Trend-Kohorte im Muster-Backtest hinzu.",
+        "source_name": "RauchenwaldC / motivewave-candlestick-pattern-study",
+        "source_url": "https://github.com/RauchenwaldC/motivewave-candlestick-pattern-study",
+        "license": "MIT",
+        "default_enabled": False,
+    },
+]
+_OPTIONAL_MODULE_IDS = {m["id"] for m in OPTIONAL_MODULES_CATALOG}
+
+
+@app.route("/api/modules", methods=["GET", "POST"])
+def api_optional_modules():
+    db = SessionLocal()
+    try:
+        auth_prof, act_prof = _get_auth_profiles(db)
+        default_state = {m["id"]: bool(m["default_enabled"]) for m in OPTIONAL_MODULES_CATALOG}
+        if request.method == "GET":
+            state = dict(default_state)
+            if act_prof:
+                saved = (act_prof.get_prefs() or {}).get("optional_modules")
+                if isinstance(saved, dict):
+                    for mid in _OPTIONAL_MODULE_IDS:
+                        if mid in saved:
+                            state[mid] = bool(saved[mid])
+            return jsonify(
+                authenticated=bool(auth_prof and act_prof),
+                profile_name=(act_prof.display_name if act_prof else None),
+                catalog=OPTIONAL_MODULES_CATALOG,
+                enabled=state,
+            )
+
+        body = request.get_json(silent=True) or {}
+        incoming = body.get("enabled") if isinstance(body.get("enabled"), dict) else body
+        clean_state = {}
+        for mid in _OPTIONAL_MODULE_IDS:
+            if mid in incoming:
+                clean_state[mid] = bool(incoming[mid])
+        if act_prof:
+            prefs = act_prof.get_prefs()
+            cur = prefs.get("optional_modules") if isinstance(prefs.get("optional_modules"), dict) else dict(default_state)
+            cur.update(clean_state)
+            prefs["optional_modules"] = cur
+            act_prof.prefs_json = json.dumps(prefs, ensure_ascii=False)
+            act_prof.updated_at = utc_now_naive()
+            db.commit()
+            on_list = [k for k, v in cur.items() if v]
+            add_log("MODULES", f"[{act_prof.display_name}] Optional MIT modules: {', '.join(on_list) or 'none'}", "OK", "ok")
+            return jsonify(status="ok", persisted="profile", enabled=cur, catalog=OPTIONAL_MODULES_CATALOG)
+        return jsonify(status="ok", persisted="local", enabled={**default_state, **clean_state}, catalog=OPTIONAL_MODULES_CATALOG)
+    finally:
+        db.close()
 
 
 @app.route("/compare")
@@ -892,6 +984,65 @@ def api_instrument_patterns_backtest(instrument_id):
         payload["symbol"] = inst.symbol
         payload["name"] = inst.name
         return jsonify(payload)
+    finally:
+        db.close()
+
+
+@app.route("/api/patterns/scan")
+def api_patterns_scan():
+    tf = (request.args.get("tf") or "15m").lower()
+    if tf not in ("5m", "15m", "1h", "1m"):
+        tf = "15m"
+    trend_mode = (request.args.get("trend") or "ema").lower()
+    if trend_mode not in ("ema", "sma"):
+        trend_mode = "ema"
+    direction = (request.args.get("dir") or "all").lower()
+    market_f = (request.args.get("market") or "all").upper()
+    matched_only = request.args.get("matched") in ("1", "true", "yes")
+    try:
+        min_score = max(0, min(100, int(request.args.get("min_score") or 0)))
+    except ValueError:
+        min_score = 0
+    try:
+        scan_bars = max(1, min(80, int(request.args.get("scan") or 20)))
+    except ValueError:
+        scan_bars = 20
+
+    db = SessionLocal()
+    try:
+        q = db.query(Instrument).filter(Instrument.deleted_at.is_(None), Instrument.main_view == 1)
+        instruments = q.order_by(Instrument.symbol.asc()).all()
+        if market_f != "ALL":
+            norm_f = "GPW" if market_f == "PL" else market_f
+            instruments = [
+                i for i in instruments
+                if resolve_market_profile(i.symbol, i.mic, i.exchange, i.currency).get("market", "").upper() == norm_f
+            ]
+        pairs = []
+        for inst in instruments:
+            rows = (
+                db.query(Candle)
+                .filter(Candle.instrument_id == inst.id, Candle.timeframe == tf, Candle.status == "ok")
+                .order_by(Candle.bucket_start.desc())
+                .limit(300)
+                .all()
+            )
+            if len(rows) >= 5:
+                rows.reverse()
+                pairs.append((inst, rows))
+        payload = scan_market_patterns_batch(pairs, timeframe=tf, trend_mode=trend_mode, max_hits_per_sym=3, scan_bars=scan_bars)
+        hits = payload.get("hits") or []
+        if direction == "bull":
+            hits = [h for h in hits if h["direction"] > 0]
+        elif direction == "bear":
+            hits = [h for h in hits if h["direction"] < 0]
+        elif direction == "neutral":
+            hits = [h for h in hits if h["direction"] == 0]
+        if matched_only:
+            hits = [h for h in hits if h["trend_matched"] and h["direction"] != 0]
+        if min_score > 0:
+            hits = [h for h in hits if int(h["score"]) >= min_score]
+        return jsonify({**payload, "hits": hits, "filtered_hits": len(hits), "noise_warning": tf == "1m"})
     finally:
         db.close()
 

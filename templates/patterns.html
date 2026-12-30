@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Candlestick Pattern Scanner (C++20) — Stock Market Tracker</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    :root {
+      --bg:#f4eddf; --card:#fffaf0; --soft:#f4ecdc; --line:#d7cbb4;
+      --text:#2b2319; --muted:#6e614e; --up:#2f7d42; --up-bg:#d6ebd9;
+      --down:#a63d35; --down-bg:#f4d8d5; --flat:#6e614e; --flat-bg:#e8dfce;
+    }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; }
+    .wrap { max-width:1280px; margin:0 auto; padding:14px 16px 40px; }
+    .hdr { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:10px; margin-bottom:12px; }
+    .hdr h1 { margin:0; font-size:1.35rem; }
+    .hdr p { margin:3px 0 0; font-size:.83rem; color:var(--muted); }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:13px; padding:12px 14px; margin-bottom:12px; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:8px; margin-bottom:12px; }
+    .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 11px; }
+    .kpi .k { font-size:.69rem; text-transform:uppercase; font-weight:700; color:var(--muted); }
+    .kpi .v { font-size:1.1rem; font-weight:800; font-variant-numeric:tabular-nums; margin-top:2px; }
+    .filters { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.8rem; }
+    .filters select, .filters input, .fbtn {
+      background:var(--soft); border:1px solid var(--line); border-radius:8px;
+      padding:5px 9px; font-size:.79rem; color:var(--text); font-weight:600;
+    }
+    .fbtn { cursor:pointer; }
+    .fbtn.active { background:var(--text); color:#fff; border-color:var(--text); }
+    .tbl-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:11px; background:var(--card); }
+    table { width:100%; border-collapse:collapse; font-size:.8rem; font-variant-numeric:tabular-nums; }
+    th, td { padding:7px 9px; border-bottom:1px solid #ece3d2; text-align:left; white-space:nowrap; }
+    th { background:var(--soft); font-size:.71rem; text-transform:uppercase; color:var(--muted); }
+    tr:last-child td { border-bottom:none; }
+    tr:hover td { background:#faf3e4; }
+    .up { color:var(--up); font-weight:800; }
+    .down { color:var(--down); font-weight:800; }
+    .flat { color:var(--flat); font-weight:700; }
+    .pill { font-size:.67rem; font-weight:800; padding:2px 7px; border-radius:999px; display:inline-block; }
+    .pill.match { background:var(--up-bg); color:var(--up); }
+    .pill.nomatch { background:var(--flat-bg); color:var(--flat); }
+    .pill.vol { background:#d9ecf7; color:#14587e; }
+    .pill.sc-hi { background:#d6ebd9; color:#1f6f3b; }
+    .pill.sc-mid { background:#f7ebd1; color:#8f5e00; }
+    .pill.sc-lo { background:#ece4d5; color:#5b5040; }
+    .optin-box {
+      background:var(--card); border:2px dashed #c8b896; border-radius:14px;
+      padding:24px; text-align:center; max-width:680px; margin:26px auto;
+    }
+    .optin-btn {
+      background:#2f7d42; color:#fff; border:none; border-radius:9px;
+      padding:9px 16px; font-weight:800; font-size:.88rem; cursor:pointer; margin:6px 4px;
+    }
+    .optin-btn.sec { background:var(--soft); color:var(--text); border:1px solid var(--line); }
+    .sym-link { color:#2b2319; font-weight:800; text-decoration:none; }
+    .sym-link:hover { text-decoration:underline; }
+  </style>
+</head>
+<body>
+  {% include "_topbar.html" %}
+  <main class="wrap">
+    <div class="hdr">
+      <div>
+        <h1>🕯️ <span id="pg-title">Cross-Market Candlestick Pattern Scanner</span></h1>
+        <p id="pg-sub">Native C++20 <code>--batch</code> scan across all active instruments in one pass (35 patterns · ATR(14) · Volume · 0–99 score).</p>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="fbtn" onclick="window.SMT_MODULES && window.SMT_MODULES.openModal()">🧩 Modules</button>
+        <a class="fbtn" href="/docs#candlestick-patterns" target="_blank" rel="noopener" style="text-decoration:none">ⓘ Docs</a>
+      </div>
+    </div>
+
+    <div class="optin-box" id="optin-gate" style="display:none">
+      <h2 style="margin:0 0 8px">🧩 Optional MIT Module Disabled</h2>
+      <p style="font-size:.88rem;color:var(--muted);line-height:1.5;margin:0 0 14px" id="optin-desc">
+        The Candlestick Pattern Scanner is an optional add-on inspired by open-source MIT projects:<br>
+        <a href="https://github.com/przemyslawbak/OHLC_Candlestick_Patterns" target="_blank" rel="noopener">przemyslawbak/OHLC_Candlestick_Patterns</a> (MIT)
+        &amp; <a href="https://github.com/RauchenwaldC/motivewave-candlestick-pattern-study" target="_blank" rel="noopener">RauchenwaldC/motivewave-candlestick-pattern-study</a> (MIT).
+      </p>
+      <button type="button" class="optin-btn" onclick="enableScannerModules(false)">Enable Candlestick Scanner</button>
+      <button type="button" class="optin-btn sec" onclick="enableScannerModules(true)">Enable Scanner + Dual-MA Trend</button>
+    </div>
+
+    <div id="scanner-main" style="display:none">
+      <div class="kpis">
+        <div class="kpi"><div class="k">Instruments Scanned</div><div class="v" id="k-inst">—</div></div>
+        <div class="kpi"><div class="k">Matching Signals</div><div class="v" id="k-hits">—</div></div>
+        <div class="kpi"><div class="k">Bull / Bear</div><div class="v" id="k-bb">—</div></div>
+        <div class="kpi"><div class="k">C++20 Batch Time</div><div class="v" id="k-us">—</div></div>
+      </div>
+
+      <div class="card">
+        <div class="filters">
+          <label>TF:
+            <select id="f-tf" onchange="loadScan()">
+              <option value="15m" selected>15m</option>
+              <option value="5m">5m</option>
+              <option value="1h">1h</option>
+              <option value="1m">1m (noisy)</option>
+            </select>
+          </label>
+          <label id="f-trend-wrap">Trend:
+            <select id="f-trend" onchange="loadScan()">
+              <option value="ema" selected>EMA 20/50</option>
+              <option value="sma">SMA 50/200</option>
+            </select>
+          </label>
+          <label>Direction:
+            <select id="f-dir" onchange="loadScan()">
+              <option value="all" selected>All</option>
+              <option value="bull">▲ Bullish</option>
+              <option value="bear">▼ Bearish</option>
+              <option value="neutral">— Indecision</option>
+            </select>
+          </label>
+          <label>Market:
+            <select id="f-market" onchange="loadScan()">
+              <option value="ALL" selected>All Markets</option>
+              <option value="US">US</option>
+              <option value="DE">DE (DAX)</option>
+              <option value="GPW">PL (GPW)</option>
+              <option value="ASIA">Asia</option>
+              <option value="ME">Middle East</option>
+              <option value="CRYPTO">Crypto</option>
+              <option value="COMMODITIES">Commodities</option>
+            </select>
+          </label>
+          <label>Min Score:
+            <input type="number" id="f-score" value="0" min="0" max="99" step="5" style="width:66px" onchange="loadScan()">
+          </label>
+          <label id="f-match-wrap" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer">
+            <input type="checkbox" id="f-matched" onchange="loadScan()"> Trend-matched only
+          </label>
+          <button type="button" class="fbtn" onclick="loadScan()" style="margin-left:auto">↻ Rescan</button>
+        </div>
+      </div>
+
+      <div id="noise-banner" style="display:none;background:#f7ebd1;color:#8f5e00;border:1px solid #e7d19f;border-radius:9px;padding:7px 11px;font-size:.8rem;margin-bottom:10px">
+        ⚠ 1m timeframe carries high intraday noise — 5m / 15m / 1h are recommended.
+      </div>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th>Pattern</th>
+              <th>Score</th>
+              <th class="col-trend">Trend</th>
+              <th>Volume</th>
+              <th>Age</th>
+              <th>Body / ATR</th>
+              <th>Close</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="scan-body">
+            <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:18px">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="font-size:.73rem;color:var(--muted);margin-top:8px">
+        Educational research module only. Always inspect historical hit rates inside each instrument's <strong>Effectiveness</strong> tab before drawing conclusions.
+      </div>
+    </div>
+  </main>
+
+  <script>
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function lang() {
+      return (window.SMT_I18N && window.SMT_I18N.getLang) ? window.SMT_I18N.getLang() : 'en';
+    }
+    async function enableScannerModules(withTrend) {
+      if (!window.SMT_MODULES) return;
+      const patch = { candlestick_ohlc_bak: true };
+      if (withTrend) patch.motivewave_trend = true;
+      await window.SMT_MODULES.setEnabled(patch);
+    }
+
+    function applyModuleVisibility() {
+      const hasPat = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('candlestick_ohlc_bak') : false;
+      const hasTr = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('motivewave_trend') : false;
+      document.getElementById('optin-gate').style.display = hasPat ? 'none' : '';
+      document.getElementById('scanner-main').style.display = hasPat ? '' : 'none';
+      document.getElementById('f-trend-wrap').style.display = hasTr ? '' : 'none';
+      document.getElementById('f-match-wrap').style.display = hasTr ? 'inline-flex' : 'none';
+      document.querySelectorAll('.col-trend').forEach(el => { el.style.display = hasTr ? '' : 'none'; });
+      if (hasPat) loadScan();
+    }
+
+    async function loadScan() {
+      const hasPat = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('candlestick_ohlc_bak') : false;
+      const hasTr = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('motivewave_trend') : false;
+      if (!hasPat) return;
+      const tf = document.getElementById('f-tf').value;
+      const trend = document.getElementById('f-trend').value;
+      const dir = document.getElementById('f-dir').value;
+      const market = document.getElementById('f-market').value;
+      const minScore = Number(document.getElementById('f-score').value || 0);
+      const matched = (hasTr && document.getElementById('f-matched').checked) ? 1 : 0;
+      const body = document.getElementById('scan-body');
+      body.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px">Scanning market in C++20…</td></tr>`;
+      try {
+        const url = `/api/patterns/scan?tf=${encodeURIComponent(tf)}&trend=${encodeURIComponent(trend)}&dir=${encodeURIComponent(dir)}&market=${encodeURIComponent(market)}&min_score=${minScore}&matched=${matched}`;
+        const res = await fetch(url);
+        const d = await res.json();
+        document.getElementById('noise-banner').style.display = d.noise_warning ? '' : 'none';
+        const hits = d.hits || [];
+        const bull = hits.filter(h => h.direction > 0).length;
+        const bear = hits.filter(h => h.direction < 0).length;
+        document.getElementById('k-inst').textContent = d.instruments_scanned ?? 0;
+        document.getElementById('k-hits').textContent = hits.length;
+        document.getElementById('k-bb').innerHTML = `<span class="up">▲ ${bull}</span> / <span class="down">▼ ${bear}</span>`;
+        document.getElementById('k-us').textContent = `${d.total_elapsed_us || 0} µs (${d.engine})`;
+        if (!hits.length) {
+          body.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px">No patterns matched current filters.</td></tr>`;
+          return;
+        }
+        const L = lang();
+        body.innerHTML = hits.map(h => {
+          const pname = L === 'pl' ? h.label_pl : (L === 'de' ? h.label_de : h.label_en);
+          const dCls = h.direction > 0 ? 'up' : (h.direction < 0 ? 'down' : 'flat');
+          const dIco = h.direction > 0 ? '▲' : (h.direction < 0 ? '▼' : '—');
+          const sc = Number(h.score || 0);
+          const scCls = sc >= 70 ? 'sc-hi' : (sc >= 50 ? 'sc-mid' : 'sc-lo');
+          const trCell = hasTr
+            ? `<td class="col-trend"><span class="pill ${h.trend_matched ? 'match' : 'nomatch'}">${h.trend_matched ? '✓ ' : '○ '}${esc(h.trend)}</span></td>`
+            : '';
+          const volCell = h.vol_confirmed
+            ? `<span class="pill vol">Vol ${Number(h.vol_ratio||0).toFixed(1)}×</span>`
+            : (h.has_volume ? `${Number(h.vol_ratio||0).toFixed(1)}×` : '—');
+          const ts = h.bucket_start ? new Date(h.bucket_start).toLocaleString(L==='pl'?'pl-PL':(L==='de'?'de-DE':'en-GB'), {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'}) : '—';
+          return `<tr>
+            <td><a class="sym-link" href="/instrument/${h.instrument_id}">${esc(h.symbol)}</a><div style="font-size:.69rem;color:var(--muted)">${esc(h.market || h.exchange)}</div></td>
+            <td title="${esc(h.description || '')}"><span class="${dCls}">${dIco} ${esc(pname)}</span> <span style="font-size:.69rem;color:var(--muted)">${h.bars}b</span></td>
+            <td><span class="pill ${scCls}">${sc}</span></td>
+            ${trCell}
+            <td>${volCell}</td>
+            <td>${h.offset_from_end === 0 ? '<strong>now</strong>' : '-' + h.offset_from_end + 'b'}</td>
+            <td>${(Number(h.body_ratio||0)*100).toFixed(0)}% · ATR ${Number(h.atr_ratio||0).toFixed(2)}×</td>
+            <td>${h.close !== null && h.close !== undefined ? Number(h.close).toFixed(2) : '—'}</td>
+            <td style="font-size:.73rem;color:var(--muted)">${esc(ts)}</td>
+          </tr>`;
+        }).join('');
+      } catch (e) {
+        body.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--down);padding:16px">Scan error.</td></tr>`;
+      }
+    }
+
+    window.addEventListener('smt:modules-changed', applyModuleVisibility);
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.SMT_MODULES && window.SMT_MODULES.isLoaded()) applyModuleVisibility();
+    });
+  </script>
+</body>
+</html>

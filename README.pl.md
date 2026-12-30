@@ -1,4 +1,4 @@
-# Stock Market Tracker (PL · v6.8)
+# Stock Market Tracker (PL · v6.9)
 
 > 🌍 **Języki:** [English (README.md)](README.md) *(domyślny)* · **Polski** · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategie:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Plan formacji:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Historia wersji:** [CHANGELOG.md](CHANGELOG.md)
@@ -6,6 +6,13 @@
 
 **Zobacz *kiedy* rynek naprawdę się porusza — nie tylko na jakiej cenie się zamknął.**
 Stock Market Tracker to samodzielnie hostowana platforma analityczna **Flask + MariaDB + Waitress + C++20** stworzona dla inwestorów, pasjonatów danych i inżynierów, którzy chcą budować **własną bazę wiedzy rynkowej**, prowadzić **prywatne profile użytkowników na PIN** i odkrywać **statystyczny rytm godzinowy** na **61 globalnych instrumentach** (USA, DAX 40 z **notowaniami na żywo Deutsche Börse XETR/XFRA**, GPW, Krypto 24/7, **Złoto i Ropa**, Japonia, Korea, Hongkong, Arabia Saudyjska oraz ETF iShares Biotechnology `IBB`).
+
+---
+
+## Nowości w v6.9
+- **Panel opcjonalnych modułów MIT (`🧩` w górnym pasku, `static/modules.js`, `GET/POST /api/modules`):** wszystkie funkcje koncepcyjnie inspirowane projektami open-source są domyślnie **wyłączone** — użytkownik sam decyduje, które włączyć, widząc źródło na GitHubie i licencję MIT (`revelio_signals`, `candlestick_ohlc_bak`, `motivewave_trend`). Zapis w profilu PIN lub `localStorage`.
+- **Skaner całego rynku `/patterns` (C++20 `--batch`):** skanuje **61 instrumentów w jednym przebiegu** (~`187 ms`) przez `GET /api/patterns/scan` z filtrami rynku, interwału, kierunku, trendu i minimalnego score.
+- **Przełączane znaczniki `▲/▼ Patterns` na wykresie:** opcjonalna nakładka na `canvas#candle-chart` (domyślnie OFF).
 
 ---
 

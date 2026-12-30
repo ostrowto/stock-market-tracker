@@ -394,6 +394,13 @@
       </div>
     </div>
 
+    <div id="sig-optin-bar" style="display:none;background:var(--soft);border:1px dashed #c8b896;border-radius:10px;padding:7px 12px;margin-bottom:10px;font-size:.78rem;color:var(--muted);align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+      <span>🧩 <span id="sig-optin-txt">Optional daily quantitative signals (ORB, IBS, ATR, SMA) inspired by <strong>Revelio-Trading / ai-trading-contest</strong> (MIT) are currently off.</span></span>
+      <span style="display:flex;gap:6px">
+        <button type="button" class="btn dbo-btn-sm" onclick="window.SMT_MODULES && window.SMT_MODULES.setEnabled({revelio_signals:true})">Enable Signals</button>
+        <button type="button" class="btn dbo-btn-sm" onclick="window.SMT_MODULES && window.SMT_MODULES.openModal()">All Modules</button>
+      </span>
+    </div>
     <div class="sig-strip" id="sig-strip">
       <div class="sig-card"><div class="slbl"><span data-i18n="sig_dq">Data Gate (Claude)</span><span class="sig-badge sig-neutral" id="sig-dq-b">—</span></div><div class="sval" id="sig-dq-v">—</div><div class="ssub" id="sig-dq-s">—</div></div>
       <div class="sig-card"><div class="slbl"><span data-i18n="sig_orb">ORB 30m (ChatGPT)</span><span class="sig-badge sig-neutral" id="sig-orb-b">—</span></div><div class="sval" id="sig-orb-v">—</div><div class="ssub" id="sig-orb-s">—</div></div>
@@ -422,6 +429,13 @@
       <div id="dbo-note" style="font-size:.72rem;color:var(--muted);margin-top:8px"></div>
     </div>
 
+    <div id="pat-optin-bar" style="display:none;background:var(--soft);border:1px dashed #c8b896;border-radius:10px;padding:7px 12px;margin-bottom:10px;font-size:.78rem;color:var(--muted);align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+      <span>🧩 <span id="pat-optin-txt">Optional C++20 Candlestick Patterns &amp; Backtest (<strong>OHLC_Candlestick_Patterns</strong> / <strong>motivewave</strong>, MIT) are currently off.</span></span>
+      <span style="display:flex;gap:6px">
+        <button type="button" class="btn dbo-btn-sm" onclick="window.SMT_MODULES && window.SMT_MODULES.setEnabled({candlestick_ohlc_bak:true, motivewave_trend:true})">Enable Patterns + Trend</button>
+        <button type="button" class="btn dbo-btn-sm" onclick="window.SMT_MODULES && window.SMT_MODULES.openModal()">All Modules</button>
+      </span>
+    </div>
     <details class="pat-panel" id="pat-panel">
       <summary>
         <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -468,6 +482,7 @@
         </label>
         <button class="btn active" id="chart-candles" type="button" data-i18n="det_candles_btn">Candles</button>
         <button class="btn" id="chart-line" type="button" data-i18n="det_line_btn">Line</button>
+        <button class="btn" id="chart-patterns-btn" type="button" onclick="togglePatternMarkers()" style="display:none" title="Toggle candlestick pattern ▲/▼ markers on chart">▲/▼ Patterns</button>
         <input type="date" id="date-filter" title="Wybierz konkretny dzień sesji">
         <button class="btn" id="clear-date" type="button" style="display:none">Ostatnia sesja</button>
       </div>
@@ -1337,6 +1352,54 @@ let patternTrendMode = 'ema';
 let patternTab = 'recent';
 let patternCohort = 'all';
 let patternBtData = null;
+let lastPatternHits = [];
+let showPatternMarkers = false;
+
+function togglePatternMarkers() {
+  showPatternMarkers = !showPatternMarkers;
+  const btn = document.getElementById('chart-patterns-btn');
+  if (btn) btn.classList.toggle('active', showPatternMarkers);
+  drawChart();
+}
+
+function applyOptionalModulesUi() {
+  const hasRev = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('revelio_signals') : false;
+  const hasPat = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('candlestick_ohlc_bak') : false;
+  const hasTr = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('motivewave_trend') : false;
+
+  const sigStrip = document.getElementById('sig-strip');
+  const sigOpt = document.getElementById('sig-optin-bar');
+  if (sigStrip) sigStrip.style.display = hasRev ? '' : 'none';
+  if (sigOpt) sigOpt.style.display = hasRev ? 'none' : 'flex';
+
+  const patPanel = document.getElementById('pat-panel');
+  const patOpt = document.getElementById('pat-optin-bar');
+  const patChartBtn = document.getElementById('chart-patterns-btn');
+  if (patPanel) patPanel.style.display = hasPat ? '' : 'none';
+  if (patOpt) patOpt.style.display = hasPat ? 'none' : 'flex';
+  if (patChartBtn) patChartBtn.style.display = hasPat ? '' : 'none';
+  if (!hasPat) {
+    showPatternMarkers = false;
+    if (patChartBtn) patChartBtn.classList.remove('active');
+    drawChart();
+  }
+
+  const trBadge = document.getElementById('pat-trend-badge');
+  const trLbl = document.getElementById('pat-mode-lbl');
+  if (trBadge) trBadge.style.display = hasTr ? '' : 'none';
+  if (trLbl) trLbl.style.display = hasTr ? '' : 'none';
+  document.querySelectorAll('[data-pat-trend]').forEach(el => { el.style.display = hasTr ? '' : 'none'; });
+  document.querySelectorAll('[data-pat-cohort="trend"]').forEach(el => { el.style.display = hasTr ? '' : 'none'; });
+  if (!hasTr && patternCohort === 'trend') patternCohort = 'all';
+
+  if (hasPat) {
+    loadPatternsPreview();
+  }
+}
+window.addEventListener('smt:modules-changed', applyOptionalModulesUi);
+document.addEventListener('DOMContentLoaded', () => {
+  applyOptionalModulesUi();
+});
 
 function setPatternTab(tab) {
   patternTab = (tab === 'backtest') ? 'backtest' : 'recent';
@@ -1488,7 +1551,9 @@ async function loadPatternsPreview() {
   const metaEl = document.getElementById('pat-engine-meta');
   const atrEl = document.getElementById('pat-atr-meta');
   const bodyEl = document.getElementById('pat-body');
-  if (!currentId || !bodyEl) return;
+  const hasPat = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('candlestick_ohlc_bak') : false;
+  if (!currentId || !bodyEl || !hasPat) return;
+  const hasTr = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('motivewave_trend') : false;
   const reqId = currentId;
   const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
   const rLbl = document.getElementById('pat-tab-recent-lbl');
@@ -1501,6 +1566,7 @@ async function loadPatternsPreview() {
     const d = await res.json();
     if (reqId !== currentId) return;
     if (!d.available) {
+      lastPatternHits = [];
       badgeCnt.textContent = '0';
       badgeTr.textContent = '—';
       if (atrEl) atrEl.textContent = '';
@@ -1512,8 +1578,10 @@ async function loadPatternsPreview() {
     badgeTr.className = `sig-badge ${trCls}`;
     badgeTr.textContent = `${trLabel}: ${d.trend}`;
     const hits = d.hits || [];
+    lastPatternHits = hits;
+    if (showPatternMarkers) drawChart();
     const matched = hits.filter(h => h.trend_matched && h.direction !== 0).length;
-    badgeCnt.textContent = `${hits.length} (${matched}★)`;
+    badgeCnt.textContent = hasTr ? `${hits.length} (${matched}★)` : `${hits.length}`;
     badgeCnt.className = `sig-badge ${matched > 0 ? 'sig-warn' : 'sig-neutral'}`;
     metaEl.textContent = `${d.engine} · ${d.elapsed_us} µs · ${d.catalog_size} patterns · ${d.timeframe}`;
     if (atrEl) {
@@ -1814,6 +1882,40 @@ function drawChart() {
       ctx.fillText(fmtLocal(c.bucket_start, true), cx, H - 7);
     }
   });
+
+  // Optional C++20 Candlestick Pattern ▲/▼ markers (v6.9, toggleable)
+  if (showPatternMarkers && lastPatternHits.length) {
+    const byUid = new Map();
+    const byTs = new Map();
+    lastPatternHits.forEach(h => {
+      if (h.candle_uid) byUid.set(h.candle_uid, h);
+      if (h.bucket_start) byTs.set(h.bucket_start, h);
+    });
+    ctx.save();
+    ctx.font = 'bold 9px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    candles.forEach((c, i) => {
+      const h = (c.candle_uid && byUid.get(c.candle_uid)) || (c.bucket_start && byTs.get(c.bucket_start));
+      if (!h) return;
+      const cx = padL + i * stepX + stepX / 2;
+      if (h.direction > 0) {
+        const y = Math.min(padT + priceH - 2, yOf(c.low ?? c.close) + 5);
+        ctx.fillStyle = '#1f7a38';
+        ctx.beginPath(); ctx.moveTo(cx, y); ctx.lineTo(cx - 4.5, y + 7); ctx.lineTo(cx + 4.5, y + 7); ctx.closePath(); ctx.fill();
+        ctx.fillText(String(h.score || ''), cx, y + 16);
+      } else if (h.direction < 0) {
+        const y = Math.max(padT + 2, yOf(c.high ?? c.close) - 5);
+        ctx.fillStyle = '#a63d35';
+        ctx.beginPath(); ctx.moveTo(cx, y); ctx.lineTo(cx - 4.5, y - 7); ctx.lineTo(cx + 4.5, y - 7); ctx.closePath(); ctx.fill();
+        ctx.fillText(String(h.score || ''), cx, y - 10);
+      } else {
+        const y = Math.max(padT + 4, yOf(c.high ?? c.close) - 6);
+        ctx.fillStyle = '#8a7f6d';
+        ctx.beginPath(); ctx.arc(cx, y, 3, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+    ctx.restore();
+  }
 
   if (hoverIdx >= 0 && hoverIdx < candles.length) {
     const cx = padL + hoverIdx * stepX + stepX / 2;

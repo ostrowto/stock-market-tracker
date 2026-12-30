@@ -21,16 +21,20 @@ All code in `cpp/pattern_monitor.cpp` and `pattern_monitor.py` is an original cl
 - Added **composite `0–99` confluence score**, **volume confirmation (`≥ 1.2× SMA20`)**, **ATR-relative expansion (`atr_ratio`)**, selectable **`--trend ema|sma` (`EMA20/50` | `SMA50/200`)** and **`--min-score`** CLI flags.
 - Added standalone **`cpp/tests/test_patterns.cpp`** (CTest-integrated): **43/43 assertions passed, 35/35 catalog coverage, 0 warnings**, `33–90 µs` pure engine runtime on up to 1200 bars.
 
-### `v6.8` — Historical Effectiveness Engine (*AccuracyTrials* + MFE/MAE + t-stat) ✅ *(current)*
+### `v6.8` — Historical Effectiveness Engine (*AccuracyTrials* + MFE/MAE + t-stat) ✅
 - Added header-only **`cpp/pattern_backtest.hpp`** and CLI **`cpp/pattern_backtest.cpp`** reusing `pattern_library.hpp` (up to `5000` bars, zero look-ahead).
 - Numerically stable **Welford online mean/variance** over forward horizons **`+1 / +5 / +15` bars**: hit rate `%`, mean signed return `%`, **MFE/MAE**, and **one-sample `t-stat` (`+5`)**.
 - Split into **3 cohorts** (`all`, `trend_matched`, `vol_confirmed`) with neutral-pattern `|Δ%|` evaluation and **`n < 10` low-confidence guard**.
 - Added **`cpp/tests/test_backtest.cpp`** (**43/43 passed, 0 warnings, `487 µs` on 5000 bars**), `GET /api/instruments/<id>/patterns/backtest`, and lazy-loaded **Effectiveness** tab inside `#pat-panel`.
 
-### `v6.9` — Chart Overlay Markers & Cross-Market `/patterns` Scanner
-- Toggleable `▲/▼` pattern badges directly on the `/details` canvas chart (off by default to keep charts clean).
-- Dedicated `/patterns` scanner page scanning all 61 assets across `5m / 15m / 1h` (filtering by direction, `trend_matched`, market, and minimum hit rate).
-- Optional background caching worker with rate limit so page loads stay instant.
+### `v6.9` — Opt-In MIT Modules Panel, Chart Overlay Markers & Cross-Market `/patterns` Scanner ✅ *(current)*
+- **Opt-In MIT Modules Panel (`static/modules.js`, `GET/POST /api/modules`, topbar `🧩` button):** all third-party conceptually inspired modules default to **OFF** and display exact GitHub source links + MIT badges so users choose explicitly:
+  - `revelio_signals` (`Revelio-Trading/ai-trading-contest`, MIT) — daily quantitative signals strip (`Data Gate`, `ORB 30m`, `IBS`, `ATR(20)/Stop`, `SMA 50/150/200`, `Options/HEBEL`).
+  - `candlestick_ohlc_bak` (`przemyslawbak/OHLC_Candlestick_Patterns`, MIT) — C++20 35-pattern engine, *AccuracyTrials* effectiveness backtest, `▲/▼` chart markers, and `/patterns` scanner.
+  - `motivewave_trend` (`RauchenwaldC/motivewave-candlestick-pattern-study`, MIT) — Dual-MA trend-context filtering (`EMA 20/50` / `SMA 50/200`), trend-matched bonus & cohort.
+- Persists to `investor_profiles.prefs_json["optional_modules"]` (with `MODULES` audit log) when PIN-logged-in, or `localStorage` (`smt_optional_modules_v1`) for guests.
+- **Native C++20 `--batch` Scanner (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** scans all **61 active instruments** in one subprocess spawn (~`187 ms` end-to-end incl. pipe I/O), with `90s` bounded cache, `2.5s` timeout, and Python fallback.
+- **Chart Overlay Markers & `/patterns` UI (`templates/index.html`, `templates/patterns.html`):** toggleable **`▲/▼ Patterns`** button on `canvas#candle-chart` (defaults OFF), plus dedicated **`/patterns`** scanner page with KPIs, filters (`TF`, `Trend`, `Direction`, `Market`, `Min Score`, `Trend-matched only`), `1m` noise warning, and opt-in gate.
 
 ### `v6.10` — Non-Spammy Live Monitoring & EOD Digest
 - Emit **deduplicated** log entries (`PATTERNS` filter in the top live ticker drawer) **only** for newly closed candles (`5m / 15m / 1h`) where `trend_matched == true`.
