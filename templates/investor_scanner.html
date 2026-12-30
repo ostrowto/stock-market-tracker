@@ -65,9 +65,9 @@
       <ol style="margin:6px 0 10px 18px;padding:0;font-size:.85rem;line-height:1.55">
         <li>Wpisz adres serwera w aplikacji (domyślnie LAN — poniżej, później wystarczy podmienić na domenę publiczną).</li>
         <li>Wybierz swój <strong>slot profilu (1–10)</strong> i zaloguj się PIN-em (lub uruchom <em>Tryb Offline / Demo</em>).</li>
-        <li>Wybierz brokera (<strong>Revolut</strong>, <strong>Trading 212</strong>, <strong>XTB</strong> albo <strong>Uniwersalny</strong>) i skieruj aparat na ekran drugiego telefonu.</li>
-        <li>Naciśnij <strong>Skanuj ekran</strong> — możesz przewijać i doskanować kolejne ekrany z automatyczną deduplikacją.</li>
-        <li>Zweryfikuj / popraw ilości i kliknij <strong>Zapisz do portfela</strong> (wszystkie pozycje trafią przez <code>POST /api/investor/positions/batch</code>).</li>
+        <li>Wybierz brokera (<strong>Revolut</strong>, <strong>Trading 212</strong>, <strong>XTB</strong>, <strong>Saxo Bank</strong> albo <strong>Uniwersalny</strong>) i skieruj aparat na ekran drugiego telefonu.</li>
+        <li>Naciśnij <strong>Skanuj</strong> — pod podglądem zobaczysz kolorowy raport każdej odczytanej pozycji (lub podgląd linii OCR, gdy nic nie wykryto). Możesz przewijać i doskanować kolejne ekrany.</li>
+        <li>W zakładce <strong>Pozycje</strong> sprawdź <strong>Dziennik skanowania i zapisu</strong>, w razie potrzeby usuń powtórzenia przyciskiem <strong>Usuń duplikaty</strong>, popraw liczby i kliknij <strong>Zapisz do bazy</strong> (<code>POST /api/investor/positions/batch</code>). Dane z kamery i dziennik zostają wyłącznie lokalnie w pamięci aplikacji.</li>
       </ol>
       <div class="url-box">
         <code id="hub-url">http://10.124.50.202:5050</code>

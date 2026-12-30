@@ -142,6 +142,7 @@ Koncepcje 4 strategii zaadaptowano z [Revelio-Trading/ai-trading-contest](https:
 ## Aplikacja towarzysząca: Stock Scanner (Android, OCR kamerą)
 
 Portfel każdego użytkownika (slot `1–10` + PIN) można skanować bezpośrednio z ekranu drugiego telefonu (**Revolut, Trading 212, XTB, Saxo Bank, Uniwersalny**) dzięki aplikacji **[ostrowto/stock-scanner](https://github.com/ostrowto/stock-scanner)** (CameraX + ML Kit OCR 100% lokalnie na urządzeniu, integracja przez `/api/v1/hub/*` i `/api/investor/positions/batch`).
-Pełna instrukcja (jak to działa, po co jest i jak napisać do autora po gotowe paczki testowe / APK): **[docs/STOCK_SCANNER_GUIDE.md](docs/STOCK_SCANNER_GUIDE.md)**. Podgląd w aplikacji webowej: `/investor/scanner`.
+Zawiera **kolorowy raport każdej odczytanej pozycji**, **Dziennik skanowania i zapisu** w pamięci aplikacji (ze statusem dopasowania z serwera), **wykrywanie duplikatów tickerów** z przyciskiem **Usuń duplikaty** oraz **lokalne przetwarzanie OCR**.
+Pełna instrukcja (jak to działa, po co jest i jak napisać do autora po gotowe paczki testowe / APK): **[docs/STOCK_SCANNER_GUIDE.md](docs/STOCK_SCANNER_GUIDE.md)**. Podgląd w aplikacji webowej: `/investor/scanner` · Dokumentacja w aplikacji: `/docs#stock-scanner` · Przewodnik: `/guide#stock-scanner`.
 
 Tworzone we współpracy z **Antigravity (Google DeepMind)**.

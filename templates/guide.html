@@ -135,6 +135,26 @@
     </div>
   </section>
 
+  <!-- COMPANION ANDROID APP: STOCK SCANNER -->
+  <section class="panel" id="stock-scanner">
+    <h2>📷 Stock Scanner (Android · On-Device Camera OCR)</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>Co to jest i jak działa?</h3>
+        <p>Osobna aplikacja Android (<strong>CameraX + ML Kit OCR</strong>), która skanuje pozycje giełdowe bezpośrednio z ekranu drugiego telefonu — <strong>Revolut, Trading 212, XTB, Saxo Bank</strong> oraz tryb <strong>Uniwersalny</strong>. OCR działa w 100% lokalnie na urządzeniu, pokazuje <strong>raport każdej odczytanej pozycji</strong>, wykrywa <strong>duplikaty tickerów</strong> (przycisk <em>Usuń duplikaty</em>) i zapisuje zatwierdzoną listę przez <code>POST /api/investor/positions/batch</code>.</p>
+      </div>
+      <div class="card">
+        <h3>Linki i dokumentacja</h3>
+        <p>Pełna polska instrukcja uruchomienia, API Hub v1 (<code>/api/v1/hub/*</code>) oraz informacja, jak napisać do autora po gotowe APK i paczkę testową serwera:</p>
+        <p style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn" href="https://github.com/ostrowto/stock-scanner" target="_blank" rel="noopener">GitHub: ostrowto/stock-scanner →</a>
+          <a class="btn" href="/docs#stock-scanner">Instrukcja w /docs</a>
+          <a class="btn" href="/investor/scanner">Panel /investor/scanner</a>
+        </p>
+      </div>
+    </div>
+  </section>
+
   <section class="panel" style="font-size:.83rem;color:var(--muted);text-align:center">
     Stock Market Tracker · Built with <strong>Antigravity (Google DeepMind)</strong> · Open Source · Languages: PL / EN / DE
   </section>

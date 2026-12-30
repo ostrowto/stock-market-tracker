@@ -208,6 +208,7 @@ Quantitative strategy concepts adapted from [Revelio-Trading/ai-trading-contest]
 ## Companion App: Stock Scanner (Android, Camera OCR)
 
 Each user profile (slots `1–10` + PIN) can scan broker holdings directly from another phone (**Revolut, Trading 212, XTB, Saxo Bank, Universal**) using **[ostrowto/stock-scanner](https://github.com/ostrowto/stock-scanner)** (on-device CameraX + ML Kit OCR, connected via `/api/v1/hub/*` and `/api/investor/positions/batch`).
-Full Polish guide (purpose, setup, and how to contact the author for test packages / APK): **[docs/STOCK_SCANNER_GUIDE.md](docs/STOCK_SCANNER_GUIDE.md)**. Web overview: `/investor/scanner`.
+Features include **per-position color-coded scan/save feedback**, an in-memory **scan & save activity log** (with server match status per holding), **duplicate-ticker detection with one-tap removal**, and **local-only OCR privacy**.
+Full Polish guide (purpose, setup, and how to contact the author for test packages / APK): **[docs/STOCK_SCANNER_GUIDE.md](docs/STOCK_SCANNER_GUIDE.md)**. Web overview: `/investor/scanner` · In-app docs: `/docs#stock-scanner` · Guide: `/guide#stock-scanner`.
 
 Built with **Antigravity (Google DeepMind)**.
