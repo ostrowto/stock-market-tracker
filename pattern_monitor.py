@@ -15,13 +15,18 @@ Design guarantees (v6.7):
 
 import json
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
 from config import resolve_market_profile
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent
+)
 BIN_CANDIDATES = (
     BASE_DIR / "cpp" / "pattern_monitor.exe",
     BASE_DIR / "cpp" / "pattern_monitor",

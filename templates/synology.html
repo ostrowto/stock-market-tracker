@@ -40,6 +40,22 @@
 
   <div class="kpi-grid" id="syn-kpis"></div>
 
+  <section class="panel" id="friend-pack" style="border:2px solid #9b6b43;background:linear-gradient(135deg,#fffaf0,#f3ead5)">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px">
+      <div style="max-width:650px">
+        <h2 style="margin:0 0 6px;font-size:1.12rem">🎁 Paczka instalacyjna dla kolegi (BEZ kodu źródłowego) <span class="badge eco" id="fp-ver-badge">—</span></h2>
+        <p style="margin:0;font-size:.85rem;color:#4a3f31;line-height:1.45" id="fp-desc">
+          Gotowa do wysłania paczka z działającymi aplikacjami (<code>StockMarketTracker.exe</code> + silniki C++20 <code>.exe</code>, <code>StockScanner.apk</code>, <code>StockClockOne.apk</code>) oraz szczegółową instrukcją po polsku. <strong>Zero plików <code>.py</code>/<code>.kt</code>/<code>.cpp</code>, zero haseł i prywatnych danych.</strong>
+        </p>
+        <div class="mono" style="margin-top:6px;font-size:.75rem;color:var(--muted)" id="fp-path">Z:\Antigravity_Projekty_Dla_Kolegi\StockMarketTracker_Paczka_Dla_Kolegi.zip</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <a class="btn" id="fp-guide-btn" href="/api/synology/download-friend-guide" target="_blank" rel="noopener">📖 Instrukcja instalacji</a>
+        <a class="btn primary" id="fp-dl-btn" href="/api/synology/download-friend-pack">⬇ Pobierz paczkę (.zip)</a>
+      </div>
+    </div>
+  </section>
+
   <section class="panel">
     <h2 style="margin:0 0 10px;font-size:1.05rem" data-i18n="syn_exports_title">One-Click Export Bundles</h2>
     <div class="export-grid">
@@ -150,7 +166,29 @@ async function loadSynology() {
 }
 
 window.addEventListener('smt:lang', loadSynology);
+async function loadFriendPack() {
+  try {
+    const r = await fetch('/api/synology/package-status');
+    if (!r.ok) return;
+    const d = await r.json();
+    const vb = document.getElementById('fp-ver-badge');
+    const dl = document.getElementById('fp-dl-btn');
+    const gb = document.getElementById('fp-guide-btn');
+    const pf = document.getElementById('fp-path');
+    if (d.available) {
+      const mb = (Number(d.zip_size_bytes || 0) / 1048576).toFixed(1);
+      if (vb) vb.textContent = `v${d.version} · ${mb} MB`;
+      if (dl) { dl.style.display = ''; dl.textContent = `⬇ Pobierz paczkę (.zip · ${mb} MB)`; }
+      if (pf) pf.textContent = `${d.pack_dir}  (ostatnia aktualizacja: ${(d.zip_modified_at || '').replace('T', ' ').replace('Z', '')} UTC)`;
+    } else {
+      if (vb) { vb.textContent = 'Nie znaleziono ZIP'; vb.className = 'badge'; }
+      if (dl) dl.style.display = 'none';
+    }
+    if (gb) gb.style.display = d.guide_available ? '' : 'none';
+  } catch (e) {}
+}
 loadSynology();
+loadFriendPack();
 </script>
 </body>
 </html>

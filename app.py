@@ -87,7 +87,14 @@ from strategies import (
 )
 from time_reference import get_google_reference
 
-app = Flask(__name__)
+if getattr(sys, "frozen", False):
+    app = Flask(
+        __name__,
+        template_folder=str(BASE_DIR / "templates"),
+        static_folder=str(BASE_DIR / "static"),
+    )
+else:
+    app = Flask(__name__)
 
 
 def _resolve_secret_key():
@@ -2392,6 +2399,68 @@ def api_synology_export_docker_zip():
         mimetype="application/zip",
         as_attachment=True,
         download_name=f"stock_tracker_synology_docker_{ts_tag}.zip",
+    )
+
+
+def _friend_pack_paths():
+    pack_dir = Path(
+        os.getenv(
+            "FRIEND_PACK_DIR",
+            r"Z:\Antigravity_Projekty_Dla_Kolegi\StockMarketTracker_Paczka_Dla_Kolegi",
+        )
+    )
+    zip_path = Path(os.getenv("FRIEND_PACK_ZIP", str(pack_dir.parent / "StockMarketTracker_Paczka_Dla_Kolegi.zip")))
+    guide_html = pack_dir / "INSTRUKCJA_INSTALACJI.html"
+    return pack_dir, zip_path, guide_html
+
+
+@app.route("/api/synology/package-status")
+def api_synology_package_status():
+    pack_dir, zip_path, guide_html = _friend_pack_paths()
+    meta_file = pack_dir / "VERSION.json"
+    meta = {}
+    if meta_file.is_file():
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        except Exception:
+            meta = {}
+    zip_exists = zip_path.is_file()
+    guide_exists = guide_html.is_file()
+    zip_stat = zip_path.stat() if zip_exists else None
+    return jsonify(
+        available=zip_exists,
+        guide_available=guide_exists,
+        pack_dir=str(pack_dir),
+        zip_name=zip_path.name,
+        zip_size_bytes=(zip_stat.st_size if zip_stat else 0),
+        zip_modified_at=(
+            datetime.fromtimestamp(zip_stat.st_mtime, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+            if zip_stat else None
+        ),
+        version=meta.get("version") or "latest",
+        built_at=meta.get("built_at"),
+        includes=meta.get("includes") or [],
+    )
+
+
+@app.route("/api/synology/download-friend-guide")
+def api_synology_download_friend_guide():
+    _pack_dir, _zip_path, guide_html = _friend_pack_paths()
+    if not guide_html.is_file():
+        return jsonify(error="Instrukcja paczki nie została jeszcze wygenerowana."), 404
+    return send_file(guide_html, mimetype="text/html; charset=utf-8", as_attachment=False)
+
+
+@app.route("/api/synology/download-friend-pack")
+def api_synology_download_friend_pack():
+    _pack_dir, zip_path, _guide_html = _friend_pack_paths()
+    if not zip_path.is_file():
+        return jsonify(error="Paczka instalacyjna nie została jeszcze wygenerowana na Synology."), 404
+    return send_file(
+        zip_path,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=zip_path.name,
     )
 
 
