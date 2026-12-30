@@ -396,6 +396,7 @@
         <div class="ev-ctrl-btns">
           <button type="button" class="ev-ctrl-btn primary" id="ev-btn-phone" onclick="switchCollectorSource('phone')" style="display:none">📱 Przełącz na telefon</button>
           <button type="button" class="ev-ctrl-btn warn" id="ev-btn-pc" onclick="switchCollectorSource('pc')" style="display:none">💻 Przełącz na PC</button>
+          <button type="button" class="ev-ctrl-btn" id="ev-btn-shutdown" onclick="startPcShutdownProcedure()" style="display:none;background:#8e221b;border-color:#8e221b;color:#fff" title="Bezpiecznie przekaż zbieranie na Orange Pi i poczekaj na potwierdzenie przed wyłączeniem laptopa">⏻ Zakończ pracę → Orange Pi</button>
           <button type="button" class="ev-ctrl-btn" onclick="openQrPairModal()">📷 Połącz telefon (QR)</button>
           <a class="ev-ctrl-btn" href="/investor#handover-panel" style="text-decoration:none">⚙ Auto-switch</a>
         </div>
@@ -412,6 +413,19 @@
     <div class="ev-ctrl-btns">
       <button type="button" class="ev-ctrl-btn primary" id="hb-accept-btn" onclick="acceptHandoverPrompt()">✓ Przełącz na telefon</button>
       <button type="button" class="ev-ctrl-btn" onclick="dismissHandoverPrompt()">Zostań na PC</button>
+    </div>
+  </section>
+
+  <!-- Laptop Compute Consent Banner (appears when laptop is detected while Orange Pi is active) -->
+  <section class="handover-banner" id="pc-handover-banner" role="alert" style="border-color:#9b6b43;background:linear-gradient(135deg,#fbf3e0 0%,#f7f1e3 100%)">
+    <div>
+      <div class="hb-title" id="pchb-title" style="color:#6d4416">💻 Wykryto laptop (moc obliczeniowa dostępna)</div>
+      <div class="hb-sub" id="pchb-sub">Czy przełączyć zbieranie świec na laptop, żeby Orange Pi odpoczął? (Po wyłączeniu lub procedurze zamknięcia Orange Pi wróci sam.)</div>
+    </div>
+    <div class="ev-ctrl-btns">
+      <button type="button" class="ev-ctrl-btn warn" onclick="acceptPcHandover(false)">✓ Przełącz teraz</button>
+      <button type="button" class="ev-ctrl-btn primary" onclick="acceptPcHandover(true)" title="Ustaw laptop jako priorytet gdy jest włączony (z auto-powrotem na Orange Pi po wyłączeniu)">★ Priorytet: Laptop</button>
+      <button type="button" class="ev-ctrl-btn" onclick="dismissPcHandover()">Zostań na Orange Pi</button>
     </div>
   </section>
 
@@ -740,6 +754,22 @@ function renderEvFlow(collector) {
   }
   if (btnPhone) btnPhone.style.display = 'none';
   if (btnPc) btnPc.style.display = 'none';
+  const btnShutdown = document.getElementById('ev-btn-shutdown');
+  if (btnShutdown) {
+    btnShutdown.style.display = (collectorNode === 'pc' && c.orange_pi_url) ? '' : 'none';
+  }
+
+  // Laptop compute consent banner
+  const pchb = document.getElementById('pc-handover-banner');
+  if (pchb) {
+    const ppc = c.pending_pc_switch || null;
+    if (ppc && activeSource === 'orange_pi' && !c.pc_shutting_down) {
+      document.getElementById('pchb-title').textContent = `💻 Wykryto laptop ${ppc.hostname || 'Komputer'} (${ppc.ip || 'LAN'}) — przejąć zbieranie na laptop?`;
+      pchb.classList.add('open');
+    } else {
+      pchb.classList.remove('open');
+    }
+  }
 
   // Pending safe-handover confirmation banner
   const hb = document.getElementById('handover-banner');
@@ -1498,10 +1528,140 @@ window.addEventListener('smt:lang', renderOverview);
 window.addEventListener('smt:refresh', loadOverview);
 window.addEventListener('resize', () => { if (cachedData) renderOverview(); });
 
+async function acceptPcHandover(rememberPriority) {
+  try {
+    if (rememberPriority) {
+      await fetch('/api/ingest/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ auto_switch: true, source_priority: 'pc' }),
+      });
+    }
+    await switchCollectorSource('pc');
+  } catch (e) {
+    alert('Błąd przełączania na laptop.');
+  }
+}
+
+async function dismissPcHandover() {
+  try {
+    const res = await fetch('/api/ingest/dismiss-pc-prompt', { method: 'POST' });
+    if (res.ok) {
+      const d = await res.json();
+      if (cachedData) cachedData.collector = d.collector;
+      renderEvFlow(d.collector);
+    }
+  } catch (e) {}
+}
+
+let _shutdownPollTimer = null;
+let _shutdownTickTimer = null;
+let _shutdownSec = 0;
+
+function closePcShutdownModal() {
+  if (_shutdownPollTimer) { clearInterval(_shutdownPollTimer); _shutdownPollTimer = null; }
+  if (_shutdownTickTimer) { clearInterval(_shutdownTickTimer); _shutdownTickTimer = null; }
+  const m = document.getElementById('pc-shutdown-modal');
+  if (m) m.style.display = 'none';
+}
+
+async function startPcShutdownProcedure() {
+  const m = document.getElementById('pc-shutdown-modal');
+  const box = document.getElementById('sd-card');
+  const title = document.getElementById('sd-title');
+  const status = document.getElementById('sd-status');
+  const timer = document.getElementById('sd-timer');
+  const details = document.getElementById('sd-details');
+  const exitBtn = document.getElementById('sd-exit-btn');
+  if (!m) return;
+  if (_shutdownPollTimer) clearInterval(_shutdownPollTimer);
+  if (_shutdownTickTimer) clearInterval(_shutdownTickTimer);
+  _shutdownSec = 0;
+  m.style.display = 'flex';
+  box.style.borderColor = '#d4a12f';
+  box.style.background = '#fbf6e8';
+  title.style.color = '#6b4b00';
+  title.textContent = '⏳ Przekazuję zbieranie danych na Orange Pi…';
+  status.textContent = 'Krok 1/2: Zatrzymuję pobieranie na laptopie i budzę Orange Pi Zero 3…';
+  details.textContent = '';
+  timer.textContent = 'Odliczanie potwierdzenia: 0 s';
+  exitBtn.style.display = 'none';
+
+  _shutdownTickTimer = setInterval(() => {
+    _shutdownSec += 1;
+    timer.textContent = `Oczekiwanie na potwierdzenie z Orange Pi: ${_shutdownSec} s`;
+  }, 1000);
+
+  try {
+    const r = await fetch('/api/ingest/pc-shutdown', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      status.textContent = 'Błąd uruchomienia procedury: ' + (d.error || r.status);
+      return;
+    }
+    status.textContent = d.orange_pi_notified
+      ? 'Krok 2/2: Wysłano sygnał do Orange Pi — czekam aż potwierdzi aktywne pobieranie…'
+      : 'Krok 2/2: Przełączono bazę — czekam na odpowiedź z Orange Pi…';
+  } catch (e) {
+    status.textContent = 'Błąd połączenia z lokalnym serwerem: ' + e;
+    return;
+  }
+
+  _shutdownPollTimer = setInterval(async () => {
+    try {
+      const r = await fetch('/api/ingest/pc-shutdown/status');
+      const s = await r.json();
+      if (s.confirmed) {
+        clearInterval(_shutdownPollTimer); _shutdownPollTimer = null;
+        clearInterval(_shutdownTickTimer); _shutdownTickTimer = null;
+        box.style.borderColor = '#2f7d42';
+        box.style.background = '#eaf6ec';
+        title.style.color = '#1d562c';
+        title.textContent = '✅ Bezpiecznie! Orange Pi przejął zbieranie danych.';
+        status.textContent = 'Możesz teraz zamknąć aplikację i normalnie wyłączyć laptop (Power Off).';
+        timer.textContent = `Potwierdzono w ${_shutdownSec} s`;
+        details.textContent = `Orange Pi: ${s.orange_pi_state} • źródło: ${s.orange_pi_active_source} • tryb: ${s.orange_pi_energy_mode} • cykl #${s.orange_pi_cycle_count} • instrumenty: ${s.active_instruments}`;
+        exitBtn.style.display = '';
+      } else if (s.error) {
+        status.textContent = 'Czekam na Orange Pi… (' + s.error + ')';
+      } else {
+        details.textContent = `Orange Pi: ${s.orange_pi_state || '—'} · źródło: ${s.orange_pi_active_source || '—'} · tryb: ${s.orange_pi_energy_mode || '—'}`;
+      }
+    } catch (e) {
+      status.textContent = 'Sprawdzam Orange Pi…';
+    }
+  }, 1500);
+}
+
+async function exitLaptopServer() {
+  const status = document.getElementById('sd-status');
+  try {
+    await fetch('/api/ingest/pc-shutdown/exit', { method: 'POST' });
+    status.textContent = 'Serwer laptopa zamknięty. Możesz zamknąć kartę i wyłączyć laptop.';
+    document.getElementById('sd-exit-btn').style.display = 'none';
+  } catch (e) {
+    status.textContent = 'Serwer laptopa zamknięty.';
+  }
+}
+
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
 syncControlButtons();
 loadOverview();
 setInterval(loadOverview, 15000);
 </script>
+
+<!-- Graceful Power-Off Handover Confirmation Modal -->
+<div id="pc-shutdown-modal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(32,25,18,.62);backdrop-filter:blur(3px);align-items:center;justify-content:center;padding:18px">
+  <div id="sd-card" style="background:#fbf6e8;border:3px solid #d4a12f;border-radius:18px;max-width:520px;width:100%;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.35);text-align:center">
+    <div id="sd-title" style="font-size:1.18rem;font-weight:900;color:#6b4b00;margin-bottom:8px">⏳ Przekazuję zbieranie danych na Orange Pi…</div>
+    <div id="sd-status" style="font-size:.9rem;color:#3f3528;line-height:1.45;margin-bottom:10px">—</div>
+    <div id="sd-timer" style="font-size:.82rem;font-weight:800;color:#6b4b00;background:rgba(0,0,0,.05);border-radius:999px;display:inline-block;padding:4px 12px;margin-bottom:10px">0 s</div>
+    <div id="sd-details" style="font-size:.76rem;color:#655947;margin-bottom:16px;min-height:1.2em"></div>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      <button type="button" id="sd-exit-btn" onclick="exitLaptopServer()" style="display:none;border:none;background:#2f7d42;color:#fff;font-weight:800;border-radius:10px;padding:9px 16px;cursor:pointer;font-size:.86rem">⏻ Zamknij serwer laptopa</button>
+      <button type="button" onclick="closePcShutdownModal()" style="border:1px solid #cbbfa8;background:#fff;color:#3f3528;font-weight:700;border-radius:10px;padding:9px 14px;cursor:pointer;font-size:.84rem">Zamknij okno</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>

@@ -25,12 +25,17 @@ from analytics import (
 from collector import (
     add_log,
     collector_loop,
+    dismiss_pc_switch_prompt,
     dismiss_switch_prompt,
     get_collector_status,
     get_hourly_refresh_status,
+    get_pc_shutdown_confirmation,
+    handle_pc_heartbeat,
     handle_phone_handshake,
     ingest_quotes_from_phone,
+    initiate_pc_shutdown_handover,
     invalidate_backfill,
+    pc_heartbeat_loop,
     refresh_all_instruments_now,
     refresh_single_instrument_now,
     set_collector_control_config,
@@ -41,11 +46,13 @@ from collector import (
 from config import (
     APP_ROLE,
     BASE_DIR,
+    COLLECTOR_NODE,
     COMPUTE_ENABLED,
     DEFAULT_ROLLING_WINDOWS,
     FLASK_HOST,
     FLASK_PORT,
     INGEST_TOKEN,
+    ORANGE_PI_URL,
     STORAGE_REPORT_PATH,
     TIMEFRAMES,
     WINDOW_SIZE,
@@ -769,6 +776,43 @@ def api_ingest_switch():
 def api_ingest_dismiss_prompt():
     payload = request.get_json(silent=True) or {}
     return jsonify(dismiss_switch_prompt(payload.get("device_id")))
+
+
+@app.route("/api/ingest/pc-heartbeat", methods=["POST"])
+def api_ingest_pc_heartbeat():
+    payload = request.get_json(silent=True) or {}
+    client_ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()
+    return jsonify(handle_pc_heartbeat(payload, client_ip=client_ip))
+
+
+@app.route("/api/ingest/dismiss-pc-prompt", methods=["POST"])
+def api_ingest_dismiss_pc_prompt():
+    return jsonify(dismiss_pc_switch_prompt())
+
+
+@app.route("/api/ingest/pc-shutdown", methods=["POST"])
+def api_ingest_pc_shutdown():
+    res = initiate_pc_shutdown_handover()
+    with _overview_cache_lock:
+        _overview_cache.clear()
+    return jsonify(res)
+
+
+@app.route("/api/ingest/pc-shutdown/status")
+def api_ingest_pc_shutdown_status():
+    return jsonify(get_pc_shutdown_confirmation())
+
+
+@app.route("/api/ingest/pc-shutdown/exit", methods=["POST"])
+def api_ingest_pc_shutdown_exit():
+    if COLLECTOR_NODE != "pc":
+        return jsonify(ok=False, error="Wyłączanie serwera dostępne tylko na laptopie (compute)."), 403
+    def _delayed_exit():
+        import time as _t
+        _t.sleep(0.8)
+        os._exit(0)
+    threading.Thread(target=_delayed_exit, daemon=True).start()
+    return jsonify(ok=True, message="Zamykanie lokalnego serwera laptopa…")
 
 
 @app.route("/api/ingest/config", methods=["GET", "POST"])
@@ -4125,6 +4169,9 @@ def start_background_collector():
     eod.start()
     pm = threading.Thread(target=_pattern_monitor_loop, name="pattern-monitor", daemon=True)
     pm.start()
+    if COLLECTOR_NODE == "pc" and ORANGE_PI_URL:
+        hb = threading.Thread(target=pc_heartbeat_loop, name="pc-heartbeat", daemon=True)
+        hb.start()
     return t
 
 

@@ -52,7 +52,7 @@ _SOURCE_LABELS = {
     "phone": "Telefon",
 }
 _SYNOLOGY_STATUS_FILE = BASE_DIR / "logs" / "synology_backup_status.json"
-_CONTROL_SYNC_TTL_SEC = 10
+_CONTROL_SYNC_TTL_SEC = 3
 
 _control_state = {
     "active_source": COLLECTOR_NODE,      # "orange_pi" | "pc" | "phone"
@@ -65,6 +65,13 @@ _control_state = {
 _connected_phones = {}   # device_id -> dict
 _dismissed_devices = set()  # device_ids user chose to keep current source for in session
 _pending_switch = None   # dict describing phone requesting handover
+_connected_pc = None     # dict describing active laptop compute node (on orange_pi)
+_pc_dismissed = False    # user clicked "Zostań na Orange Pi" for current PC session
+_PC_TIMEOUT_SECONDS = 120
+_pc_shutdown_flag = threading.Event()  # set during graceful laptop Power-Off handover
+_remote_synology_backup = None         # cached DS213j status mirrored from Orange Pi
+_remote_orange_pi_status = None        # cached Orange Pi /api/status snapshot (on pc)
+_shutdown_baseline = None              # {"started_at": iso, "opi_cycle_count": int, "opi_last_cycle_at": iso}
 _control_loaded = False
 _control_loaded_at = None
 collector_logs = deque(maxlen=60)
@@ -305,8 +312,10 @@ def _compute_delta_volume(db, instrument, bucket_utc, new_cum_volume):
 
 
 def get_synology_backup_status():
-    """Read latest hourly Orange Pi -> Synology DS213j backup status JSON."""
+    """Read latest hourly Orange Pi -> Synology DS213j backup status JSON (or mirrored status from Orange Pi on PC)."""
     if not _SYNOLOGY_STATUS_FILE.exists():
+        if _remote_synology_backup and isinstance(_remote_synology_backup, dict):
+            return dict(_remote_synology_backup)
         return {
             "configured": False,
             "ok": False,
@@ -917,6 +926,15 @@ def run_collection_cycle():
             collector_status["next_cycle_at"] = (utc_now_naive() + timedelta(seconds=REFRESH_SECONDS)).isoformat(timespec="seconds") + "Z"
         return
 
+    if _pc_shutdown_flag.is_set():
+        now_utc = utc_now_naive()
+        with _status_lock:
+            collector_status["state"] = "ready"
+            collector_status["message"] = "Procedura zamknięcia aktywna — przekazano zbieranie na Orange Pi"
+            collector_status["last_cycle_at"] = now_utc.isoformat(timespec="seconds") + "Z"
+            collector_status["next_cycle_at"] = (now_utc + timedelta(seconds=REFRESH_SECONDS)).isoformat(timespec="seconds") + "Z"
+        return
+
     with _status_lock:
         _load_control_state_locked(force=True)
         active_src = _control_state.get("active_source", COLLECTOR_NODE)
@@ -1307,6 +1325,9 @@ def switch_active_source(target, device_id=None, force=False, triggered_by="web"
             for dev in _connected_phones:
                 _dismissed_devices.add(dev)
             _pending_switch = None
+            if target == COLLECTOR_NODE:
+                _pc_shutdown_flag.clear()
+                _shutdown_baseline = None
             dev_label = _SOURCE_LABELS.get(target, target)
 
     _persist_control_state()
@@ -1333,6 +1354,254 @@ def dismiss_switch_prompt(device_id=None):
         _pending_switch = None
     add_log("HANDOVER", "Odrzucono przełączenie na telefon — pobieranie pozostaje bez zmian", "OK", "ok")
     return {"ok": True, "collector": get_collector_status()}
+
+
+def handle_pc_heartbeat(payload, client_ip=""):
+    """Receive presence / graceful shutdown notice from the laptop compute node on Orange Pi."""
+    global _connected_pc, _pc_dismissed
+    now_utc = utc_now_naive()
+    enabled = bool(payload.get("enabled", True))
+    hostname = str(payload.get("hostname") or "Komputer").strip()[:60]
+    app_role = str(payload.get("app_role") or "compute").strip()[:20]
+    ip = str(payload.get("ip") or client_ip or "").strip()[:50]
+    should_persist = False
+    should_refresh = False
+    log_msg = None
+
+    with _status_lock:
+        _load_control_state_locked(force=True)
+        if not enabled:
+            _connected_pc = None
+            _pc_dismissed = False
+            if COLLECTOR_NODE == "orange_pi" and _control_state.get("active_source") == "pc":
+                _control_state["active_source"] = "orange_pi"
+                _control_state["active_device_id"] = None
+                should_persist = True
+                should_refresh = True
+                log_msg = f"Laptop {hostname} ({ip or 'LAN'}) zakończył pracę — Orange Pi przejmuje zbieranie danych"
+        else:
+            was_online = _connected_pc is not None
+            _connected_pc = {
+                "hostname": hostname,
+                "ip": ip,
+                "app_role": app_role,
+                "last_seen_at": now_utc.isoformat(timespec="seconds") + "Z",
+                "_last_seen_dt": now_utc,
+            }
+            if not was_online:
+                _pc_dismissed = False
+                log_msg = f"Wykryto laptop {hostname} ({ip or 'LAN'}, rola={app_role})"
+            if (
+                COLLECTOR_NODE == "orange_pi"
+                and _control_state.get("auto_switch")
+                and _control_state.get("source_priority") == "pc"
+                and _control_state.get("active_source") == "orange_pi"
+            ):
+                _control_state["active_source"] = "pc"
+                _control_state["active_device_id"] = None
+                should_persist = True
+                log_msg = f"Auto-priorytet Komputer: przekazano zbieranie na laptop {hostname} ({ip or 'LAN'}) — Orange Pi odpoczywa"
+
+        active_src = _control_state.get("active_source", COLLECTOR_NODE)
+        prio = _control_state.get("source_priority", _DEFAULT_PRIORITY)
+        auto_sw = bool(_control_state.get("auto_switch", True))
+        opi_cycle_count = int(collector_status.get("cycle_count") or 0)
+        opi_last_cycle_at = collector_status.get("last_cycle_at")
+        opi_state = collector_status.get("state")
+
+    if should_persist:
+        _persist_control_state()
+    if should_refresh:
+        trigger_immediate_refresh()
+    if log_msg:
+        add_log("HANDOVER", log_msg, "OK", "ok")
+
+    return {
+        "status": "ok",
+        "collector_node": COLLECTOR_NODE,
+        "active_source": active_src,
+        "source_priority": prio,
+        "auto_switch": auto_sw,
+        "orange_pi_state": opi_state,
+        "orange_pi_cycle_count": opi_cycle_count,
+        "orange_pi_last_cycle_at": opi_last_cycle_at,
+        "synology_backup": get_synology_backup_status(),
+    }
+
+
+def dismiss_pc_switch_prompt():
+    global _pc_dismissed
+    with _status_lock:
+        _pc_dismissed = True
+    if COLLECTOR_NODE == "pc" and ORANGE_PI_URL:
+        try:
+            _fetch_orange_pi_json("/api/ingest/dismiss-pc-prompt", method="POST", body={}, timeout=4)
+        except Exception:
+            pass
+    add_log("HANDOVER", "Odrzucono przełączenie na laptop — zbieranie pozostaje na Orange Pi", "OK", "ok")
+    return {"ok": True, "collector": get_collector_status()}
+
+
+def _check_auto_fallback_from_pc():
+    """On Orange Pi: if active_source is 'pc' and laptop heartbeat expired (>120s), resume automatically."""
+    global _connected_pc, _pc_dismissed
+    if COLLECTOR_NODE != "orange_pi":
+        return
+    now_utc = utc_now_naive()
+    reverted = False
+    with _status_lock:
+        if _connected_pc is not None:
+            last_dt = _connected_pc.get("_last_seen_dt")
+            if last_dt and (now_utc - last_dt).total_seconds() > _PC_TIMEOUT_SECONDS:
+                _connected_pc = None
+                _pc_dismissed = False
+        _load_control_state_locked()
+        if _control_state.get("active_source") == "pc" and _connected_pc is None:
+            _control_state["active_source"] = "orange_pi"
+            _control_state["active_device_id"] = None
+            reverted = True
+    if reverted:
+        _persist_control_state()
+        trigger_immediate_refresh()
+        add_log("HANDOVER", f"Brak sygnału z laptopa (>{_PC_TIMEOUT_SECONDS} s) — Orange Pi automatycznie przejmuje zbieranie danych", "OK", "ok")
+
+
+def _fetch_orange_pi_json(path, method="GET", body=None, timeout=5):
+    import urllib.request
+    if not ORANGE_PI_URL:
+        return None
+    url = ORANGE_PI_URL + path
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def initiate_pc_shutdown_handover():
+    """
+    Graceful Power-Off procedure executed from the laptop UI before turning the laptop off.
+    Stops local polling immediately, hands ownership back to Orange Pi, and returns baseline
+    so the UI can poll until Orange Pi CONFIRMS fresh live operation.
+    """
+    global _shutdown_baseline
+    _pc_shutdown_flag.set()
+    now_iso = utc_now_naive().isoformat(timespec="seconds") + "Z"
+    opi_before = None
+    if ORANGE_PI_URL:
+        try:
+            opi_before = _fetch_orange_pi_json("/api/status", method="GET", timeout=4)
+        except Exception:
+            opi_before = None
+
+    with _status_lock:
+        _load_control_state_locked(force=True)
+        _control_state["active_source"] = "orange_pi"
+        _control_state["active_device_id"] = None
+        _shutdown_baseline = {
+            "started_at": now_iso,
+            "opi_cycle_count": int((opi_before or {}).get("cycle_count") or 0),
+            "opi_last_cycle_at": (opi_before or {}).get("last_cycle_at"),
+        }
+    _persist_control_state()
+
+    opi_notify_ok = False
+    if ORANGE_PI_URL:
+        try:
+            import socket
+            _fetch_orange_pi_json(
+                "/api/ingest/pc-heartbeat",
+                method="POST",
+                body={"enabled": False, "hostname": socket.gethostname()},
+                timeout=5,
+            )
+            _fetch_orange_pi_json("/api/refresh", method="POST", body={}, timeout=4)
+            opi_notify_ok = True
+        except Exception as exc:
+            add_log("HANDOVER", f"Błąd powiadomienia Orange Pi podczas zamykania: {exc}", "ERROR")
+
+    add_log("HANDOVER", "Uruchomiono procedurę zamknięcia laptopa — przekazuję zbieranie na Orange Pi", "OK", "ok")
+    return {
+        "ok": True,
+        "shutting_down": True,
+        "orange_pi_url": ORANGE_PI_URL,
+        "orange_pi_notified": opi_notify_ok,
+        "baseline": _shutdown_baseline,
+    }
+
+
+def get_pc_shutdown_confirmation():
+    """Poll Orange Pi directly (server-side, no CORS issues) to confirm live collection after handover."""
+    global _remote_orange_pi_status, _remote_synology_backup
+    if not ORANGE_PI_URL:
+        return {"ok": False, "confirmed": False, "error": "Brak skonfigurowanego ORANGE_PI_URL w .env"}
+    try:
+        st = _fetch_orange_pi_json("/api/status", method="GET", timeout=5)
+    except Exception as exc:
+        return {"ok": False, "confirmed": False, "error": f"Brak odpowiedzi z Orange Pi: {exc}"}
+
+    _remote_orange_pi_status = st
+    if st.get("synology_backup"):
+        _remote_synology_backup = st["synology_backup"]
+
+    base = _shutdown_baseline or {}
+    act = st.get("active_source")
+    e_mode = st.get("energy_mode")
+    c_state = st.get("state")
+    c_count = int(st.get("cycle_count") or 0)
+    last_c = st.get("last_cycle_at")
+    started_at = base.get("started_at") or ""
+
+    # Confirm genuinely: Orange Pi owns source, is NOT standby, AND either ran a fresh cycle or is actively collecting
+    owns_source = act == "orange_pi" and e_mode != "standby"
+    cycle_progressed = (
+        c_count > int(base.get("opi_cycle_count") or 0)
+        or (last_c and base.get("opi_last_cycle_at") and last_c != base.get("opi_last_cycle_at"))
+        or (last_c and started_at and last_c >= started_at)
+    )
+    confirmed = bool(owns_source and (cycle_progressed or c_state == "collecting"))
+    # Even better: distinguish "active_and_collecting" vs "cycle_completed"
+    return {
+        "ok": True,
+        "confirmed": confirmed,
+        "cycle_completed": bool(owns_source and cycle_progressed),
+        "orange_pi_state": c_state,
+        "orange_pi_active_source": act,
+        "orange_pi_energy_mode": e_mode,
+        "orange_pi_cycle_count": c_count,
+        "orange_pi_last_cycle_at": last_c,
+        "orange_pi_message": st.get("message") or "",
+        "active_instruments": st.get("active_instruments") or 0,
+        "synology_backup": st.get("synology_backup"),
+        "shutting_down": _pc_shutdown_flag.is_set(),
+    }
+
+
+def pc_heartbeat_loop():
+    """Background daemon on laptop (COLLECTOR_NODE=pc + ORANGE_PI_URL) announcing presence every 20s."""
+    import socket
+    import time as py_time
+    global _remote_synology_backup
+    if COLLECTOR_NODE != "pc" or not ORANGE_PI_URL:
+        return
+    hostname = socket.gethostname()
+    while True:
+        try:
+            resp = _fetch_orange_pi_json(
+                "/api/ingest/pc-heartbeat",
+                method="POST",
+                body={
+                    "hostname": hostname,
+                    "app_role": "compute",
+                    "enabled": not _pc_shutdown_flag.is_set(),
+                },
+                timeout=4,
+            )
+            if isinstance(resp, dict) and resp.get("synology_backup"):
+                _remote_synology_backup = resp["synology_backup"]
+        except Exception:
+            pass
+        py_time.sleep(20)
 
 
 def set_collector_control_config(auto_switch=None, source_priority=None, triggered_by="web"):
@@ -1606,6 +1875,7 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
 
 def get_collector_status():
     _check_auto_fallback_to_pc()
+    _check_auto_fallback_from_pc()
     now_utc = utc_now_naive()
     active_phone_syms = []
     db = SessionLocal()
@@ -1633,6 +1903,26 @@ def get_collector_status():
         last_sync_info = _control_state.get("last_sync_info")
         phones = [_sanitize_phone_public(p) for p in _connected_phones.values() if p.get("enabled")]
         pending = dict(_pending_switch) if _pending_switch else None
+        pc_pub = (
+            {k: v for k, v in _connected_pc.items() if not k.startswith("_")}
+            if _connected_pc else None
+        )
+        shutting_down = _pc_shutdown_flag.is_set()
+        if COLLECTOR_NODE == "pc" and ORANGE_PI_URL and pc_pub is None:
+            import socket as _sock
+            pc_pub = {"hostname": _sock.gethostname(), "ip": "LAN", "app_role": "compute", "last_seen_at": now_utc.isoformat(timespec="seconds") + "Z"}
+        # Show PC consent banner when laptop is detected, Orange Pi is active, and user hasn't dismissed/auto-switched
+        pending_pc = (
+            pc_pub
+            if (
+                pc_pub is not None
+                and not shutting_down
+                and active_source == "orange_pi"
+                and not _pc_dismissed
+                and not (auto_switch and source_priority == "pc")
+            )
+            else None
+        )
 
     last_ing = snap.get("last_ingest_at")
     sec_since = None
@@ -1651,6 +1941,8 @@ def get_collector_status():
         energy_mode = "hybrid"
     elif active_source != COLLECTOR_NODE and snap.get("mode") != "pull":
         energy_mode = "standby"
+    elif shutting_down:
+        energy_mode = "standby"
     else:
         energy_mode = "server_pull"
 
@@ -1658,6 +1950,9 @@ def get_collector_status():
     snap["phone_active"] = phone_active
     snap["phone_connected"] = bool(phones)
     snap["connected_phones"] = phones
+    snap["connected_pc"] = pc_pub
+    snap["pending_pc_switch"] = pending_pc
+    snap["pc_shutting_down"] = shutting_down
     snap["collector_node"] = COLLECTOR_NODE
     snap["orange_pi_url"] = ORANGE_PI_URL
     snap["active_source"] = active_source
