@@ -8,6 +8,27 @@ on:
 jobs:
   python-checks:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: stock_tracker
+          MYSQL_USER: stock_tracker
+          MYSQL_PASSWORD: ci_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u stock_tracker -pci_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    env:
+      MYSQL_HOST: "127.0.0.1"
+      MYSQL_PORT: "3306"
+      MYSQL_USER: "stock_tracker"
+      MYSQL_PASSWORD: "ci_password"
+      MYSQL_DATABASE: "stock_tracker"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,7 +38,7 @@ jobs:
         run: pip install -r requirements.txt
       - name: Syntax check core modules
         run: python -m py_compile app.py analytics.py collector.py config.py hourly_discovery.py market_data.py models.py strategies.py
+      - name: Initialize test database schema and seed defaults
+        run: python -c "from models import init_database; init_database(seed_defaults=True)"
       - name: Run smoke tests
-        env:
-          DATABASE_URL: "sqlite:///:memory:"
         run: python tests/smoke_test.py
