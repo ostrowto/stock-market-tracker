@@ -1,4 +1,4 @@
-# Stock Market Tracker (PL · v6.7)
+# Stock Market Tracker (PL · v6.8)
 
 > 🌍 **Języki:** [English (README.md)](README.md) *(domyślny)* · **Polski** · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategie:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Plan formacji:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Historia wersji:** [CHANGELOG.md](CHANGELOG.md)
@@ -36,6 +36,10 @@ W repozytorium znajduje się **bezzależnościowy silnik C++20** (`candle_engine
 ---
 
 ## Najważniejsze nowości
+
+### v6.8
+- **Silnik skuteczności historycznej C++20 (`cpp/pattern_backtest.hpp`, `cpp/pattern_backtest.cpp`):** ocenia wszystkie 35 formacji na historii do **`5000` świec** w **`487 µs`** (bez look-ahead): algorytm Welforda, **`% trafień` i średni zwrot `+1 / +5 / +15`**, **`MFE / MAE`**, statystyka **`t (+5)`**, podział na 3 kohorty (*wszystkie / zgodne z trendem / wolumen ≥1.2×*), ocena neutralnych po `|Δ%|` oraz oznaczenie **`n < 10`** (niska pewność).
+- **Leniwie ładowana zakładka „Skuteczność” i testy:** dodano zakładkę w `#pat-panel` (`GET /api/instruments/<id>/patterns/backtest`), testy **`cpp/tests/test_backtest.cpp`** (**43/43 OK**) oraz zrzut `docs/screenshots/cpp_patterns_backtest.png`.
 
 ### v6.7
 - **Współdzielona biblioteka C++20 (`cpp/pattern_library.hpp`) — 35 formacji i scoring `0–99`:** `O(N)` `EMA(20/50)`, `SMA(50/200)`, Wilder `ATR(14)`, potwierdzenie wolumenem (`Vol ≥ 1.2× SMA20`) oraz priorytetyzacja formacji specyficznych przed `Inside/Outside Bar` — czas obliczeń **`33–90 µs`** na do 1200 świecach.

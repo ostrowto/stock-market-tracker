@@ -337,15 +337,16 @@
 
   <!-- 8. CANDLESTICK PATTERNS C++20 -->
   <section class="doc-sec" id="candlestick-patterns">
-    <h2>⚡ Formacje świecowe C++20 — silnik v6.7 i mapa modułów <a class="sec-anchor" href="#candlestick-patterns">#candlestick-patterns</a></h2>
+    <h2>⚡ Formacje świecowe C++20 — silnik v6.8 i mapa modułów <a class="sec-anchor" href="#candlestick-patterns">#candlestick-patterns</a></h2>
     <p>
-      Współdzielona biblioteka nagłówkowa <code>cpp/pattern_library.hpp</code> (C++20, układ SoA, zero zewnętrznych zależności, limit czasu <code>1.5s</code> + fallback Python)
-      wykrywa <strong>35 klasycznych formacji 1/2/3/5-świecowych</strong> w czasie mikrosekundowym, liczy <strong>Wilder ATR(14)</strong>, potwierdzenie wolumenem (<code>Vol ≥ 1.2× SMA20</code>)
-      oraz złożoną ocenę jakości <strong>0–99</strong>.
+      Współdzielona biblioteka nagłówkowa <code>cpp/pattern_library.hpp</code> + moduł backtestu <code>cpp/pattern_backtest.hpp</code> (C++20, układ SoA, zero zewnętrznych zależności, limit czasu <code>1.5s</code>)
+      wykrywają <strong>35 klasycznych formacji 1/2/3/5-świecowych</strong> w czasie mikrosekundowym, liczą <strong>Wilder ATR(14)</strong>, potwierdzenie wolumenem (<code>Vol ≥ 1.2× SMA20</code>),
+      złożoną ocenę jakości <strong>0–99</strong> oraz <strong>historyczną skuteczność po +1/+5/+15 świecach</strong>.
     </p>
     <ul>
-      <li><strong>Wersja v6.7 (aktywna):</strong> 35 formacji (m.in. <em>Rising/Falling Three Methods</em>, <em>Abandoned Baby</em>, <em>Morning/Evening Doji Star</em>, <em>Three Inside/Outside Up/Down</em>, <em>Tweezer Top/Bottom</em>, <em>Inside/Outside Bar</em>), przełącznik kontekstu trendu <code>EMA 20/50</code> / <code>SMA 50/200</code>, potwierdzenie wolumenem, parametr <code>min_score</code> oraz samodzielne testy jednostkowe <code>cpp/tests/test_patterns.cpp</code> (100% pokrycia katalogu).</li>
-      <li><strong>Kolejne etapy modułowe:</strong> <code>v6.8</code> skuteczność historyczna (<code>% trafień +1/+5/+15</code>) · <code>v6.9</code> znaczniki na wykresie i skaner 61 spółek <code>/patterns</code> · <code>v6.10</code> alerty bez spamu + mail EOD · <code>v6.11</code> ZigZag / formacje klasyczne i Fibonacciego.</li>
+      <li><strong>Wersja v6.8 (aktywna):</strong> silnik <code>pattern_backtest.cpp</code> (algorytm Welforda, bez look-ahead) mierzy dla każdej formacji liczbę wystąpień <code>n</code>, <code>% trafień</code>, średni zwrot, <strong>MFE/MAE</strong> (maks. ruch korzystny/niekorzystny) oraz statystykę <strong>t (+5)</strong> z podziałem na 3 kohorty (<em>wszystkie</em> / <em>zgodne z trendem</em> / <em>potwierdzone wolumenem</em>). Formacje neutralne oceniane są po <code>|Δ%|</code>, a próby <code>n &lt; 10</code> oznaczane są jako niska pewność.</li>
+      <li><strong>Wersja v6.7:</strong> 35 formacji, przełącznik trendu <code>EMA 20/50</code> / <code>SMA 50/200</code>, potwierdzenie wolumenem oraz testy <code>cpp/tests/test_patterns.cpp</code> i <code>test_backtest.cpp</code>.</li>
+      <li><strong>Kolejne etapy modułowe:</strong> <code>v6.9</code> znaczniki na wykresie i skaner 61 spółek <code>/patterns</code> · <code>v6.10</code> alerty bez spamu + mail EOD · <code>v6.11</code> ZigZag / formacje klasyczne i Fibonacciego.</li>
       <li><strong>Inspiracje MIT:</strong> <a href="https://github.com/przemyslawbak/OHLC_Candlestick_Patterns" target="_blank" rel="noopener">OHLC_Candlestick_Patterns</a> oraz <a href="https://github.com/RauchenwaldC/motivewave-candlestick-pattern-study" target="_blank" rel="noopener">motivewave-candlestick-pattern-study</a> (oba na licencji MIT, odnotowane w pliku <code>LICENSE</code>).</li>
     </ul>
   </section>

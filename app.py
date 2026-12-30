@@ -53,7 +53,7 @@ from market_data import (
     search_yahoo,
 )
 from cpp_forecast import run_cpp_forecast
-from pattern_monitor import scan_patterns_preview
+from pattern_monitor import scan_patterns_backtest, scan_patterns_preview
 from emailer import send_portfolio_summary_email, smtp_status
 from models import (
     DAX_ISINS,
@@ -856,6 +856,39 @@ def api_instrument_patterns(instrument_id):
         )
         rows.reverse()
         payload = scan_patterns_preview(inst.id, tf, rows, trend_mode=trend_mode, min_score=min_score)
+        payload["symbol"] = inst.symbol
+        payload["name"] = inst.name
+        return jsonify(payload)
+    finally:
+        db.close()
+
+
+@app.route("/api/instruments/<int:instrument_id>/patterns/backtest")
+def api_instrument_patterns_backtest(instrument_id):
+    tf = (request.args.get("tf") or "15m").lower()
+    if tf not in TIMEFRAMES:
+        tf = "15m"
+    trend_mode = (request.args.get("trend") or "ema").lower()
+    if trend_mode not in ("ema", "sma"):
+        trend_mode = "ema"
+    try:
+        min_n = max(1, min(100, int(request.args.get("min_n") or 1)))
+    except ValueError:
+        min_n = 1
+    db = SessionLocal()
+    try:
+        inst = db.get(Instrument, instrument_id)
+        if not inst or inst.deleted_at is not None:
+            return jsonify(error="Instrument not found"), 404
+        rows = (
+            db.query(Candle)
+            .filter(Candle.instrument_id == inst.id, Candle.timeframe == tf, Candle.status == "ok")
+            .order_by(Candle.bucket_start.desc())
+            .limit(5000)
+            .all()
+        )
+        rows.reverse()
+        payload = scan_patterns_backtest(inst.id, tf, rows, trend_mode=trend_mode, min_n=min_n)
         payload["symbol"] = inst.symbol
         payload["name"] = inst.name
         return jsonify(payload)

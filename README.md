@@ -1,4 +1,4 @@
-# Stock Market Tracker (v6.7)
+# Stock Market Tracker (v6.8)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Pattern Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
@@ -9,7 +9,11 @@ Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** mar
 
 ---
 
-## What's New in v6.7
+## What's New in v6.8
+- **C++20 Historical Effectiveness Engine (`cpp/pattern_backtest.hpp`, `cpp/pattern_backtest.cpp`):** evaluates all 35 patterns over up to **`5000` bars** (`487 µs`!) with **Welford online mean/variance**, **`+1 / +5 / +15` hit rates & returns**, **`MFE / MAE`**, **`+5` one-sample `t-stat`**, and **`all` / `trend_matched` / `vol_confirmed`** cohort splits — plus `n < 10` low-confidence guards and neutral `|Δ%|` handling.
+- **Lazy-Loaded UI & Unit Tests:** added `Recent | Effectiveness` tabs inside `#pat-panel` (`GET /api/instruments/<id>/patterns/backtest`), CTest **`cpp/tests/test_backtest.cpp`** (**43/43 passed**), and screenshot `docs/screenshots/cpp_patterns_backtest.png`.
+
+### Previous Highlight — v6.7
 - **Shared C++20 Pattern Library (`cpp/pattern_library.hpp`):** expanded from `21` → **`35` classical 1/2/3/5-bar patterns** with `O(N)` `EMA(20/50)`, `SMA(50/200)`, Wilder `ATR(14)`, volume confirmation (`Vol ≥ 1.2× SMA20`), and **composite `0–99` confluence scoring** — **33–90 µs** pure engine runtime on up to 1200 bars.
 - **Trend Switcher, Unit Tests & Safe Fallback:** added `EMA 20/50 | SMA 50/200` toggle + score/volume pills in `#pat-panel` (`?trend=ema|sma&min_score=N`), synced Python fallback, and CTest-integrated **`cpp/tests/test_patterns.cpp`** (**43/43 passed, 35/35 coverage**).
 

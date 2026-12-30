@@ -25,8 +25,14 @@ BIN_CANDIDATES = (
     BASE_DIR / "cpp" / "pattern_monitor",
 )
 
+BT_BIN_CANDIDATES = (
+    BASE_DIR / "cpp" / "pattern_backtest.exe",
+    BASE_DIR / "cpp" / "pattern_backtest",
+)
+
 CATALOG_SIZE = 35
 _CACHE_TTL_SEC = 60
+_BT_CACHE_TTL_SEC = 120
 _SUBPROCESS_TIMEOUT_SEC = 1.5
 _cache_lock = threading.Lock()
 _cache = {}
@@ -460,6 +466,116 @@ def scan_patterns_preview(instrument_id, timeframe, rows, trend_mode="ema", min_
     result["timeframe"] = timeframe
     result["noise_warning"] = (timeframe == "1m")
     result = _enrich_hits(result, meta)
+
+    with _cache_lock:
+        if len(_cache) > 256:
+            _cache.clear()
+        _cache[cache_key] = (now, result)
+    return result
+
+
+def _find_backtest_binary():
+    for path in BT_BIN_CANDIDATES:
+        if path.exists() and path.is_file():
+            return path
+    return None
+
+
+def scan_patterns_backtest(instrument_id, timeframe, rows, trend_mode="ema", min_n=1):
+    """
+    Run read-only C++20 historical effectiveness backtest (v6.8) over up to 5000 bars.
+    Returns hit rates, mean returns, MFE/MAE, and +5 t-stat across +1/+5/+15 horizons.
+    """
+    trend_mode = "sma" if str(trend_mode).lower() == "sma" else "ema"
+    min_n = max(1, min(100, int(min_n or 1)))
+
+    if not rows or len(rows) < 25:
+        return {
+            "available": False,
+            "engine": "none",
+            "version": "v6.8",
+            "timeframe": timeframe,
+            "trend_mode": trend_mode,
+            "trend_label": "SMA50/200" if trend_mode == "sma" else "EMA20/50",
+            "reason": "insufficient_bars",
+            "bars": len(rows) if rows else 0,
+            "patterns": [],
+        }
+
+    tail_rows = rows[-5000:]
+    last_ts = tail_rows[-1].bucket_start.isoformat() if tail_rows[-1].bucket_start else ""
+    cache_key = ("bt", int(instrument_id), str(timeframe), trend_mode, min_n, last_ts, len(tail_rows))
+    now = time.time()
+    with _cache_lock:
+        cached = _cache.get(cache_key)
+        if cached and (now - cached[0]) < _BT_CACHE_TTL_SEC:
+            return cached[1]
+
+    bt_bin = _find_backtest_binary()
+    if bt_bin is None:
+        return {
+            "available": False,
+            "engine": "missing",
+            "version": "v6.8",
+            "timeframe": timeframe,
+            "reason": "native_binary_missing",
+            "bars": len(tail_rows),
+            "patterns": [],
+        }
+
+    csv_lines = ["open,high,low,close,volume"]
+    for r in tail_rows:
+        o = float(r.open if r.open is not None else r.close)
+        h = float(r.high if r.high is not None else max(o, r.close))
+        l = float(r.low if r.low is not None else min(o, r.close))
+        c = float(r.close)
+        v = float(r.volume or 0.0)
+        csv_lines.append(f"{o:.6f},{h:.6f},{l:.6f},{c:.6f},{v:.2f}")
+
+    result = None
+    try:
+        cmd = [str(bt_bin), "--trend", trend_mode, "--min-n", str(min_n)]
+        proc = subprocess.run(
+            cmd,
+            input="\n".join(csv_lines) + "\n",
+            text=True,
+            capture_output=True,
+            timeout=_SUBPROCESS_TIMEOUT_SEC,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            parsed = json.loads(proc.stdout.strip().splitlines()[-1])
+            if isinstance(parsed, dict) and parsed.get("available"):
+                result = parsed
+    except Exception:
+        result = None
+
+    if result is None:
+        return {
+            "available": False,
+            "engine": "cpp-20",
+            "version": "v6.8",
+            "timeframe": timeframe,
+            "reason": "backtest_failed",
+            "bars": len(tail_rows),
+            "patterns": [],
+        }
+
+    enriched = []
+    for row in result.get("patterns") or []:
+        code = row.get("name", "")
+        entry = PATTERN_META.get(code)
+        en, pl, de, kind, desc = entry[:5] if entry else (code, code, code, "other", "")
+        enriched.append({
+            **row,
+            "label_en": en,
+            "label_pl": pl,
+            "label_de": de,
+            "kind": kind,
+            "description": desc,
+        })
+    result["patterns"] = enriched
+    result["timeframe"] = timeframe
 
     with _cache_lock:
         if len(_cache) > 256:

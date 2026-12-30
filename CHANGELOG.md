@@ -7,6 +7,26 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.8] — C++20 Historical Pattern Effectiveness Engine (*AccuracyTrials*, MFE/MAE & Welford t-stat)
+
+### Added
+- **C++20 Multi-Horizon Backtest Engine (`cpp/pattern_backtest.hpp`, `cpp/pattern_backtest.cpp`)**
+  - Reuses `cpp/pattern_library.hpp` over up to **`5000` chronological bars** with zero look-ahead leakage.
+  - Uses numerically stable **Welford online mean/variance** across forward horizons **`+1 / +5 / +15` bars** to compute hit rate `%`, mean signed return `%`, **`MFE / MAE`** (*Max Favorable / Adverse Excursion*), and **one-sample `t-stat` (`+5`)**.
+  - Splits every pattern into **3 cohorts** (`all`, `trend_matched`, `vol_confirmed`), evaluates neutral/indecision patterns via absolute move `|Δ%|` (never fake directional win rates), and flags **`n < 10`** as `low_confidence`.
+- **Cached Read-Only API & Unit Tests (`pattern_monitor.py`, `app.py`, `cpp/tests/test_backtest.cpp`, `cpp/CMakeLists.txt`)**
+  - Added `scan_patterns_backtest()` (`1.5s` timeout, `120s` bounded cache) and `GET /api/instruments/<id>/patterns/backtest?tf=15m&trend=ema&min_n=1`.
+  - Added CTest-integrated **`cpp/tests/test_backtest.cpp`** verifying Welford arithmetic, exact `stddev`/`t-stat`, neutral `|Δ%|`, horizon monotonicity, flat/zero-volume safety, and 5000-bar latency.
+- **Lazy-Loaded Backtest Tab in UI (`templates/index.html`, `templates/docs.html`, `docs/PATTERN_ROADMAP.md`)**
+  - Added **`Recent` | `Effectiveness`** tabs + **`All` | `✓ Trend` | `Vol ≥1.2×`** cohort switcher inside `#pat-panel` (fetches `/patterns/backtest` only when opened), summary comparison cards, and full `+1/+5/+15` + `t (+5)` + `MFE/MAE` table.
+
+### Verified
+- `g++ -O3 -std=c++20 -Wall -Wextra -static`: **0 warnings**; `test_backtest.exe`: **`passed=43 failed=0`**, **`487 µs`** on **5000 bars**.
+- Live Waitress API (`RHM.DE`): `15m` (`300` bars, `193 µs`, `28` patterns), `5m` (`187 µs`, `30` patterns), `1m` (`1000` bars, `518 µs`, `32` patterns).
+- Playwright E2E on `/instrument/48` (opening Effectiveness tab & switching `all`/`trend`/`vol` cohorts) and `/docs#candlestick-patterns`: **0 console/page errors**; captured `docs/screenshots/cpp_patterns_backtest.png`.
+
+---
+
 ## [v6.7] — Shared C++20 Pattern Library (35 Patterns), Confluence Scoring, Volume/ATR Context & Unit Tests
 
 ### Added

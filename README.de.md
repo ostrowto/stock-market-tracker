@@ -1,4 +1,4 @@
-# Stock Market Tracker (DE · v6.7)
+# Stock Market Tracker (DE · v6.8)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) *(Standard)* · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
 > 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Muster-Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
@@ -36,6 +36,10 @@ Ein abhängigkeitsfreies **C++20-Paket** (`candle_engine.cpp`, `hourly_stats.hpp
 ---
 
 ## Highlights der Versionen
+
+### v6.8
+- **Historische Trefferquoten-Engine in C++20 (`cpp/pattern_backtest.hpp`, `cpp/pattern_backtest.cpp`):** prüft alle 35 Muster über bis zu **`5000` Kerzen** in **`487 µs`** (ohne Look-ahead): Welford-Statistik, **`+1 / +5 / +15` Trefferquote & Rendite**, **`MFE / MAE`**, **`t-Stat (+5)`**, 3 Kohorten (*alle / trend-konform / Vol ≥1.2×*), `|Δ%|` für neutrale Kerzen sowie **`n < 10`**-Warnung.
+- **Lazy-Loaded-Tab & Unit-Tests:** neuer Tab *Trefferquote* im `#pat-panel` (`GET /api/instruments/<id>/patterns/backtest`), **`cpp/tests/test_backtest.cpp`** (**43/43 bestanden**) und Screenshot `docs/screenshots/cpp_patterns_backtest.png`.
 
 ### v6.7
 - **Wiederverwendbare C++20-Bibliothek (`cpp/pattern_library.hpp`) — 35 Muster & Scoring `0–99`:** `O(N)` `EMA(20/50)`, `SMA(50/200)`, Wilder `ATR(14)`, Volumenbestätigung (`Vol ≥ 1.2× SMA20`) und korrekte Präzedenz vor `Inside/Outside Bar` in **`33–90 µs`**.

@@ -312,6 +312,20 @@
       padding:2px 8px; font-size:.71rem; font-weight:700; cursor:pointer; color:var(--text);
     }
     .pat-mode-btn.active { background:var(--text); color:#fff; border-color:var(--text); }
+    .pat-bt-summary {
+      display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:6px; margin-bottom:8px;
+    }
+    .pat-bt-card {
+      background:var(--soft); border:1px solid #e6dac2; border-radius:8px; padding:6px 9px; font-size:.74rem;
+    }
+    .pat-bt-card .lbl { color:var(--muted); font-size:.67rem; font-weight:700; text-transform:uppercase; }
+    .pat-bt-card .val { font-weight:800; font-size:.86rem; font-variant-numeric:tabular-nums; }
+    .pat-bt-wrap { overflow-x:auto; border:1px solid #e6dac2; border-radius:9px; }
+    table.pat-bt-table { width:100%; border-collapse:collapse; font-size:.74rem; font-variant-numeric:tabular-nums; }
+    table.pat-bt-table th, table.pat-bt-table td { padding:5px 7px; border-bottom:1px solid #efe6d4; text-align:right; white-space:nowrap; }
+    table.pat-bt-table th:first-child, table.pat-bt-table td:first-child { text-align:left; }
+    table.pat-bt-table th { background:var(--soft); font-size:.69rem; text-transform:uppercase; color:var(--muted); }
+    table.pat-bt-table tr:last-child td { border-bottom:none; }
     dialog#help-modal::backdrop { background:rgba(30,24,18,.45); }
     dialog#help-modal h4 { margin:0 0 8px; font-size:1.1rem; }
     dialog#help-modal p { margin:0 0 12px; line-height:1.5; font-size:.9rem; }
@@ -411,7 +425,7 @@
     <details class="pat-panel" id="pat-panel">
       <summary>
         <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <span>⚡ <span id="pat-title-txt">C++20 Candlestick Patterns (v6.7)</span></span>
+          <span>⚡ <span id="pat-title-txt">C++20 Candlestick Patterns (v6.8)</span></span>
           <span class="sig-badge sig-neutral" id="pat-trend-badge">EMA20/50: —</span>
           <span class="sig-badge sig-neutral" id="pat-count-badge">0</span>
           <a class="doc-i-circle" href="/docs#candlestick-patterns" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Dokumentacja formacji świecowych C++20" style="width:18px;height:18px;font-size:10.5px;text-decoration:none">i</a>
@@ -419,12 +433,20 @@
         <span style="font-size:.73rem;font-weight:600;color:var(--muted)" id="pat-engine-meta">Click to inspect · read-only</span>
       </summary>
       <div class="pat-controls" onclick="event.stopPropagation()">
-        <span style="color:var(--muted);font-weight:700" id="pat-mode-lbl">Trend:</span>
+        <button type="button" class="pat-mode-btn active" data-pat-tab="recent" onclick="setPatternTab('recent')">⚡ <span id="pat-tab-recent-lbl">Recent</span></button>
+        <button type="button" class="pat-mode-btn" data-pat-tab="backtest" onclick="setPatternTab('backtest')">📊 <span id="pat-tab-bt-lbl">Effectiveness</span></button>
+        <span style="color:var(--muted);margin-left:6px;font-weight:700" id="pat-mode-lbl">Trend:</span>
         <button type="button" class="pat-mode-btn active" data-pat-trend="ema" onclick="setPatternTrendMode('ema')">EMA 20/50</button>
         <button type="button" class="pat-mode-btn" data-pat-trend="sma" onclick="setPatternTrendMode('sma')">SMA 50/200</button>
+        <span id="pat-cohort-wrap" style="display:none;margin-left:6px;gap:4px;align-items:center">
+          <button type="button" class="pat-mode-btn active" data-pat-cohort="all" onclick="setPatternCohort('all')">All</button>
+          <button type="button" class="pat-mode-btn" data-pat-cohort="trend" onclick="setPatternCohort('trend')">✓ Trend</button>
+          <button type="button" class="pat-mode-btn" data-pat-cohort="vol" onclick="setPatternCohort('vol')">Vol ≥1.2×</button>
+        </span>
         <span style="margin-left:auto;color:var(--muted)" id="pat-atr-meta"></span>
       </div>
       <div id="pat-body" style="font-size:.8rem;color:var(--muted)">Loading patterns…</div>
+      <div id="pat-bt-body" style="display:none;font-size:.8rem;color:var(--muted)"></div>
     </details>
 
     <div class="tf-bar">
@@ -1312,13 +1334,152 @@ async function loadDeutscheBoerseLive(forceRefresh = false) {
 }
 
 let patternTrendMode = 'ema';
+let patternTab = 'recent';
+let patternCohort = 'all';
+let patternBtData = null;
+
+function setPatternTab(tab) {
+  patternTab = (tab === 'backtest') ? 'backtest' : 'recent';
+  document.querySelectorAll('[data-pat-tab]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.patTab === patternTab);
+  });
+  document.getElementById('pat-body').style.display = patternTab === 'recent' ? '' : 'none';
+  document.getElementById('pat-bt-body').style.display = patternTab === 'backtest' ? '' : 'none';
+  document.getElementById('pat-cohort-wrap').style.display = patternTab === 'backtest' ? 'inline-flex' : 'none';
+  if (patternTab === 'backtest') {
+    loadPatternsBacktest();
+  }
+}
+
+function setPatternCohort(cohort) {
+  patternCohort = (cohort === 'trend' || cohort === 'vol') ? cohort : 'all';
+  document.querySelectorAll('[data-pat-cohort]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.patCohort === patternCohort);
+  });
+  if (patternBtData) renderPatternsBacktest(patternBtData);
+}
 
 function setPatternTrendMode(mode) {
   patternTrendMode = (mode === 'sma') ? 'sma' : 'ema';
-  document.querySelectorAll('.pat-mode-btn').forEach(btn => {
+  document.querySelectorAll('[data-pat-trend]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.patTrend === patternTrendMode);
   });
   loadPatternsPreview();
+  if (patternTab === 'backtest') loadPatternsBacktest();
+}
+
+function _fmtRet(v) {
+  const n = Number(v || 0);
+  const s = n > 0 ? '+' : '';
+  return `${s}${n.toFixed(2)}%`;
+}
+
+function renderPatternsBacktest(d) {
+  const btEl = document.getElementById('pat-bt-body');
+  if (!btEl) return;
+  const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  if (!d || !d.available) {
+    btEl.textContent = lang === 'pl' ? 'Za mało historii do backtestu (min. 25 świec).' : 'Not enough history for backtest (min. 25 bars).';
+    return;
+  }
+  const sAll = (d.summary && d.summary.all && d.summary.all.h5) || {n:0, hit_pct:0, avg_pct:0};
+  const sTr  = (d.summary && d.summary.trend && d.summary.trend.h5) || {n:0, hit_pct:0, avg_pct:0};
+  const sVol = (d.summary && d.summary.vol && d.summary.vol.h5) || {n:0, hit_pct:0, avg_pct:0};
+  const sumCls = v => v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
+  const summaryHtml = `
+    <div class="pat-bt-summary">
+      <div class="pat-bt-card">
+        <div class="lbl">${lang==='pl'?'Wszystkie kierunkowe (+5)':'All directional (+5)'}</div>
+        <div class="val ${sumCls(sAll.avg_pct)}">${sAll.hit_pct.toFixed(1)}% · ${_fmtRet(sAll.avg_pct)}</div>
+        <div class="pat-meta">n=${sAll.n} · ${d.bars} bars · ${d.elapsed_us} µs</div>
+      </div>
+      <div class="pat-bt-card">
+        <div class="lbl">${lang==='pl'?'Zgodne z trendem (+5)':'Trend-matched (+5)'} (${esc(d.trend_label)})</div>
+        <div class="val ${sumCls(sTr.avg_pct)}">${sTr.n ? sTr.hit_pct.toFixed(1)+'% · '+_fmtRet(sTr.avg_pct) : '—'}</div>
+        <div class="pat-meta">n=${sTr.n}</div>
+      </div>
+      <div class="pat-bt-card">
+        <div class="lbl">${lang==='pl'?'Potwierdzone wolumenem (+5)':'Vol-confirmed (+5)'}</div>
+        <div class="val ${sumCls(sVol.avg_pct)}">${sVol.n ? sVol.hit_pct.toFixed(1)+'% · '+_fmtRet(sVol.avg_pct) : '—'}</div>
+        <div class="pat-meta">n=${sVol.n}${d.has_volume ? '' : ' · no vol'}</div>
+      </div>
+    </div>`;
+
+  const rows = (d.patterns || []).filter(r => {
+    const coh = r[patternCohort] || r.all;
+    return coh && coh.h1 && coh.h1.n > 0;
+  });
+  if (!rows.length) {
+    btEl.innerHTML = summaryHtml + `<div>${lang==='pl'?'Brak trafień dla wybranego filtra.':'No events for selected cohort.'}</div>`;
+    return;
+  }
+  const fmtH = (st, neutral) => {
+    if (!st || !st.n) return '—';
+    if (neutral) return `|${Number(st.avg_pct||0).toFixed(2)}%|`;
+    const cls = st.avg_pct > 0 ? 'up' : (st.avg_pct < 0 ? 'down' : 'flat');
+    return `<span class="${cls}">${st.hit_pct.toFixed(0)}% · ${_fmtRet(st.avg_pct)}</span>`;
+  };
+  const bodyRows = rows.map(r => {
+    const coh = r[patternCohort] || r.all;
+    const h1 = coh.h1 || {}, h5 = coh.h5 || {}, h15 = coh.h15 || {};
+    const name = lang === 'pl' ? r.label_pl : (lang === 'de' ? r.label_de : r.label_en);
+    const dirTxt = r.direction > 0 ? '▲' : (r.direction < 0 ? '▼' : '—');
+    const dirCls = r.direction > 0 ? 'up' : (r.direction < 0 ? 'down' : 'flat');
+    const lowPill = (h5.n < 10) ? ` <span class="pat-chip score-lo" title="n < 10: low statistical confidence">n&lt;10</span>` : '';
+    const neutPill = r.is_neutral ? ` <span class="pat-chip nomatch" title="Indecision bar: shows |Δ%|">${lang==='pl'?'|ruch|':'|move|'}</span>` : '';
+    const tStr = (!r.is_neutral && h5.n >= 3) ? ` ${Number(h5.t_stat||0).toFixed(2)}` : ' —';
+    const mfeMae = (h5.n > 0)
+      ? (r.is_neutral
+          ? `±${Number(h5.mfe_pct||0).toFixed(2)}%`
+          : `<span class="up">+${Number(h5.mfe_pct||0).toFixed(2)}%</span> / <span class="down">${Number(h5.mae_pct||0).toFixed(2)}%</span>`)
+      : '—';
+    return `<tr>
+      <td><span class="${dirCls}">${dirTxt} ${esc(name)}</span>${neutPill}${lowPill}</td>
+      <td>${h1.n || 0}</td>
+      <td>${fmtH(h1, r.is_neutral)}</td>
+      <td>${fmtH(h5, r.is_neutral)}</td>
+      <td>${tStr}</td>
+      <td>${fmtH(h15, r.is_neutral)}</td>
+      <td>${mfeMae}</td>
+    </tr>`;
+  }).join('');
+
+  const note = lang === 'pl'
+    ? 'Wskaźnik AccuracyTrials (C++20, Welford, bez look-ahead): MFE/MAE = maks. korzystny/niekorzystny ruch w oknie +5 świec. Próby n < 10 oznaczono jako niska pewność — wyłącznie cele edukacyjne.'
+    : 'AccuracyTrials-style stats (C++20, Welford, zero look-ahead): MFE/MAE = max favorable/adverse excursion over +5 bars. Samples with n < 10 are flagged low-confidence — educational use only.';
+  btEl.innerHTML = summaryHtml + `
+    <div class="pat-bt-wrap">
+      <table class="pat-bt-table">
+        <thead><tr>
+          <th>${lang==='pl'?'Formacja':'Pattern'}</th>
+          <th>n</th>
+          <th>+1 hit / avg</th>
+          <th>+5 hit / avg</th>
+          <th>t (+5)</th>
+          <th>+15 hit / avg</th>
+          <th>MFE / MAE (+5)</th>
+        </tr></thead>
+        <tbody>${bodyRows}</tbody>
+      </table>
+    </div>
+    <div style="font-size:.7rem;color:var(--muted);margin-top:6px">${note}</div>`;
+}
+
+async function loadPatternsBacktest() {
+  const btEl = document.getElementById('pat-bt-body');
+  if (!currentId || !btEl) return;
+  const reqId = currentId;
+  btEl.textContent = 'Computing C++20 backtest…';
+  try {
+    const res = await fetch(`/api/instruments/${reqId}/patterns/backtest?tf=${currentTf}&trend=${patternTrendMode}`);
+    if (!res.ok) { btEl.textContent = 'Backtest unavailable.'; return; }
+    const d = await res.json();
+    if (reqId !== currentId) return;
+    patternBtData = d;
+    renderPatternsBacktest(d);
+  } catch (e) {
+    btEl.textContent = 'Backtest unavailable.';
+  }
 }
 
 async function loadPatternsPreview() {
@@ -1330,6 +1491,10 @@ async function loadPatternsPreview() {
   if (!currentId || !bodyEl) return;
   const reqId = currentId;
   const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
+  const rLbl = document.getElementById('pat-tab-recent-lbl');
+  const bLbl = document.getElementById('pat-tab-bt-lbl');
+  if (rLbl) rLbl.textContent = lang === 'pl' ? 'Ostatnie' : (lang === 'de' ? 'Aktuell' : 'Recent');
+  if (bLbl) bLbl.textContent = lang === 'pl' ? 'Skuteczność' : (lang === 'de' ? 'Trefferquote' : 'Effectiveness');
   try {
     const res = await fetch(`/api/instruments/${reqId}/patterns?tf=${currentTf}&trend=${patternTrendMode}`);
     if (!res.ok) { bodyEl.textContent = 'Patterns unavailable.'; return; }
@@ -1353,13 +1518,13 @@ async function loadPatternsPreview() {
     metaEl.textContent = `${d.engine} · ${d.elapsed_us} µs · ${d.catalog_size} patterns · ${d.timeframe}`;
     if (atrEl) {
       const atrTxt = d.atr14 ? `ATR14: ${fmtNum(d.atr14)}` : '';
-      const volTxt = d.has_volume ? (lang==='pl'?' · Vol ✓':' · Vol ✓') : (lang==='pl'?' · bez vol':' · no vol');
+      const volTxt = d.has_volume ? ' · Vol ✓' : (lang==='pl'?' · bez vol':' · no vol');
       atrEl.textContent = atrTxt + volTxt;
     }
 
     const lblTitle = lang === 'pl'
-      ? 'Formacje świecowe C++20 (v6.7)'
-      : (lang === 'de' ? 'C++20-Kerzenmuster (v6.7)' : 'C++20 Candlestick Patterns (v6.7)');
+      ? 'Formacje świecowe C++20 (v6.8)'
+      : (lang === 'de' ? 'C++20-Kerzenmuster (v6.8)' : 'C++20 Candlestick Patterns (v6.8)');
     document.getElementById('pat-title-txt').textContent = lblTitle;
 
     const warnHtml = d.noise_warning
@@ -1398,9 +1563,10 @@ async function loadPatternsPreview() {
         </div>`;
     }).join('');
     const footNote = lang === 'pl'
-      ? 'Moduł C++20 (35 formacji, ATR14, wolumen, ocena 0–99; wyłącznie cele edukacyjne). Następny etap (v6.8): historyczne % trafień po +1/+5/+15 świecach.'
-      : 'C++20 module (35 patterns, ATR14, volume, 0–99 score; educational use only). Next stage (v6.8): historical hit-rate after +1/+5/+15 bars.';
+      ? 'Moduł C++20 (35 formacji, ATR14, wolumen, ocena 0–99; wyłącznie cele edukacyjne). Kliknij zakładkę „Skuteczność”, aby sprawdzić historyczne wyniki +1/+5/+15 i MFE/MAE.'
+      : 'C++20 module (35 patterns, ATR14, volume, 0–99 score; educational use only). Open the “Effectiveness” tab for historical +1/+5/+15 hit rates and MFE/MAE.';
     bodyEl.innerHTML = warnHtml + `<div class="pat-list">${cards}</div><div style="font-size:.71rem;color:var(--muted);margin-top:8px">${footNote}</div>`;
+    if (patternTab === 'backtest') loadPatternsBacktest();
   } catch (e) {
     bodyEl.textContent = 'Patterns unavailable.';
   }
