@@ -89,10 +89,22 @@ Ein abhängigkeitsfreies **C++20-Paket** (`candle_engine.cpp`, `hourly_stats.hpp
 - **C++20 lokal bauen:** `cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build`
 - **Tests:** `python tests/smoke_test.py`
 
-## Bildungshinweis & Datenquellen
+## Bildungshinweis, Modell-Grenzen & Datenquellen
 
-Diese Anwendung dient ausschließlich **Bildungs-, Analyse- und privaten Entwicklungszwecken** — Berechnungen und Signale können Fehler enthalten und stellen **keine Anlageberatung** dar. Marktdaten stammen von öffentlich zugänglichen Portalen (`Yahoo Finance`, `TradingView`, `Deutsche Börse / Xetra`, `onvista`). Zusammenfassungen und offizielle Links finden Sie auf **`/legal`**.
+Diese Anwendung dient ausschließlich **Bildungs-, Analyse- und privaten Entwicklungszwecken** — Berechnungen und Signale können Fehler enthalten und stellen **keine Anlageberatung** dar.
 
-## Mitwirkung
+> **Wichtige Hinweise zu den 4 adaptierten KI-Strategien** (aus [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest), Details in [docs/STRATEGIES.md](docs/STRATEGIES.md#assumptions-model-limitations--backtest-caveats) sowie in `/strategies` & `/legal`):
+> - **Ein Backtest ist kein Gewinnversprechen.** Drei der vier Wettbewerbsstrategien nutzten Hebel (bis `1:30`).
+> - **Feste Spreads, kein Slippage & Gebührensensitivität** (bei ~`4×` höheren Kosten verschwindet der Vorteil).
+> - **Keine Dividenden** bei S&P 500 / `QQQ`; **Anpassung auf 2012–2020**; **KI-Trainingsdaten nach 2020**.
+> - **Gemini Gap-Down-Risiko** (Limit auf `Close`, Ausführung auf nächstem `Open`; seltener `High == Low`-Tag hält 3 statt 2 Tage).
+> - **Edges verblassen** — einer von Claudes 3 Trades wurde 2022 vom Safety Switch pausiert.
 
-Erstellt mit **Antigravity (Google DeepMind)** · Inspiriert von [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).
+Marktdaten stammen von öffentlich zugänglichen Portalen (`Yahoo Finance`, `TradingView`, `Deutsche Börse / Xetra`, `onvista`). Zusammenfassungen und offizielle Links finden Sie auf **`/legal`**.
+
+## Lizenz & Mitwirkung
+
+Veröffentlicht unter der **[MIT-Lizenz](LICENSE)** (`Copyright (c) 2026 ostrowto`).
+Strategiekonzepte adaptiert aus [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) (**MIT-Lizenz**, `Copyright (c) 2026 Revelio-Trading`) — vollständiger Hinweis in [LICENSE](LICENSE).
+
+Erstellt mit **Antigravity (Google DeepMind)**.

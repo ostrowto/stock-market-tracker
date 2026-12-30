@@ -55,6 +55,7 @@
   </section>
 
   <section class="panel" id="lg-privacy"></section>
+  <section class="panel" id="lg-mit"></section>
 </main>
 <script>
 const LEGAL_TXT = {
@@ -277,6 +278,25 @@ function renderLegal() {
   document.getElementById('lg-prov-sub').textContent = d.prov_sub;
   document.getElementById('lg-note').textContent = d.note;
   document.getElementById('lg-privacy').innerHTML = `<h2 style="margin:0 0 8px;font-size:1.05rem">${d.priv_h}</h2>${d.priv_p}`;
+  const mitTxt = {
+    en: {
+      h: '📄 MIT License & Adapted AI Strategy Caveats (Revelio-Trading)',
+      p: `<p style="margin:0 0 8px;font-size:.86rem;line-height:1.55"><strong>Stock Market Tracker</strong> is released under the <strong>MIT License</strong> (<code>Copyright (c) 2026 ostrowto</code>). Strategy concepts in <code>strategies.py</code> are adapted from <a href="https://github.com/Revelio-Trading/ai-trading-contest" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700">Revelio-Trading/ai-trading-contest</a> (<strong>MIT License</strong>, <code>Copyright (c) 2026 Revelio-Trading</code>) — full notice is preserved in the repository <code>LICENSE</code> file.</p>
+          <p style="margin:0;font-size:.84rem;line-height:1.5;color:#5c420c"><strong>Key model limits to keep in mind:</strong> fixed spreads/zero slippage, FX commission sensitivity (~4× kills small edges), price-only benchmarks (no dividends), post-2020 LLM training text, 2012–2020 in-sample fitting, Gemini gap-down sizing risk (<code>Close</code> check vs <code>Open</code> fill; <code>High==Low</code> 3-day hold), fading edges (Claude trade paused in 2022), and leverage risk (3 of 4 original strategies used up to 1:30). See <a href="/strategies" style="color:var(--accent);font-weight:700">/strategies</a> for details.</p>`
+    },
+    pl: {
+      h: '📄 Licencja MIT i zastrzeżenia do strategii AI (Revelio-Trading)',
+      p: `<p style="margin:0 0 8px;font-size:.86rem;line-height:1.55"><strong>Stock Market Tracker</strong> jest udostępniany na <strong>Licencji MIT</strong> (<code>Copyright (c) 2026 ostrowto</code>). Koncepcje strategii w <code>strategies.py</code> zaadaptowano z <a href="https://github.com/Revelio-Trading/ai-trading-contest" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700">Revelio-Trading/ai-trading-contest</a> (<strong>Licencja MIT</strong>, <code>Copyright (c) 2026 Revelio-Trading</code>) — pełna nota licencyjna znajduje się w pliku <code>LICENSE</code>.</p>
+          <p style="margin:0;font-size:.84rem;line-height:1.5;color:#5c420c"><strong>Kluczowe zastrzeżenia do modeli:</strong> stałe spready/brak poślizgu, wrażliwość na prowizje (przy ~4× kosztach znika mała przewaga), brak dywidend, wiedza AI z tekstów po 2020 r., dopasowanie do lat 2012–2020, ryzyko luki cenowej u Gemini (limit na <code>Close</code> vs realizacja na <code>Open</code>; rzadki dzień <code>High==Low</code> trwa 3 dni zamiast 2), zanikanie przewag (jedna z transakcji Claude'a zatrzymana w 2022 r.) oraz ryzyko dźwigni (3 z 4 oryginalnych strategii używały do 1:30). Szczegóły na <a href="/strategies" style="color:var(--accent);font-weight:700">/strategies</a>.</p>`
+    },
+    de: {
+      h: '📄 MIT-Lizenz & KI-Strategie-Einschränkungen (Revelio-Trading)',
+      p: `<p style="margin:0 0 8px;font-size:.86rem;line-height:1.55"><strong>Stock Market Tracker</strong> steht unter der <strong>MIT-Lizenz</strong> (<code>Copyright (c) 2026 ostrowto</code>). Strategiekonzepte in <code>strategies.py</code> wurden adaptiert aus <a href="https://github.com/Revelio-Trading/ai-trading-contest" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700">Revelio-Trading/ai-trading-contest</a> (<strong>MIT-Lizenz</strong>, <code>Copyright (c) 2026 Revelio-Trading</code>) — vollständiger Hinweis in <code>LICENSE</code>.</p>
+          <p style="margin:0;font-size:.84rem;line-height:1.5;color:#5c420c"><strong>Wichtige Grenzen:</strong> feste Spreads/kein Slippage, Gebührensensitivität (~4× Kosten neutralisieren kleine Edges), keine Dividenden, KI-Trainingstexte nach 2020, In-Sample-Anpassung 2012–2020, Gemini Gap-Down-Risiko (<code>Close</code> vs. <code>Open</code>), verblassende Edges (Claude-Trade 2022 pausiert) und Hebelrisiko (bis 1:30). Details auf <a href="/strategies" style="color:var(--accent);font-weight:700">/strategies</a>.</p>`
+    },
+  };
+  const m = mitTxt[l] || mitTxt.en;
+  document.getElementById('lg-mit').innerHTML = `<h2 style="margin:0 0 8px;font-size:1.05rem">${m.h}</h2>${m.p}`;
   document.getElementById('lg-prov-grid').innerHTML = d.providers.map(p => `
     <article class="prov-card">
       <div class="prov-head">

@@ -143,10 +143,22 @@ python tests/smoke_test.py
 
 ---
 
-## Educational Disclaimer & Upstream Data Terms
+## Educational Disclaimer, Model Caveats & Upstream Data Terms
 
-Stock Market Tracker is strictly for **educational, research, and personal software engineering purposes**. Calculations, projections, and signals may contain errors and are **not financial advice**. Market data depends on publicly accessible third-party portals (`Yahoo Finance`, `TradingView`, `Deutsche Börse / Xetra`, `onvista`) and remains subject to their respective Terms of Use — see the built-in **`/legal`** page inside the app for summarized clauses and direct official links.
+Stock Market Tracker is strictly for **educational, research, and personal software engineering purposes**. Calculations, projections, and signals may contain errors and are **not financial advice**.
 
-## Credits
+> **Important caveats for the 4 adapted AI strategies** (from [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest), read full list in [docs/STRATEGIES.md](docs/STRATEGIES.md#assumptions-model-limitations--backtest-caveats) and inside `/strategies` & `/legal`):
+> - **A backtest is not a promise.** Three of the four original contest strategies used leverage (up to `1:30`), which can cause fast losses.
+> - **Fixed spreads, zero slippage & fee sensitivity** — doubling FX commission/spread sharply reduces small-edge results (negative near `4×`).
+> - **No dividends** on S&P 500 / `QQQ` benchmarks; **in-sample fitting** (2012–2020); **LLMs had post-2020 training text** despite no price series after 2020.
+> - **Gemini gap-down sizing risk** (limit checked on `Close`, order filled on next `Open`; rare `High == Low` day holds 3 days instead of 2).
+> - **Edges fade** — one of Claude's 3 contest trades stopped working in 2022 and was paused by its safety switch.
 
-Built with **Antigravity (Google DeepMind)** · Quantitative modules inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).
+Market data depends on publicly accessible third-party portals (`Yahoo Finance`, `TradingView`, `Deutsche Börse / Xetra`, `onvista`) and remains subject to their respective Terms of Use — see the built-in **`/legal`** page inside the app for summarized clauses and direct official links.
+
+## License & Credits
+
+Licensed under the **[MIT License](LICENSE)** (`Copyright (c) 2026 ostrowto`).
+Quantitative strategy concepts adapted from [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) (**MIT License**, `Copyright (c) 2026 Revelio-Trading`) — full third-party notice preserved in [LICENSE](LICENSE).
+
+Built with **Antigravity (Google DeepMind)**.

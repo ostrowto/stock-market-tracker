@@ -99,6 +99,13 @@
     <div class="play-grid" id="playbook-grid"></div>
   </section>
 
+  <!-- Assumptions & Model Limitations (Revelio-Trading/ai-trading-contest · MIT) -->
+  <section class="panel" id="caveats-sec" style="background:#fdf2de;border-color:#d8b468">
+    <h2 id="caveats-title" style="color:#6d4a00">⚠️ Important Assumptions &amp; Model Limitations (Read Before Trading Any Strategy)</h2>
+    <div class="sub" id="caveats-sub" style="color:#5c420c;margin-bottom:8px"></div>
+    <ul id="caveats-list" style="margin:0;padding-left:20px;font-size:.83rem;line-height:1.5;color:#3f3014"></ul>
+  </section>
+
   <!-- C++20 Quantitative Candle Projection Engine -->
   <section class="panel" id="cpp-sec">
     <div class="cpp-head-row">
@@ -550,6 +557,51 @@ const PLAYBOOKS = {
   }
 };
 
+const CAVEATS = {
+  en: {
+    title: '⚠️ Important Assumptions & Model Limitations (MIT · Revelio-Trading/ai-trading-contest)',
+    sub: 'A backtest is not a promise of future returns. In the original contest, 3 of 4 strategies used leverage (up to 1:30), where losses can accumulate fast. Keep these 8 limits in mind:',
+    items: [
+      '<strong>Fixed spreads &amp; zero slippage:</strong> the original test used one constant spread per market with no slippage; real spreads widen around opens, closes, and news.',
+      '<strong>Commission sensitivity:</strong> FX benchmark assumed $3.50/lot round-trip. Doubling commission &amp; spread cuts small-edge returns sharply (unprofitable around ~4× costs).',
+      '<strong>No dividends:</strong> S&amp;P 500 and QQQ benchmark lines were price-only (dividends would raise total returns).',
+      '<strong>LLM post-2020 knowledge:</strong> AIs received no post-2020 price series, but were trained on text written after 2020.',
+      '<strong>In-sample fitting (2012–2020):</strong> rules and <code>SIZE_TIMES</code> multipliers were calibrated on 2012–2020 data; only unseen out-of-sample results count.',
+      '<strong>Gemini gap-down &amp; zero-range edge case:</strong> position size limit is checked on prior <code>Close</code> but filled at next <code>Open</code> (a big gap down can exceed the limit); a rare <code>High == Low</code> day holds 3 days instead of 2.',
+      '<strong>Edges fade:</strong> one of Claude\'s three contest trades stopped working in 2022 and was paused by its safety switch.',
+      '<strong>Engine scope:</strong> the contest judge supported only market orders + stop-loss on one timeframe per strategy. This app runs strictly as educational paper analysis.',
+    ],
+  },
+  pl: {
+    title: '⚠️ Ważne założenia i ograniczenia modeli (MIT · Revelio-Trading/ai-trading-contest)',
+    sub: 'Backtest nie jest obietnicą przyszłych zysków. W oryginalnym konkursie 3 z 4 strategii korzystały z dźwigni (do 1:30), na której można szybko stracić kapitał. Pamiętaj o 8 zastrzeżeniach autora:',
+    items: [
+      '<strong>Stałe spready i brak poślizgu (slippage):</strong> test zakładał jeden stały spread na rynek bez poślizgu cenowego; w realnym handlu spready mocno rosną przy otwarciu/zamknięciu i danych makro.',
+      '<strong>Wrażliwość na prowizje:</strong> dla FX przyjęto $3.50/lot (round-trip). Podwojenie opłat obniża zysk strategii o małej przewadze (przy ~4× kosztach przestają zarabiać).',
+      '<strong>Brak dywidend:</strong> porównawcze wykresy S&amp;P 500 i QQQ obejmowały wyłącznie cenę (bez dywidend).',
+      '<strong>Wiedza modeli AI po 2020 r.:</strong> modele nie dostały świec po 2020 r., ale trenowano je na tekstach powstałych po 2020 r., więc znały ogólne wydarzenia historyczne.',
+      '<strong>Dopasowanie do lat treningowych (2012–2020):</strong> reguły i mnożniki <code>SIZE_TIMES</code> dobrano pod lata 2012–2020; liczą się wyłącznie dane niewidziane (out-of-sample).',
+      '<strong>Ryzyko luki cenowej u Gemini (gap-down):</strong> limit pozycji sprawdzany jest na <code>Close</code>, a zlecenie wchodzi na kolejnym <code>Open</code> — po dużej luce pozycja przekroczy limit; w rzadki dzień <code>High == Low</code> trwa 3 dni zamiast 2.',
+      '<strong>Przewagi zanikają:</strong> jedna z 3 transakcji Claude\'a przestała działać w 2022 r. i zatrzymał ją wyłącznik bezpieczeństwa (safety switch).',
+      '<strong>Ograniczenia testera:</strong> sędzia konkursowy obsługiwał tylko zlecenia rynkowe ze stop-lossem na jednym interwale. Ta aplikacja służy wyłącznie celom edukacyjnym (paper analysis).',
+    ],
+  },
+  de: {
+    title: '⚠️ Wichtige Annahmen & Modellgrenzen (MIT · Revelio-Trading/ai-trading-contest)',
+    sub: 'Ein Backtest ist kein Gewinnversprechen. Drei der vier Originalstrategien nutzten Hebel (bis 1:30). Beachten Sie diese 8 Einschränkungen:',
+    items: [
+      '<strong>Feste Spreads &amp; kein Slippage:</strong> konstante Spreads ohne Ausführungsrutsch; reale Spreads weiten sich bei Eröffnung/Schluss und News aus.',
+      '<strong>Gebührensensitivität:</strong> FX-Test mit $3.50/Lot Round-Trip; doppelte Kosten senken kleine Edges deutlich (ab ~4× unrentabel).',
+      '<strong>Keine Dividenden:</strong> S&amp;P 500 und QQQ wurden nur als Kursindex ohne Dividenden gemessen.',
+      '<strong>KI-Wissen nach 2020:</strong> keine Kursdaten nach 2020, aber Training auf Texten nach 2020.',
+      '<strong>In-Sample-Anpassung (2012–2020):</strong> Regeln und <code>SIZE_TIMES</code> wurden auf 2012–2020 kalibriert; nur Out-of-Sample zählt.',
+      '<strong>Gemini Gap-Down &amp; Zero-Range:</strong> Limit wird auf <code>Close</code> geprüft, Order am nächsten <code>Open</code> ausgeführt; seltener <code>High == Low</code>-Tag hält 3 statt 2 Tage.',
+      '<strong>Edges verblassen:</strong> einer von Claudes 3 Trades wurde 2022 vom Safety Switch pausiert.',
+      '<strong>Umfang:</strong> der Contest-Judge unterstützte nur Market-Orders mit Stop-Loss auf einem Zeitrahmen. Diese App dient ausschließlich Bildungszwecken.',
+    ],
+  },
+};
+
 function renderPlaybook() {
   const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
   const pb = PLAYBOOKS[lang] || PLAYBOOKS.en;
@@ -563,6 +615,11 @@ function renderPlaybook() {
       <div class="play-ex">${esc(c.ex)}</div>
     </article>
   `).join('');
+
+  const cv = CAVEATS[lang] || CAVEATS.en;
+  document.getElementById('caveats-title').textContent = cv.title;
+  document.getElementById('caveats-sub').textContent = cv.sub;
+  document.getElementById('caveats-list').innerHTML = cv.items.map(i => `<li style="margin-bottom:4px">${i}</li>`).join('');
 }
 
 window.addEventListener('smt:lang', renderPlaybook);

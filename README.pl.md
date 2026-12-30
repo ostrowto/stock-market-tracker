@@ -89,10 +89,22 @@ W repozytorium znajduje się **bezzależnościowy silnik C++20** (`candle_engine
 - **Kompilacja C++20:** `cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build`
 - **Testy:** `python tests/smoke_test.py`
 
-## Zastrzeżenie edukacyjne i źródła danych
+## Zastrzeżenie edukacyjne, ograniczenia modeli i źródła danych
 
-Aplikacja służy wyłącznie celom **edukacyjnym, analitycznym i badawczym** — obliczenia, projekcje i sygnały mogą się mylić i **nie stanowią porady inwestycyjnej**. Dane rynkowe zależą od publicznie dostępnych portali (`Yahoo Finance`, `TradingView`, `Deutsche Börse / Xetra`, `onvista`). Pełne podsumowanie oraz linki do oficjalnych regulaminów znajdują się w aplikacji na podstronie **`/legal`**.
+Aplikacja służy wyłącznie celom **edukacyjnym, analitycznym i badawczym** — obliczenia, projekcje i sygnały mogą się mylić i **nie stanowią porady inwestycyjnej**.
 
-## Autorstwo
+> **Ważne zastrzeżenia do 4 adaptowanych strategii AI** (na podstawie [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest), pełna lista w [docs/STRATEGIES.md](docs/STRATEGIES.md#assumptions-model-limitations--backtest-caveats) oraz w aplikacji na `/strategies` i `/legal`):
+> - **Backtest nie jest obietnicą przyszłych zysków.** W konkursie 3 z 4 strategii używały dźwigni (do `1:30`), na której można szybko stracić kapitał.
+> - **Stały spread, brak poślizgu i wrażliwość na prowizje** — podwojenie opłat obniża zysk strategii o małej przewadze (przy ~`4×` wyższych kosztach znika).
+> - **Brak dywidend** w benchmarkach S&P 500 / `QQQ`; **dopasowanie do lat 2012–2020** (in-sample); **modele AI znały teksty po 2020 r.** mimo braku cen po 2020 r.
+> - **Ryzyko luki cenowej u Gemini** (limit liczony na `Close`, realizacja na kolejnym `Open`; w rzadki dzień `High == Low` pozycja trwa 3 dni zamiast 2).
+> - **Przewagi zanikają** — jedna z 3 transakcji Claude'a przestała działać w 2022 r. i zatrzymał ją wyłącznik bezpieczeństwa.
 
-Tworzone we współpracy z **Antigravity (Google DeepMind)** · Inspirowane [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).
+Dane rynkowe zależą od publicznie dostępnych portali (`Yahoo Finance`, `TradingView`, `Deutsche Börse / Xetra`, `onvista`). Pełne podsumowanie oraz linki do oficjalnych regulaminów znajdują się w aplikacji na podstronie **`/legal`**.
+
+## Licencja i autorstwo
+
+Projekt udostępniany na **[Licencji MIT](LICENSE)** (`Copyright (c) 2026 ostrowto`).
+Koncepcje 4 strategii zaadaptowano z [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) (**Licencja MIT**, `Copyright (c) 2026 Revelio-Trading`) — pełna nota licencyjna znajduje się w pliku [LICENSE](LICENSE).
+
+Tworzone we współpracy z **Antigravity (Google DeepMind)**.

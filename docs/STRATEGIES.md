@@ -121,9 +121,24 @@ $$\text{Breakout Body Ratio} = \frac{|\text{Close} - \text{Open}|}{\text{High} -
 | --- | --- | --- |
 | **Morning prep before US open (15:00 PL)** | `/home` → **Pinned Charts** + Spotlight | Watch your ★ starred tickers and #1 intraday mover right at the top |
 | **Test if an afternoon rule actually pays fees** | `/strategies` → Module A | After-cost equity curve + Claude Safety Switch (`ACTIVE` / `PAUSED`) |
-| **Spot oversold dips across 58 global assets** | `/strategies` → Scanner (Fetch Yahoo Daily) | Sortable `IBS`, `ATR(20)%`, `2.5×ATR` stop & `SMA 50/150/200` lights |
+| **Spot oversold dips across 61 global assets** | `/strategies` → Scanner (Fetch Yahoo Daily) | Sortable `IBS`, `ATR(20)%`, `2.5×ATR` stop & `SMA 50/150/200` lights |
 | **Check German warrant leverage (`HEBEL`)** | `/details` on `RHM.DE` / `SAP.DE` | Live Onvista `CALL / PUT` count, P/C ratio & top Call/Put leverage |
 | **Verify daily data ingestion to MariaDB** | `/home` pill & `/synology` | Exact candles saved today (`1m/5m/15m/1h`), phone vs API split, logs |
+
+---
+
+## Assumptions, Model Limitations & Backtest Caveats
+
+> **Important:** The four strategy concepts adapted here come from [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) (MIT License). **Read these caveats before trusting any backtest result or model output.** A backtest is not a promise of future returns, and three of the four original contest strategies used leverage (up to `1:30`), which can cause rapid losses.
+
+1. **Fixed Spreads & Zero Slippage:** The original benchmark used one constant spread per market across every hour and year, with no slippage (stop-losses filled at exact stop price unless the market opened beyond it). Real spreads widen around opens, closes, and macro releases.
+2. **Commission Sensitivity:** The contest assumed `$3.50` per lot round-trip on FX. Doubling commissions and spreads materially reduces small-edge strategies (Claude dropped from higher returns to `+24.0% / +21.4%` annually, and stopped being profitable at roughly `4×` those costs). Always check your own broker's real fees.
+3. **Price-Only Benchmarks (No Dividends):** Both the S&P 500 comparison line and `QQQ` excluded dividends; total returns with dividends would be higher.
+4. **LLM Temporal Knowledge (Post-2020 Training Text):** Although the four AIs received no price series after 2020 and had no internet access during the contest, they were trained on text written after 2020 and therefore had general historical awareness of world events.
+5. **In-Sample Fitting (2012–2020 Training Years):** Each strategy and its `SIZE_TIMES` multiplier were chosen/calibrated on 2012–2020 data so they looked strong on that window. Only **unseen out-of-sample years** count.
+6. **Gap-Down Position-Sizing & Zero-Range Edge Case (Gemini):** Gemini checks its position-size limit using the **prior close**, while the order fills at the **next open**. After a sharp gap down, the filled position can exceed the intended size limit. In the rare case of a zero-range bar (`High == Low`), a Gemini trade can also last **three days instead of two**.
+7. **Edges Fade Over Time:** One of Claude's three contest trades stopped working in 2022 and had to be paused automatically by its safety switch. Statistical edges decay as regimes and market microstructure change.
+8. **Backtest Engine Scope & Leverage Risk:** The original contest judge (`judge.py`) only supported market orders with stop-losses on a single timeframe per strategy. Our **Stock Market Tracker** implementation is strictly **paper/educational analysis** (no live brokerage execution).
 
 ---
 
@@ -148,4 +163,4 @@ We tested adding **Crypto**, **Asia**, **Middle East**, **China (HKEX, SSE, NYSE
 
 ---
 
-*Built with **Antigravity (Google DeepMind)** · Inspired by [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest).*
+*Built with **Antigravity (Google DeepMind)** · Licensed under [MIT](../LICENSE) · Strategy concepts adapted from [Revelio-Trading/ai-trading-contest](https://github.com/Revelio-Trading/ai-trading-contest) (MIT, © 2026 Revelio-Trading).*
