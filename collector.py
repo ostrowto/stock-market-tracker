@@ -1483,15 +1483,17 @@ def _fetch_orange_pi_json(path, method="GET", body=None, timeout=5):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def initiate_pc_shutdown_handover():
+def initiate_pc_shutdown_handover(target="auto"):
     """
     Graceful Power-Off procedure executed from the laptop UI before turning the laptop off.
-    Stops local polling immediately, hands ownership back to Orange Pi, and returns baseline
-    so the UI can poll until Orange Pi CONFIRMS fresh live operation.
+    If an enabled phone is actively collecting (and target != 'orange_pi'), keeps the phone
+    as active source and verifies Orange Pi is ready as 24/7 companion/fallback.
+    Otherwise stops local polling and hands ownership back to Orange Pi.
     """
     global _shutdown_baseline
     _pc_shutdown_flag.set()
-    now_iso = utc_now_naive().isoformat(timespec="seconds") + "Z"
+    now_utc = utc_now_naive()
+    now_iso = now_utc.isoformat(timespec="seconds") + "Z"
     opi_before = None
     if ORANGE_PI_URL:
         try:
@@ -1501,12 +1503,33 @@ def initiate_pc_shutdown_handover():
 
     with _status_lock:
         _load_control_state_locked(force=True)
-        _control_state["active_source"] = "orange_pi"
-        _control_state["active_device_id"] = None
+        _prune_stale_phones_locked(now_utc)
+        local_phones = [p for p in _connected_phones.values() if p.get("enabled") and p.get("collecting")]
+        opi_phones = [p for p in ((opi_before or {}).get("connected_phones") or []) if p.get("enabled", True) and p.get("collecting")]
+        active_phones = local_phones or opi_phones
+        cur_src = _control_state.get("active_source", COLLECTOR_NODE)
+        if target == "auto":
+            chosen_target = "phone" if (cur_src == "phone" and active_phones) else "orange_pi"
+        elif target in ("phone", "orange_pi"):
+            chosen_target = target
+        else:
+            chosen_target = "orange_pi"
+
+        target_phone_name = (active_phones[0].get("device_name") if active_phones else None) or "Telefon"
+        if chosen_target == "phone":
+            # Keep active_source = 'phone' so the working phone continues feeding without interruption!
+            _control_state["active_source"] = "phone"
+        else:
+            _control_state["active_source"] = "orange_pi"
+            _control_state["active_device_id"] = None
+
         _shutdown_baseline = {
             "started_at": now_iso,
+            "target": chosen_target,
+            "target_phone_name": target_phone_name,
             "opi_cycle_count": int((opi_before or {}).get("cycle_count") or 0),
             "opi_last_cycle_at": (opi_before or {}).get("last_cycle_at"),
+            "last_ingest_at": (opi_before or {}).get("last_ingest_at") or collector_status.get("last_ingest_at"),
         }
     _persist_control_state()
 
@@ -1520,15 +1543,19 @@ def initiate_pc_shutdown_handover():
                 body={"enabled": False, "hostname": socket.gethostname()},
                 timeout=5,
             )
-            _fetch_orange_pi_json("/api/refresh", method="POST", body={}, timeout=4)
+            if chosen_target == "orange_pi":
+                _fetch_orange_pi_json("/api/refresh", method="POST", body={}, timeout=4)
             opi_notify_ok = True
         except Exception as exc:
             add_log("HANDOVER", f"Błąd powiadomienia Orange Pi podczas zamykania: {exc}", "ERROR")
 
-    add_log("HANDOVER", "Uruchomiono procedurę zamknięcia laptopa — przekazuję zbieranie na Orange Pi", "OK", "ok")
+    tgt_txt = f"telefon {target_phone_name}" if chosen_target == "phone" else "Orange Pi"
+    add_log("HANDOVER", f"Uruchomiono procedurę zamknięcia laptopa — zbieranie utrzymuje {tgt_txt}", "OK", "ok")
     return {
         "ok": True,
         "shutting_down": True,
+        "target": chosen_target,
+        "target_label": f"Telefon ({target_phone_name})" if chosen_target == "phone" else "Orange Pi",
         "orange_pi_url": ORANGE_PI_URL,
         "orange_pi_notified": opi_notify_ok,
         "baseline": _shutdown_baseline,
@@ -1538,24 +1565,70 @@ def initiate_pc_shutdown_handover():
 def get_pc_shutdown_confirmation():
     """Poll Orange Pi directly (server-side, no CORS issues) to confirm live collection after handover."""
     global _remote_orange_pi_status, _remote_synology_backup
+    base = _shutdown_baseline or {}
+    target = base.get("target") or "orange_pi"
     if not ORANGE_PI_URL:
+        if target == "phone":
+            st = get_collector_status()
+            phones = st.get("connected_phones") or []
+            p_alive = bool(st.get("phone_active") or any(p.get("collecting") for p in phones))
+            return {
+                "ok": True,
+                "confirmed": p_alive,
+                "target": "phone",
+                "target_label": base.get("target_phone_name") or "Telefon",
+                "orange_pi_state": st.get("state"),
+                "orange_pi_active_source": st.get("active_source"),
+                "orange_pi_energy_mode": st.get("energy_mode"),
+                "active_instruments": st.get("active_instruments") or 0,
+                "shutting_down": _pc_shutdown_flag.is_set(),
+            }
         return {"ok": False, "confirmed": False, "error": "Brak skonfigurowanego ORANGE_PI_URL w .env"}
     try:
         st = _fetch_orange_pi_json("/api/status", method="GET", timeout=5)
     except Exception as exc:
-        return {"ok": False, "confirmed": False, "error": f"Brak odpowiedzi z Orange Pi: {exc}"}
+        return {"ok": False, "confirmed": False, "target": target, "error": f"Brak odpowiedzi z Orange Pi: {exc}"}
 
     _remote_orange_pi_status = st
     if st.get("synology_backup"):
         _remote_synology_backup = st["synology_backup"]
 
-    base = _shutdown_baseline or {}
     act = st.get("active_source")
     e_mode = st.get("energy_mode")
     c_state = st.get("state")
     c_count = int(st.get("cycle_count") or 0)
     last_c = st.get("last_cycle_at")
     started_at = base.get("started_at") or ""
+
+    if target == "phone":
+        local_st = get_collector_status()
+        opi_phones = [p for p in (st.get("connected_phones") or []) if p.get("collecting")]
+        loc_phones = [p for p in (local_st.get("connected_phones") or []) if p.get("collecting")]
+        phone_alive = bool(st.get("phone_active") or local_st.get("phone_active") or opi_phones or loc_phones)
+        opi_ready = c_state in ("ready", "collecting")
+        confirmed = bool(phone_alive and opi_ready)
+        phone_name = (
+            (opi_phones[0].get("device_name") if opi_phones else None)
+            or (loc_phones[0].get("device_name") if loc_phones else None)
+            or base.get("target_phone_name")
+            or "Telefon"
+        )
+        return {
+            "ok": True,
+            "confirmed": confirmed,
+            "target": "phone",
+            "target_label": f"Telefon ({phone_name})",
+            "cycle_completed": confirmed,
+            "orange_pi_state": c_state,
+            "orange_pi_active_source": act,
+            "orange_pi_energy_mode": e_mode,
+            "orange_pi_cycle_count": c_count,
+            "orange_pi_last_cycle_at": last_c,
+            "orange_pi_message": st.get("message") or "",
+            "active_instruments": st.get("active_instruments") or 0,
+            "synology_backup": st.get("synology_backup"),
+            "shutting_down": _pc_shutdown_flag.is_set(),
+        }
 
     # Confirm genuinely: Orange Pi owns source, is NOT standby, AND either ran a fresh cycle or is actively collecting
     owns_source = act == "orange_pi" and e_mode != "standby"
@@ -1565,10 +1638,11 @@ def get_pc_shutdown_confirmation():
         or (last_c and started_at and last_c >= started_at)
     )
     confirmed = bool(owns_source and (cycle_progressed or c_state == "collecting"))
-    # Even better: distinguish "active_and_collecting" vs "cycle_completed"
     return {
         "ok": True,
         "confirmed": confirmed,
+        "target": "orange_pi",
+        "target_label": "Orange Pi",
         "cycle_completed": bool(owns_source and cycle_progressed),
         "orange_pi_state": c_state,
         "orange_pi_active_source": act,
@@ -2009,6 +2083,40 @@ def get_collector_status():
         except Exception:
             pass
 
+    # Prefer this node's live connected phone over stale foreign device_id/sync_info from shared DB
+    active_phone_obj = None
+    if phones:
+        matched = [p for p in phones if p.get("device_id") == active_device_id]
+        collecting_phones = [p for p in phones if p.get("collecting")]
+        active_phone_obj = (
+            matched[0] if matched
+            else (collecting_phones[0] if collecting_phones else phones[0])
+        )
+        if active_source == "phone" and active_phone_obj.get("device_id"):
+            active_device_id = active_phone_obj["device_id"]
+        if isinstance(last_sync_info, dict) and last_sync_info.get("device_id") not in {p.get("device_id") for p in phones}:
+            local_summary = active_phone_obj.get("sync_summary")
+            if local_summary:
+                last_sync_info = {
+                    "device_id": active_phone_obj.get("device_id"),
+                    "device_name": active_phone_obj.get("device_name"),
+                    "summary": local_summary,
+                    "synced_at": active_phone_obj.get("last_seen_at"),
+                }
+            else:
+                last_sync_info = None
+
+    # Compute logical handover target for "Zakończ pracę → ..." button
+    if active_source == "phone" and active_phone_obj and active_phone_obj.get("collecting"):
+        handover_target = "phone"
+        handover_target_label = f"Telefon ({active_phone_obj.get('device_name') or 'Stock Clock One'})"
+    elif ORANGE_PI_URL:
+        handover_target = "orange_pi"
+        handover_target_label = "Orange Pi"
+    else:
+        handover_target = "local"
+        handover_target_label = "Zamknij serwer"
+
     snap["seconds_since_phone_push"] = sec_since
     snap["phone_active"] = phone_active
     snap["phone_connected"] = bool(phones)
@@ -2022,6 +2130,9 @@ def get_collector_status():
     snap["orange_pi_url"] = ORANGE_PI_URL
     snap["active_source"] = active_source
     snap["active_device_id"] = active_device_id
+    snap["active_phone_name"] = active_phone_obj.get("device_name") if active_phone_obj else None
+    snap["handover_target"] = handover_target
+    snap["handover_target_label"] = handover_target_label
     snap["auto_switch"] = auto_switch
     snap["source_priority"] = source_priority
     snap["pending_switch"] = pending

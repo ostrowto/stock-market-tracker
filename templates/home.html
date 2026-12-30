@@ -298,6 +298,50 @@
     .mover-strip { display:flex; flex-wrap:wrap; gap:6px; font-size:.73rem; }
     .mv { background:var(--card); border:1px solid var(--line); border-radius:7px; padding:2px 6px; font-weight:700; }
 
+    /* Simulation / Paper-Trading Mode (Buy/Sell drawer per card) */
+    .sim-banner {
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
+      background:linear-gradient(135deg,#eef3fb,#e3ebf7); border:1.5px solid #6b8fc2;
+      border-radius:12px; padding:9px 13px; margin-bottom:10px; font-size:.82rem; color:#1d3557;
+    }
+    .sim-cur-pill { background:rgba(255,255,255,.78); border:1px solid rgba(45,95,165,.28); border-radius:8px; padding:3px 9px; font-weight:700; }
+    .sim-mode-btn.active { background:#2a5d9e !important; border-color:#2a5d9e !important; color:#fff !important; }
+    .card-link { display:flex; flex-direction:column; gap:10px; text-decoration:none; color:inherit; }
+    .sim-card-bar {
+      display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;
+      margin-top:4px; padding-top:8px; border-top:1px dashed #c8bba2;
+    }
+    .sim-btns { display:flex; gap:5px; }
+    .sim-btn {
+      border:1px solid transparent; border-radius:8px; padding:4px 12px; font-size:.75rem;
+      font-weight:800; cursor:pointer; letter-spacing:.02em; transition:filter .12s ease;
+    }
+    .sim-btn:hover { filter:brightness(.94); }
+    .sim-btn.buy { background:#2f7d42; color:#fff; }
+    .sim-btn.sell { background:#b3342a; color:#fff; }
+    .sim-btn.ghost { background:#fffdf8; color:var(--ink); border-color:var(--line); padding:4px 9px; }
+    .sim-mini-pnl { font-size:.72rem; font-weight:700; color:#1d3557; background:#e7effa; border:1px solid #b5cae8; border-radius:7px; padding:2px 7px; }
+    .sim-drawer {
+      margin-top:8px; padding:11px; border-radius:12px; background:#fffdf7;
+      border:1.5px solid #9bb4d8; display:flex; flex-direction:column; gap:8px; font-size:.78rem;
+    }
+    .sim-drawer-tabs { display:flex; gap:6px; align-items:center; justify-content:space-between; }
+    .sim-dtab { flex:1; border:1px solid var(--line); background:#f5efe0; color:var(--ink); border-radius:8px; padding:5px 8px; font-weight:800; cursor:pointer; font-size:.78rem; }
+    .sim-dtab.active.buy { background:#2f7d42; border-color:#2f7d42; color:#fff; }
+    .sim-dtab.active.sell { background:#b3342a; border-color:#b3342a; color:#fff; }
+    .sim-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+    .sim-field { display:flex; flex-direction:column; gap:2px; font-size:.7rem; color:var(--muted); font-weight:700; }
+    .sim-field input, .sim-field select {
+      border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:7px;
+      padding:5px 7px; font-size:.78rem; width:100%; box-sizing:border-box;
+    }
+    .sim-est { font-size:.73rem; color:#4f4334; background:#f5efe0; border-radius:7px; padding:5px 8px; }
+    .sim-bt-res { font-size:.74rem; padding:6px 8px; border-radius:8px; background:#eef7f0; border:1px solid #8dbb91; color:#1f4e28; }
+    .sim-bt-res.err { background:#fae6e4; border-color:#d9948e; color:#8e221b; }
+    .sim-ord-list { display:flex; flex-direction:column; gap:4px; border-top:1px dashed var(--line); padding-top:7px; max-height:165px; overflow-y:auto; }
+    .sim-ord-row { display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:.72rem; background:#f7f2e7; border-radius:7px; padding:4px 7px; flex-wrap:wrap; }
+    .smt-sys-deck { margin-bottom:11px; }
+
     canvas.spark { width:100%; height:56px; display:block; }
     .grid.cols-2 canvas.spark { height:74px; }
     .grid.cols-1 canvas.spark { height:98px; }
@@ -344,20 +388,19 @@
     </div>
   </div>
 
-  <!-- Collapsible & Sticky Control Deck -->
-  <div class="smt-deck" id="smt-deck">
+  <!-- Panel 1: System & Data Flow (App / Hardware / DB) -->
+  <div class="smt-deck smt-sys-deck" id="smt-sys-deck">
     <div class="smt-deck-bar">
-      <div class="smt-deck-summary" id="smt-deck-summary">
-        <strong data-i18n="deck_title">Controls</strong>
-        <span id="deck-sum-text">—</span>
+      <div class="smt-deck-summary">
+        <strong>System i przepływ danych</strong>
+        <span id="sys-sum-text">—</span>
         <span id="deck-prof-badge" style="display:none;background:#e8f3ea;color:#2f7d42;border:1px solid rgba(47,125,66,.35);border-radius:999px;padding:1px 8px;font-size:.71rem;font-weight:700"></span>
       </div>
       <div class="smt-deck-actions">
-        <button class="deck-btn" type="button" id="deck-sticky-btn" onclick="toggleDeckSticky()" title="Pin controls while scrolling">📌 <span data-i18n="deck_sticky">Sticky</span></button>
-        <button class="deck-btn" type="button" id="deck-collapse-btn" onclick="toggleDeckCollapse()">▾ <span data-i18n="deck_hide">Hide</span></button>
+        <button class="deck-btn" type="button" id="sys-collapse-btn" onclick="toggleSysDeckCollapse()">▾ <span data-i18n="deck_hide">Hide</span></button>
       </div>
     </div>
-    <div class="smt-deck-body" id="smt-deck-body">
+    <div class="smt-deck-body" id="smt-sys-deck-body">
   <!-- Compact Collapsible Data Flow Accordion -->
   <section class="ev-strip" id="ev-strip" aria-label="Data Flow">
     <div class="ev-head" onclick="toggleFlowAccordion()" role="button" tabindex="0">
@@ -396,7 +439,7 @@
         <div class="ev-ctrl-btns">
           <button type="button" class="ev-ctrl-btn primary" id="ev-btn-phone" onclick="switchCollectorSource('phone')" style="display:none">📱 Przełącz na telefon</button>
           <button type="button" class="ev-ctrl-btn warn" id="ev-btn-pc" onclick="switchCollectorSource('pc')" style="display:none">💻 Przełącz na PC</button>
-          <button type="button" class="ev-ctrl-btn" id="ev-btn-shutdown" onclick="startPcShutdownProcedure()" style="display:none;background:#8e221b;border-color:#8e221b;color:#fff" title="Bezpiecznie przekaż zbieranie na Orange Pi i poczekaj na potwierdzenie przed wyłączeniem laptopa">⏻ Zakończ pracę → Orange Pi</button>
+          <button type="button" class="ev-ctrl-btn" id="ev-btn-shutdown" onclick="startPcShutdownProcedure()" style="display:none;background:#8e221b;border-color:#8e221b;color:#fff" title="Bezpiecznie przekaż lub potwierdź aktywne zbieranie na dostępnym urządzeniu przed wyłączeniem laptopa">⏻ Zakończ pracę</button>
           <button type="button" class="ev-ctrl-btn" onclick="openQrPairModal()">📷 Połącz telefon (QR)</button>
           <a class="ev-ctrl-btn" href="/investor#handover-panel" style="text-decoration:none">⚙ Auto-switch</a>
         </div>
@@ -429,12 +472,29 @@
     </div>
   </section>
 
-  <a class="db-today-pill" id="db-today-pill" href="/synology">
+  <a class="db-today-pill" id="db-today-pill" href="/synology" style="margin-bottom:0">
     <span>🗄️ <strong data-i18n="today_db_lbl">Saved Today</strong>:</span>
     <span id="db-today-text">—</span>
   </a>
+    </div>
+  </div>
+
+  <!-- Panel 2: Markets & View Filters (Exchanges / Layout / Simulation) -->
+  <div class="smt-deck" id="smt-deck">
+    <div class="smt-deck-bar">
+      <div class="smt-deck-summary" id="smt-deck-summary">
+        <strong>Filtry giełdowe i widok</strong>
+        <span id="deck-sum-text">—</span>
+      </div>
+      <div class="smt-deck-actions">
+        <button class="deck-btn" type="button" id="deck-sticky-btn" onclick="toggleDeckSticky()" title="Pin controls while scrolling">📌 <span data-i18n="deck_sticky">Sticky</span></button>
+        <button class="deck-btn" type="button" id="deck-collapse-btn" onclick="toggleDeckCollapse()">▾ <span data-i18n="deck_hide">Hide</span></button>
+      </div>
+    </div>
+    <div class="smt-deck-body" id="smt-deck-body">
 
   <div class="pf-banner" id="pf-banner" style="display:none"></div>
+  <div class="sim-banner" id="sim-banner" style="display:none"></div>
 
   <div class="idx-strip" id="idx-strip"></div>
 
@@ -487,6 +547,7 @@
       </select>
       <button class="btn seg-btn" type="button" id="spot-toggle-btn" onclick="toggleSpotlight()" data-i18n="spot_btn">Spotlight</button>
       <button class="btn seg-btn pf-mode-btn" type="button" id="pf-mode-btn" onclick="togglePortfolioMode()">💼 <span data-i18n="pf_mode_lbl">Portfolio Mode</span></button>
+      <button class="btn seg-btn sim-mode-btn" type="button" id="sim-mode-btn" onclick="toggleSimModeHome()" title="Włącz / wyłącz tryb symulacyjny (pasek Buy / Sell pod każdym kaflem)">🧪 Symulacja</button>
     </div>
   </div>
     </div>
@@ -515,9 +576,13 @@ let currentChartStyle = localStorage.getItem('smt_chart_style') || 'bars';
 let currentSort = localStorage.getItem('smt_sort') || 'custom';
 let showSpotlight = (localStorage.getItem('smt_spotlight') ?? '1') === '1';
 let deckCollapsed = localStorage.getItem('smt_deck_collapsed') === '1';
+let sysDeckCollapsed = localStorage.getItem('smt_sys_deck_collapsed') === '1';
 let deckSticky = localStorage.getItem('smt_deck_sticky') === '1';
 let portfolioMode = localStorage.getItem('smt_pf_mode') === '1';
 let portfolioData = null;
+let simData = { enabled: false, orders: [], by_instrument_id: {}, totals_by_currency: {}, counts: { open: 0, pending: 0, closed: 0 } };
+let simOpenDrawerId = null;
+let simDrafts = {};
 let portfolioAuthNeeded = false;
 let activeProfile = null;
 let profilePrefsHydrated = false;
@@ -763,7 +828,17 @@ function renderEvFlow(collector) {
   if (btnPc) btnPc.style.display = 'none';
   const btnShutdown = document.getElementById('ev-btn-shutdown');
   if (btnShutdown) {
-    btnShutdown.style.display = (collectorNode === 'pc' && c.orange_pi_url) ? '' : 'none';
+    const hTarget = c.handover_target || (c.orange_pi_url ? 'orange_pi' : 'local');
+    const hLabel = c.handover_target_label || (hTarget === 'phone' ? 'Telefon' : 'Orange Pi');
+    btnShutdown.dataset.target = hTarget;
+    btnShutdown.dataset.label = hLabel;
+    btnShutdown.textContent = hTarget === 'local' ? '⏻ Zamknij serwer laptopa' : `⏻ Zakończ pracę → ${hLabel}`;
+    btnShutdown.style.display = (collectorNode === 'pc' && (c.orange_pi_url || hTarget === 'phone')) ? '' : 'none';
+  }
+  const sysSum = document.getElementById('sys-sum-text');
+  if (sysSum) {
+    const pTxt = phones.length ? ` · 📱 ${phones.map(p => p.device_name || 'Phone').join(', ')}` : '';
+    sysSum.textContent = `${srcNames[activeSource] || activeSource}${pTxt}`;
   }
 
   // Laptop compute consent banner
@@ -1185,7 +1260,19 @@ function renderSpotlight(items) {
     </div>`;
 }
 
+function toggleSysDeckCollapse() {
+  sysDeckCollapsed = !sysDeckCollapsed;
+  localStorage.setItem('smt_sys_deck_collapsed', sysDeckCollapsed ? '1' : '0');
+  syncControlButtons();
+}
+
 function syncControlButtons() {
+  const sysDeck = document.getElementById('smt-sys-deck');
+  if (sysDeck) {
+    sysDeck.classList.toggle('collapsed', sysDeckCollapsed);
+    const scb = document.getElementById('sys-collapse-btn');
+    if (scb) scb.innerHTML = sysDeckCollapsed ? `▸ <span>${t('deck_show')}</span>` : `▾ <span>${t('deck_hide')}</span>`;
+  }
   const deck = document.getElementById('smt-deck');
   if (deck) {
     deck.classList.toggle('collapsed', deckCollapsed);
@@ -1197,7 +1284,7 @@ function syncControlButtons() {
   }
   const sum = document.getElementById('deck-sum-text');
   if (sum) {
-    sum.textContent = `${currentMarket} · ${currentMode} · ${currentCols} col · ${currentChartStyle}${portfolioMode ? ' · 💼' : ''}`;
+    sum.textContent = `${currentMarket} · ${currentMode} · ${currentCols} col · ${currentChartStyle}${portfolioMode ? ' · 💼' : ''}${simData && simData.enabled ? ' · 🧪' : ''}`;
   }
   document.getElementById('m-session').classList.toggle('active', currentMode === 'session');
   document.getElementById('m-rolling').classList.toggle('active', currentMode === 'rolling');
@@ -1208,6 +1295,8 @@ function syncControlButtons() {
   document.getElementById('spot-toggle-btn').classList.toggle('active', showSpotlight);
   const pfBtn = document.getElementById('pf-mode-btn');
   if (pfBtn) pfBtn.classList.toggle('active', portfolioMode);
+  const simBtn = document.getElementById('sim-mode-btn');
+  if (simBtn) simBtn.classList.toggle('active', Boolean(simData && simData.enabled));
   const grid = document.getElementById('cards');
   grid.className = `grid cols-${currentCols}`;
 }
@@ -1239,9 +1328,31 @@ function renderPortfolioBanner() {
   el.innerHTML = `<div class="pf-chip-row"><strong>💼 ${prof.display_name || 'Portfolio'} (#${prof.slot_no || 1}) — ${t('pf_total_lbl')}:</strong> ${pills}</div><a class="btn" style="padding:4px 10px;font-size:.75rem" href="/investor">Manage →</a>`;
 }
 
+function renderSimBanner() {
+  const el = document.getElementById('sim-banner');
+  if (!el) return;
+  if (!simData || !simData.enabled) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  const cnt = simData.counts || { open: 0, pending: 0, closed: 0 };
+  const totals = Object.entries(simData.totals_by_currency || {});
+  const pills = totals.length
+    ? totals.map(([cur, v]) => {
+        const net = Number(v.realized_pnl || 0) + Number(v.unrealized_pnl || 0);
+        const cls = net >= 0 ? 'up' : 'down';
+        return `<span class="sim-cur-pill">${cur}: <strong class="${cls}">${net >= 0 ? '+' : ''}${net.toFixed(2)}</strong> <small>(otw: ${Number(v.unrealized_pnl || 0).toFixed(2)} · zamk: ${Number(v.realized_pnl || 0).toFixed(2)})</small></span>`;
+      }).join(' ')
+    : `<span>Kliknij <strong>Buy</strong> lub <strong>Sell</strong> pod dowolnym kaflem, aby złożyć zlecenie symulacyjne.</span>`;
+  el.style.display = 'flex';
+  el.innerHTML = `<div class="pf-chip-row"><strong>🧪 Tryb symulacyjny (otw: ${cnt.open} · oczek: ${cnt.pending} · zamk: ${cnt.closed}):</strong> ${pills}</div><a class="btn" style="padding:4px 10px;font-size:.75rem" href="/investor#sim-panel">Historia / Panel →</a>`;
+}
+
 function renderOverview() {
   syncControlButtons();
   renderPortfolioBanner();
+  renderSimBanner();
   if (!cachedData) return;
   const data = cachedData;
   const c = data.collector || {};
@@ -1320,33 +1431,54 @@ function renderOverview() {
         <span><strong>${Number(owned.market_value).toLocaleString(loc(), {minimumFractionDigits:2, maximumFractionDigits:2})} ${owned.currency}</strong> <span class="${owned.pnl_abs >= 0 ? 'up' : 'down'}">(${owned.pnl_abs >= 0 ? '+' : ''}${Number(owned.pnl_abs).toFixed(2)})</span></span>
       </div>` : '';
 
+    const simEnabled = Boolean(simData && simData.enabled);
+    const simOrders = (simEnabled && simData.by_instrument_id) ? (simData.by_instrument_id[String(inst.id)] || []) : [];
+    const simOpenCount = simOrders.filter(o => o.status === 'open').length;
+    const simPendCount = simOrders.filter(o => o.status === 'pending').length;
+    const simNet = simOrders.reduce((acc, o) => acc + Number(o.pnl_abs || 0), 0);
+    const simBadgeHtml = simOrders.length
+      ? `<span class="sim-mini-pnl">${simOpenCount ? 'Otw:' + simOpenCount : ''}${simPendCount ? ' Ocz:' + simPendCount : ''} <strong class="${simNet >= 0 ? 'up' : 'down'}">${simNet >= 0 ? '+' : ''}${simNet.toFixed(2)}</strong></span>`
+      : '';
+    const simBarHtml = simEnabled ? `
+      <div class="sim-card-bar">
+        <div class="sim-btns">
+          <button type="button" class="sim-btn buy" onclick="openSimDrawer(event, ${inst.id}, 'BUY')">BUY</button>
+          <button type="button" class="sim-btn sell" onclick="openSimDrawer(event, ${inst.id}, 'SELL')">SELL</button>
+        </div>
+        ${simBadgeHtml}
+      </div>
+      ${simOpenDrawerId === inst.id ? buildSimDrawerHtml(item, simOrders) : ''}` : '';
+
     return `
-      <a class="card ${isPinned ? 'is-pinned' : ''}" href="/instrument/${inst.id}?tf=1m&mode=${currentMode}">
-        <div class="card-top">
-          <div>
-            <div class="title">${inst.name}</div>
-            <div class="meta">${inst.symbol}${inst.isin ? ' · ' + inst.isin : ''} · idx: ${item.market ? item.market.index_name : '—'}</div>
+      <div class="card ${isPinned ? 'is-pinned' : ''}" data-card-id="${inst.id}">
+        <a class="card-link" href="/instrument/${inst.id}?tf=1m&mode=${currentMode}">
+          <div class="card-top">
+            <div>
+              <div class="title">${inst.name}</div>
+              <div class="meta">${inst.symbol}${inst.isin ? ' · ' + inst.isin : ''} · idx: ${item.market ? item.market.index_name : '—'}</div>
+            </div>
+            <div class="badges">
+              ${phoneBadge}
+              <span class="badge">${srcLabel(inst)}</span>
+              <button type="button" class="pin-btn ${isPinned ? 'pinned' : ''}" onclick="togglePin(event, ${inst.id})" title="${isPinned ? t('pin_remove') : t('pin_add')}" aria-label="${isPinned ? t('pin_remove') : t('pin_add')}">${isPinned ? '★' : '☆'}</button>
+            </div>
           </div>
-          <div class="badges">
-            ${phoneBadge}
-            <span class="badge">${srcLabel(inst)}</span>
-            <button type="button" class="pin-btn ${isPinned ? 'pinned' : ''}" onclick="togglePin(event, ${inst.id})" title="${isPinned ? t('pin_remove') : t('pin_add')}" aria-label="${isPinned ? t('pin_remove') : t('pin_add')}">${isPinned ? '★' : '☆'}</button>
+          <div class="price-row">
+            <div class="price">${latest ? fmtPrice(latest.close, latest.currency || inst.currency) : '—'}</div>
+            <span class="chg ${dirClass}">${chg !== null && chg !== undefined ? (chg >= 0 ? '▲ +' : '▼ ') + chg.toFixed(2) + '%' : '—'}</span>
           </div>
-        </div>
-        <div class="price-row">
-          <div class="price">${latest ? fmtPrice(latest.close, latest.currency || inst.currency) : '—'}</div>
-          <span class="chg ${dirClass}">${chg !== null && chg !== undefined ? (chg >= 0 ? '▲ +' : '▼ ') + chg.toFixed(2) + '%' : '—'}</span>
-        </div>
-        ${ownedHtml}
-        ${moverBadges}
-        <canvas class="spark" data-id="${inst.id}"></canvas>
-        ${richHtml}
-        <div class="tf-grid">${pills}</div>
-        <div class="foot">
-          <span>1m: <strong>${item.timeframes['1m'].window_count}</strong> (${t('home_archive_hint')}: ${item.timeframes['1m'].total_count})</span>
-          <span>Vol 1m: <strong>${fmtVol(item.timeframes['1m'].total_volume)}</strong></span>
-        </div>
-      </a>`;
+          ${ownedHtml}
+          ${moverBadges}
+          <canvas class="spark" data-id="${inst.id}"></canvas>
+          ${richHtml}
+          <div class="tf-grid">${pills}</div>
+          <div class="foot">
+            <span>1m: <strong>${item.timeframes['1m'].window_count}</strong> (${t('home_archive_hint')}: ${item.timeframes['1m'].total_count})</span>
+            <span>Vol 1m: <strong>${fmtVol(item.timeframes['1m'].total_volume)}</strong></span>
+          </div>
+        </a>
+        ${simBarHtml}
+      </div>`;
   };
 
   const pinnedItems = filtered.filter(it => Boolean(it.instrument.pinned));
@@ -1481,13 +1613,247 @@ function updateViewScopeLabels(counts) {
   if (a) a.textContent = `Wszystkie (${counts.all ?? 0})`;
 }
 
+async function loadSimStatus() {
+  try {
+    const res = await fetch('/api/sim/status');
+    if (res.ok) {
+      simData = await res.json();
+      localStorage.setItem('smt_sim_mode', simData.enabled ? '1' : '0');
+    }
+  } catch (e) {}
+}
+
+async function toggleSimModeHome() {
+  const next = !(simData && simData.enabled);
+  try {
+    const res = await fetch('/api/sim/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: next }),
+    });
+    if (res.ok) {
+      simData = await res.json();
+      if (!simData.enabled) simOpenDrawerId = null;
+      renderOverview();
+    }
+  } catch (e) {}
+}
+
+function getSimDraft(instId, defaultSide = 'BUY', curPrice = 0) {
+  if (!simDrafts[instId]) {
+    simDrafts[instId] = {
+      side: defaultSide,
+      size_mode: 'amount',
+      amount: '1000',
+      entry_mode: 'market',
+      target_price: curPrice ? String(Number(curPrice).toFixed(2)) : '',
+      scheduled_at: '',
+      exit_scheduled_at: '',
+      take_profit_price: '',
+      stop_loss_price: '',
+      bt_html: '',
+      msg: '',
+    };
+  }
+  return simDrafts[instId];
+}
+
+function openSimDrawer(ev, instId, side) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  const item = cachedData && (cachedData.items || []).find(x => x.instrument.id === instId);
+  const cp = item && item.latest ? Number(item.latest.close || 0) : 0;
+  if (simOpenDrawerId === instId && simDrafts[instId] && simDrafts[instId].side === side) {
+    simOpenDrawerId = null;
+  } else {
+    simOpenDrawerId = instId;
+    const d = getSimDraft(instId, side, cp);
+    d.side = side;
+    if (!d.target_price && cp) d.target_price = String(cp.toFixed(2));
+  }
+  renderOverview();
+}
+
+function updateSimDraft(instId, key, val) {
+  const d = getSimDraft(instId);
+  d[key] = val;
+  if (key === 'side' || key === 'size_mode' || key === 'entry_mode') {
+    renderOverview();
+  } else if (key === 'amount') {
+    const estEl = document.getElementById(`sim-est-${instId}`);
+    const item = cachedData && (cachedData.items || []).find(x => x.instrument.id === instId);
+    const cp = item && item.latest ? Number(item.latest.close || 0) : 0;
+    if (estEl && cp > 0) {
+      const a = Number(val || 0);
+      estEl.textContent = d.size_mode === 'amount'
+        ? `Szacunkowo: ${a > 0 ? (a / cp).toFixed(4) : '0'} szt. po ${cp.toFixed(2)}`
+        : `Szacunkowa wartość: ${a > 0 ? (a * cp).toFixed(2) : '0.00'}`;
+    }
+  }
+}
+
+function buildSimDrawerHtml(item, orders) {
+  const inst = item.instrument;
+  const cp = item.latest ? Number(item.latest.close || 0) : 0;
+  const cur = (item.latest && item.latest.currency) || inst.currency || 'USD';
+  const d = getSimDraft(inst.id, 'BUY', cp);
+  const a = Number(d.amount || 0);
+  const estTxt = cp > 0
+    ? (d.size_mode === 'amount'
+      ? `Szacunkowo: ${a > 0 ? (a / cp).toFixed(4) : '0'} szt. po ${cp.toFixed(2)} ${cur}`
+      : `Szacunkowa wartość: ${a > 0 ? (a * cp).toFixed(2) : '0.00'} ${cur}`)
+    : 'Brak aktualnego kursu';
+  const showTarget = d.entry_mode === 'price_drop' || d.entry_mode === 'price_rise';
+  const showSched = d.entry_mode === 'scheduled';
+  const ordHtml = orders.length
+    ? `<div class="sim-ord-list">${orders.map(o => {
+        const pnl = o.pnl_abs !== null && o.pnl_abs !== undefined ? Number(o.pnl_abs) : null;
+        const pCls = pnl !== null ? (pnl >= 0 ? 'up' : 'down') : '';
+        return `<div class="sim-ord-row">
+          <span><strong>${o.side}</strong> ${o.status} · ${o.units ? Number(o.units).toFixed(4) + ' szt.' : o.amount_input + ' ' + o.currency} ${o.entry_price ? '@ ' + Number(o.entry_price).toFixed(2) : ''}</span>
+          <span>
+            ${pnl !== null ? `<strong class="${pCls}">${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} ${o.currency} (${Number(o.pnl_pct || 0).toFixed(2)}%)</strong>` : ''}
+            ${o.status === 'open' ? `<button type="button" class="sim-btn sell" style="padding:2px 6px;font-size:.68rem;margin-left:4px" onclick="closeSimOrderHome(event, ${o.id})">Sell</button>` : ''}
+            <button type="button" class="sim-btn ghost" style="padding:2px 5px;font-size:.68rem;margin-left:3px" onclick="deleteSimOrderHome(event, ${o.id})">✕</button>
+          </span>
+        </div>`;
+      }).join('')}</div>`
+    : '';
+
+  return `<div class="sim-drawer" onclick="event.stopPropagation()">
+    <div class="sim-drawer-tabs">
+      <button type="button" class="sim-dtab ${d.side === 'BUY' ? 'active buy' : ''}" onclick="updateSimDraft(${inst.id}, 'side', 'BUY')">BUY (Kupno)</button>
+      <button type="button" class="sim-dtab ${d.side === 'SELL' ? 'active sell' : ''}" onclick="updateSimDraft(${inst.id}, 'side', 'SELL')">SELL (Sprzedaż)</button>
+      <button type="button" class="sim-btn ghost" onclick="simOpenDrawerId=null;renderOverview()" title="Zwiń">✕</button>
+    </div>
+    <div class="sim-grid">
+      <label class="sim-field">Wielkość
+        <select onchange="updateSimDraft(${inst.id}, 'size_mode', this.value)">
+          <option value="amount" ${d.size_mode === 'amount' ? 'selected' : ''}>Kwota (${cur})</option>
+          <option value="units" ${d.size_mode === 'units' ? 'selected' : ''}>Ilość jednostek</option>
+        </select>
+      </label>
+      <label class="sim-field">${d.size_mode === 'amount' ? 'Kwota (' + cur + ')' : 'Ilość szt.'}
+        <input type="number" step="any" min="0" value="${d.amount}" oninput="updateSimDraft(${inst.id}, 'amount', this.value)">
+      </label>
+      <label class="sim-field" style="grid-column:1/-1">Warunek wejścia
+        <select onchange="updateSimDraft(${inst.id}, 'entry_mode', this.value)">
+          <option value="market" ${d.entry_mode === 'market' ? 'selected' : ''}>Natychmiast (Market)</option>
+          <option value="scheduled" ${d.entry_mode === 'scheduled' ? 'selected' : ''}>O określonej godzinie (data/czas)</option>
+          <option value="price_drop" ${d.entry_mode === 'price_drop' ? 'selected' : ''}>Gdy kurs spadnie do (≤)</option>
+          <option value="price_rise" ${d.entry_mode === 'price_rise' ? 'selected' : ''}>Gdy kurs wzrośnie do (≥)</option>
+        </select>
+      </label>
+      ${showTarget ? `<label class="sim-field" style="grid-column:1/-1">Cena warunku (${cur})
+        <input type="number" step="any" min="0" value="${d.target_price}" oninput="updateSimDraft(${inst.id}, 'target_price', this.value)">
+      </label>` : ''}
+      ${showSched ? `<label class="sim-field" style="grid-column:1/-1">Godzina wejścia (Buy/Sell)
+        <input type="datetime-local" value="${d.scheduled_at}" oninput="updateSimDraft(${inst.id}, 'scheduled_at', this.value)">
+      </label>` : ''}
+      <label class="sim-field" style="grid-column:1/-1">Auto-zamknięcie o godzinie (opcjonalnie)
+        <input type="datetime-local" value="${d.exit_scheduled_at}" oninput="updateSimDraft(${inst.id}, 'exit_scheduled_at', this.value)">
+      </label>
+      <label class="sim-field">Take Profit (≥ ${cur})
+        <input type="number" step="any" min="0" placeholder="opcj." value="${d.take_profit_price}" oninput="updateSimDraft(${inst.id}, 'take_profit_price', this.value)">
+      </label>
+      <label class="sim-field">Stop Loss (≤ ${cur})
+        <input type="number" step="any" min="0" placeholder="opcj." value="${d.stop_loss_price}" oninput="updateSimDraft(${inst.id}, 'stop_loss_price', this.value)">
+      </label>
+    </div>
+    <div class="sim-est" id="sim-est-${inst.id}">${estTxt}</div>
+    ${d.bt_html || ''}
+    ${d.msg ? `<div style="font-size:.73rem;font-weight:700;color:#1f4e28">${d.msg}</div>` : ''}
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button type="button" class="sim-btn ${d.side === 'BUY' ? 'buy' : 'sell'}" style="flex:1" onclick="submitSimOrder(event, ${inst.id})">✓ Złóż zlecenie ${d.side}</button>
+      <button type="button" class="sim-btn ghost" onclick="runSimBacktest(event, ${inst.id})">🧮 Przelicz czas</button>
+    </div>
+    ${ordHtml}
+  </div>`;
+}
+
+async function submitSimOrder(ev, instId) {
+  ev.preventDefault(); ev.stopPropagation();
+  const d = getSimDraft(instId);
+  const res = await fetch('/api/sim/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      instrument_id: instId,
+      side: d.side,
+      size_mode: d.size_mode,
+      amount: Number(d.amount || 0),
+      entry_mode: d.entry_mode,
+      target_price: d.target_price,
+      scheduled_at: d.scheduled_at,
+      exit_scheduled_at: d.exit_scheduled_at,
+      take_profit_price: d.take_profit_price,
+      stop_loss_price: d.stop_loss_price,
+    }),
+  });
+  const body = await res.json();
+  if (!res.ok || !body.ok) {
+    d.bt_html = `<div class="sim-bt-res err">${body.error || 'Błąd zapisu zlecenia'}</div>`;
+  } else {
+    d.bt_html = '';
+    d.msg = `✓ Zapisano zlecenie #${body.order.id} (${body.order.status})`;
+    await loadSimStatus();
+  }
+  renderOverview();
+}
+
+async function runSimBacktest(ev, instId) {
+  ev.preventDefault(); ev.stopPropagation();
+  const d = getSimDraft(instId);
+  const res = await fetch('/api/sim/backtest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      instrument_id: instId,
+      side: d.side,
+      size_mode: d.size_mode,
+      amount: Number(d.amount || 0),
+      scheduled_at: d.scheduled_at,
+      exit_scheduled_at: d.exit_scheduled_at,
+    }),
+  });
+  const b = await res.json();
+  if (!res.ok || !b.ok) {
+    d.bt_html = `<div class="sim-bt-res err">${b.error || 'Brak danych do symulacji'}</div>`;
+  } else {
+    const cls = b.pnl_abs >= 0 ? 'up' : 'down';
+    const tin = new Date(b.entry_at).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' });
+    const tout = new Date(b.exit_at).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' });
+    d.bt_html = `<div class="sim-bt-res"><strong>Symulacja (bez prowizji):</strong> ${b.side} @ <strong>${b.entry_price}</strong> (${tin}) → ${b.exit_price} (${tout})<br>Ilość: ${b.units} · Wynik: <strong class="${cls}">${b.pnl_abs >= 0 ? '+' : ''}${b.pnl_abs} ${b.currency} (${b.pnl_pct >= 0 ? '+' : ''}${b.pnl_pct}%)</strong></div>`;
+  }
+  renderOverview();
+}
+
+async function closeSimOrderHome(ev, orderId) {
+  ev.preventDefault(); ev.stopPropagation();
+  await fetch(`/api/sim/orders/${orderId}/close`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  await loadSimStatus();
+  renderOverview();
+}
+
+async function deleteSimOrderHome(ev, orderId) {
+  ev.preventDefault(); ev.stopPropagation();
+  await fetch(`/api/sim/orders/${orderId}`, { method: 'DELETE' });
+  await loadSimStatus();
+  renderOverview();
+}
+
 async function loadOverview() {
   const res = await fetch('/api/overview?mode=' + currentMode + '&view=' + currentViewScope);
   cachedData = await res.json();
   updateViewScopeLabels(cachedData.view_counts);
   hydrateProfilePrefs(cachedData.active_profile || null);
-  await loadPortfolioOverlay();
-  renderOverview();
+  await Promise.all([loadPortfolioOverlay(), loadSimStatus()]);
+  const editingSim = simOpenDrawerId !== null && Boolean(document.querySelector('.sim-drawer input:focus, .sim-drawer select:focus'));
+  if (!editingSim) {
+    renderOverview();
+  } else {
+    renderEvFlow(cachedData.collector || {});
+    renderSimBanner();
+  }
   loadTodayDbStats();
 }
 
@@ -1600,6 +1966,10 @@ async function startPcShutdownProcedure() {
   const timer = document.getElementById('sd-timer');
   const details = document.getElementById('sd-details');
   const exitBtn = document.getElementById('sd-exit-btn');
+  const btnEl = document.getElementById('ev-btn-shutdown');
+  const chosenTarget = (btnEl && btnEl.dataset.target) || 'auto';
+  const chosenLabel = (btnEl && btnEl.dataset.label) || (chosenTarget === 'phone' ? 'Telefon' : 'Orange Pi');
+  const isPhone = chosenTarget === 'phone';
   if (!m) return;
   if (_shutdownPollTimer) clearInterval(_shutdownPollTimer);
   if (_shutdownTickTimer) clearInterval(_shutdownTickTimer);
@@ -1608,27 +1978,38 @@ async function startPcShutdownProcedure() {
   box.style.borderColor = '#d4a12f';
   box.style.background = '#fbf6e8';
   title.style.color = '#6b4b00';
-  title.textContent = '⏳ Przekazuję zbieranie danych na Orange Pi…';
-  status.textContent = 'Krok 1/2: Zatrzymuję pobieranie na laptopie i budzę Orange Pi Zero 3…';
+  title.textContent = isPhone
+    ? `⏳ Potwierdzam ciągłość zbierania na ${chosenLabel}…`
+    : '⏳ Przekazuję zbieranie danych na Orange Pi…';
+  status.textContent = isPhone
+    ? `Krok 1/2: Zatrzymuję pobieranie na laptopie — ${chosenLabel} zostaje głównym źródłem danych…`
+    : 'Krok 1/2: Zatrzymuję pobieranie na laptopie i budzę Orange Pi Zero 3…';
   details.textContent = '';
   timer.textContent = 'Odliczanie potwierdzenia: 0 s';
   exitBtn.style.display = 'none';
 
   _shutdownTickTimer = setInterval(() => {
     _shutdownSec += 1;
-    timer.textContent = `Oczekiwanie na potwierdzenie z Orange Pi: ${_shutdownSec} s`;
+    timer.textContent = `Oczekiwanie na potwierdzenie (${chosenLabel}): ${_shutdownSec} s`;
   }, 1000);
 
   try {
-    const r = await fetch('/api/ingest/pc-shutdown', { method: 'POST' });
+    const r = await fetch('/api/ingest/pc-shutdown', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: chosenTarget }),
+    });
     const d = await r.json();
     if (!r.ok || !d.ok) {
       status.textContent = 'Błąd uruchomienia procedury: ' + (d.error || r.status);
       return;
     }
-    status.textContent = d.orange_pi_notified
-      ? 'Krok 2/2: Wysłano sygnał do Orange Pi — czekam aż potwierdzi aktywne pobieranie…'
-      : 'Krok 2/2: Przełączono bazę — czekam na odpowiedź z Orange Pi…';
+    const finalLbl = d.target_label || chosenLabel;
+    status.textContent = d.target === 'phone'
+      ? `Krok 2/2: ${finalLbl} utrzymuje zbieranie — potwierdzam stan…`
+      : (d.orange_pi_notified
+        ? 'Krok 2/2: Wysłano sygnał do Orange Pi — czekam aż potwierdzi aktywne pobieranie…'
+        : 'Krok 2/2: Przełączono bazę — czekam na odpowiedź z Orange Pi…');
   } catch (e) {
     status.textContent = 'Błąd połączenia z lokalnym serwerem: ' + e;
     return;
@@ -1644,18 +2025,23 @@ async function startPcShutdownProcedure() {
         box.style.borderColor = '#2f7d42';
         box.style.background = '#eaf6ec';
         title.style.color = '#1d562c';
-        title.textContent = '✅ Bezpiecznie! Orange Pi przejął zbieranie danych.';
-        status.textContent = 'Możesz teraz zamknąć aplikację i normalnie wyłączyć laptop (Power Off).';
+        const lbl = s.target_label || chosenLabel;
+        title.textContent = s.target === 'phone'
+          ? `✅ Bezpiecznie! ${lbl} zbiera dane dalej.`
+          : '✅ Bezpiecznie! Orange Pi przejął zbieranie danych.';
+        status.textContent = s.target === 'phone'
+          ? 'Możesz teraz zamknąć aplikację i wyłączyć laptop. Telefon wysyła kursy, a Orange Pi pilnuje kopii i reszty walorów (w tym BTC).'
+          : 'Możesz teraz zamknąć aplikację i normalnie wyłączyć laptop (Power Off).';
         timer.textContent = `Potwierdzono w ${_shutdownSec} s`;
-        details.textContent = `Orange Pi: ${s.orange_pi_state} • źródło: ${s.orange_pi_active_source} • tryb: ${s.orange_pi_energy_mode} • cykl #${s.orange_pi_cycle_count} • instrumenty: ${s.active_instruments}`;
+        details.textContent = `Cel: ${lbl} • Orange Pi: ${s.orange_pi_state || '—'} • źródło: ${s.orange_pi_active_source || '—'} • instrumenty: ${s.active_instruments || '—'}`;
         exitBtn.style.display = '';
       } else if (s.error) {
-        status.textContent = 'Czekam na Orange Pi… (' + s.error + ')';
+        status.textContent = `Czekam na potwierdzenie… (${s.error})`;
       } else {
         details.textContent = `Orange Pi: ${s.orange_pi_state || '—'} · źródło: ${s.orange_pi_active_source || '—'} · tryb: ${s.orange_pi_energy_mode || '—'}`;
       }
     } catch (e) {
-      status.textContent = 'Sprawdzam Orange Pi…';
+      status.textContent = 'Sprawdzam status…';
     }
   }, 1500);
 }

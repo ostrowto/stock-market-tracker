@@ -9,7 +9,7 @@ import time as py_time
 import zipfile
 import calendar as py_calendar
 from collections import defaultdict
-from datetime import date as py_date, datetime, timezone
+from datetime import date as py_date, datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, session
@@ -80,6 +80,7 @@ from models import (
     DAX_ISINS,
     DEFAULT_INSTRUMENTS,
     GLOBAL_BROKERS,
+    AppSetting,
     Candle,
     Instrument,
     InvestorPosition,
@@ -88,6 +89,7 @@ from models import (
     PatternScanRun,
     PatternScanSignal,
     SessionLocal,
+    SimOrder,
     hash_pin,
     init_database,
     restore_default_instruments,
@@ -792,7 +794,9 @@ def api_ingest_dismiss_pc_prompt():
 
 @app.route("/api/ingest/pc-shutdown", methods=["POST"])
 def api_ingest_pc_shutdown():
-    res = initiate_pc_shutdown_handover()
+    body = request.get_json(silent=True) or {}
+    target = str(body.get("target") or "auto").strip().lower()
+    res = initiate_pc_shutdown_handover(target=target)
     with _overview_cache_lock:
         _overview_cache.clear()
     return jsonify(res)
@@ -4201,6 +4205,485 @@ def start_background_collector():
         hb = threading.Thread(target=pc_heartbeat_loop, name="pc-heartbeat", daemon=True)
         hb.start()
     return t
+
+
+# ---------------------------------------------------------------------------
+# Simulation / Paper-Trading Mode (Buy/Sell with scheduled time & triggers)
+# ---------------------------------------------------------------------------
+SIM_CONFIG_KEY = "sim_mode_config"
+
+
+def _sim_active_profile_id():
+    return int(session.get("active_profile_id") or session.get("investor_profile_id") or 1)
+
+
+def _sim_is_enabled(db):
+    row = db.query(AppSetting).filter(AppSetting.key == SIM_CONFIG_KEY).first()
+    if not row:
+        return False
+    try:
+        return bool(json.loads(row.value_json or "{}").get("enabled", False))
+    except Exception:
+        return False
+
+
+def _sim_set_enabled(db, enabled):
+    now = utc_now_naive()
+    row = db.query(AppSetting).filter(AppSetting.key == SIM_CONFIG_KEY).first()
+    val = json.dumps({"enabled": bool(enabled), "updated_at": to_iso_utc(now)})
+    if row:
+        row.value_json = val
+        row.updated_at = now
+    else:
+        db.add(AppSetting(key=SIM_CONFIG_KEY, value_json=val, updated_at=now))
+    db.commit()
+
+
+def _parse_sim_dt_to_utc_naive(raw):
+    """Parse HTML datetime-local (assumed Europe/Warsaw) or ISO UTC string into UTC naive datetime."""
+    if not raw:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    try:
+        if s.endswith("Z"):
+            return datetime.fromisoformat(s[:-1]).replace(tzinfo=None)
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is not None:
+            return dt.astimezone(timezone.utc).replace(tzinfo=None)
+        # Interpret naive HTML datetime-local as Europe/Warsaw local time
+        try:
+            from zoneinfo import ZoneInfo
+            return dt.replace(tzinfo=ZoneInfo("Europe/Warsaw")).astimezone(timezone.utc).replace(tzinfo=None)
+        except Exception:
+            # Fallback CET/CEST approximation
+            return dt - timedelta(hours=1)
+    except Exception:
+        return None
+
+
+def _sim_latest_price(db, instrument_id):
+    c = (
+        db.query(Candle)
+        .filter(Candle.instrument_id == instrument_id, Candle.timeframe == "1m", Candle.close.isnot(None))
+        .order_by(Candle.bucket_start.desc())
+        .first()
+    )
+    if not c:
+        c = (
+            db.query(Candle)
+            .filter(Candle.instrument_id == instrument_id, Candle.close.isnot(None))
+            .order_by(Candle.bucket_start.desc())
+            .first()
+        )
+    if not c:
+        return None, None, None
+    return float(c.close), c.bucket_start, c.currency
+
+
+def _sim_nearest_candle(db, instrument_id, target_utc):
+    """Find the closest candle at or after target_utc (or nearest prior within available history)."""
+    for tf in ("1m", "5m", "15m", "1h"):
+        c_after = (
+            db.query(Candle)
+            .filter(
+                Candle.instrument_id == instrument_id,
+                Candle.timeframe == tf,
+                Candle.bucket_start >= target_utc,
+                Candle.close.isnot(None),
+            )
+            .order_by(Candle.bucket_start.asc())
+            .first()
+        )
+        c_before = (
+            db.query(Candle)
+            .filter(
+                Candle.instrument_id == instrument_id,
+                Candle.timeframe == tf,
+                Candle.bucket_start <= target_utc,
+                Candle.close.isnot(None),
+            )
+            .order_by(Candle.bucket_start.desc())
+            .first()
+        )
+        if c_after and c_before:
+            d_after = abs((c_after.bucket_start - target_utc).total_seconds())
+            d_before = abs((target_utc - c_before.bucket_start).total_seconds())
+            return c_after if d_after <= d_before else c_before
+        if c_after:
+            return c_after
+        if c_before:
+            return c_before
+    return None
+
+
+def _sim_compute_pnl(order, mark_price):
+    if not order.entry_price or not mark_price or not order.units:
+        return 0.0, 0.0
+    if order.side == "BUY":
+        pnl = (float(mark_price) - float(order.entry_price)) * float(order.units)
+    else:
+        # Simulated short / sell-side reference
+        pnl = (float(order.entry_price) - float(mark_price)) * float(order.units)
+    basis = float(order.entry_price) * float(order.units)
+    pct = (pnl / basis * 100.0) if basis > 0 else 0.0
+    return round(pnl, 4), round(pct, 3)
+
+
+def _sim_eval_single_order(db, order, now_utc, price_cache):
+    changed = False
+    inst_id = int(order.instrument_id)
+    if inst_id not in price_cache:
+        price_cache[inst_id] = _sim_latest_price(db, inst_id)
+    cur_price, cur_ts, _ = price_cache[inst_id]
+
+    if order.status == "pending":
+        fill_price = None
+        fill_at = None
+        if order.entry_mode == "market" and cur_price:
+            fill_price, fill_at = cur_price, cur_ts or now_utc
+        elif order.entry_mode == "scheduled" and order.scheduled_at and order.scheduled_at <= now_utc:
+            c = _sim_nearest_candle(db, inst_id, order.scheduled_at)
+            if c and c.close:
+                fill_price, fill_at = float(c.close), c.bucket_start
+            elif cur_price:
+                fill_price, fill_at = cur_price, cur_ts or now_utc
+        elif order.entry_mode == "price_drop" and order.target_price and cur_price and cur_price <= float(order.target_price):
+            fill_price, fill_at = cur_price, cur_ts or now_utc
+        elif order.entry_mode == "price_rise" and order.target_price and cur_price and cur_price >= float(order.target_price):
+            fill_price, fill_at = cur_price, cur_ts or now_utc
+
+        if fill_price and fill_price > 0:
+            order.entry_price = fill_price
+            order.entry_at = fill_at
+            if order.size_mode == "amount":
+                order.units = round(float(order.amount_input) / fill_price, 8)
+            else:
+                order.units = float(order.amount_input)
+            order.status = "open"
+            order.updated_at = now_utc
+            changed = True
+
+    if order.status == "open" and order.entry_price:
+        exit_price = None
+        exit_at = None
+        exit_reason = None
+
+        if order.exit_scheduled_at and order.exit_scheduled_at <= now_utc:
+            c = _sim_nearest_candle(db, inst_id, order.exit_scheduled_at)
+            if c and c.close:
+                exit_price, exit_at, exit_reason = float(c.close), c.bucket_start, "scheduled"
+            elif cur_price:
+                exit_price, exit_at, exit_reason = cur_price, cur_ts or now_utc, "scheduled"
+        elif cur_price:
+            if order.side == "BUY":
+                if order.take_profit_price and cur_price >= float(order.take_profit_price):
+                    exit_price, exit_at, exit_reason = cur_price, cur_ts or now_utc, "take_profit"
+                elif order.stop_loss_price and cur_price <= float(order.stop_loss_price):
+                    exit_price, exit_at, exit_reason = cur_price, cur_ts or now_utc, "stop_loss"
+            else:
+                if order.take_profit_price and cur_price <= float(order.take_profit_price):
+                    exit_price, exit_at, exit_reason = cur_price, cur_ts or now_utc, "take_profit"
+                elif order.stop_loss_price and cur_price >= float(order.stop_loss_price):
+                    exit_price, exit_at, exit_reason = cur_price, cur_ts or now_utc, "stop_loss"
+
+        if exit_price and exit_price > 0:
+            pnl_abs, pnl_pct = _sim_compute_pnl(order, exit_price)
+            order.exit_price = exit_price
+            order.exit_at = exit_at
+            order.exit_reason = exit_reason
+            order.pnl_abs = pnl_abs
+            order.pnl_pct = pnl_pct
+            order.status = "closed"
+            order.updated_at = now_utc
+            changed = True
+
+    return changed, cur_price
+
+
+def _sim_serialize_order(o, cur_price=None):
+    mark = o.exit_price if o.status == "closed" else cur_price
+    if o.status == "open" and mark:
+        pnl_abs, pnl_pct = _sim_compute_pnl(o, mark)
+    else:
+        pnl_abs, pnl_pct = o.pnl_abs, o.pnl_pct
+    cost_basis = round(float(o.entry_price or 0) * float(o.units or 0), 2) if (o.entry_price and o.units) else (round(float(o.amount_input), 2) if o.size_mode == "amount" else None)
+    cur_val = round(float(mark) * float(o.units), 2) if (mark and o.units and o.status in ("open", "closed")) else None
+    return {
+        "id": o.id,
+        "profile_id": o.profile_id,
+        "instrument_id": o.instrument_id,
+        "symbol": o.symbol,
+        "currency": o.currency or "USD",
+        "side": o.side,
+        "size_mode": o.size_mode,
+        "amount_input": o.amount_input,
+        "units": o.units,
+        "entry_mode": o.entry_mode,
+        "target_price": o.target_price,
+        "scheduled_at": to_iso_utc(o.scheduled_at) if o.scheduled_at else None,
+        "exit_scheduled_at": to_iso_utc(o.exit_scheduled_at) if o.exit_scheduled_at else None,
+        "stop_loss_price": o.stop_loss_price,
+        "take_profit_price": o.take_profit_price,
+        "status": o.status,
+        "entry_price": o.entry_price,
+        "entry_at": to_iso_utc(o.entry_at) if o.entry_at else None,
+        "exit_price": o.exit_price,
+        "exit_at": to_iso_utc(o.exit_at) if o.exit_at else None,
+        "exit_reason": o.exit_reason,
+        "current_price": cur_price,
+        "cost_basis": cost_basis,
+        "current_value": cur_val,
+        "pnl_abs": pnl_abs,
+        "pnl_pct": pnl_pct,
+        "notes": o.notes or "",
+        "created_at": to_iso_utc(o.created_at) if o.created_at else None,
+    }
+
+
+def _sim_build_status(db, profile_id):
+    enabled = _sim_is_enabled(db)
+    orders = (
+        db.query(SimOrder)
+        .filter(SimOrder.profile_id == profile_id, SimOrder.status != "cancelled")
+        .order_by(SimOrder.created_at.desc())
+        .all()
+    )
+    now_utc = utc_now_naive()
+    price_cache = {}
+    any_changed = False
+    serialized = []
+    by_inst = defaultdict(list)
+    totals = defaultdict(lambda: {"open_count": 0, "pending_count": 0, "closed_count": 0, "realized_pnl": 0.0, "unrealized_pnl": 0.0, "invested": 0.0})
+
+    for o in orders:
+        ch, cur_p = _sim_eval_single_order(db, o, now_utc, price_cache)
+        if ch:
+            any_changed = True
+        d = _sim_serialize_order(o, cur_p)
+        serialized.append(d)
+        by_inst[str(o.instrument_id)].append(d)
+        t = totals[d["currency"]]
+        if d["status"] == "open":
+            t["open_count"] += 1
+            t["unrealized_pnl"] = round(t["unrealized_pnl"] + float(d["pnl_abs"] or 0.0), 2)
+            t["invested"] = round(t["invested"] + float(d["cost_basis"] or 0.0), 2)
+        elif d["status"] == "pending":
+            t["pending_count"] += 1
+        elif d["status"] == "closed":
+            t["closed_count"] += 1
+            t["realized_pnl"] = round(t["realized_pnl"] + float(d["pnl_abs"] or 0.0), 2)
+
+    if any_changed:
+        db.commit()
+
+    return {
+        "enabled": enabled,
+        "profile_id": profile_id,
+        "orders": serialized,
+        "by_instrument_id": dict(by_inst),
+        "totals_by_currency": dict(totals),
+        "counts": {
+            "open": sum(1 for x in serialized if x["status"] == "open"),
+            "pending": sum(1 for x in serialized if x["status"] == "pending"),
+            "closed": sum(1 for x in serialized if x["status"] == "closed"),
+        },
+    }
+
+
+@app.route("/api/sim/status")
+def api_sim_status():
+    db = SessionLocal()
+    try:
+        return jsonify(_sim_build_status(db, _sim_active_profile_id()))
+    finally:
+        db.close()
+
+
+@app.route("/api/sim/config", methods=["POST"])
+def api_sim_config():
+    body = request.get_json(silent=True) or {}
+    enabled = bool(body.get("enabled", False))
+    db = SessionLocal()
+    try:
+        _sim_set_enabled(db, enabled)
+        return jsonify({"ok": True, **_sim_build_status(db, _sim_active_profile_id())})
+    finally:
+        db.close()
+
+
+@app.route("/api/sim/orders", methods=["POST"])
+def api_sim_create_order():
+    body = request.get_json(silent=True) or {}
+    inst_id = int(body.get("instrument_id") or 0)
+    side = str(body.get("side") or "BUY").upper()
+    if side not in ("BUY", "SELL"):
+        return jsonify(ok=False, error="Nieprawidłowy kierunek (BUY/SELL)."), 400
+    size_mode = str(body.get("size_mode") or "amount").lower()
+    if size_mode not in ("amount", "units"):
+        size_mode = "amount"
+    try:
+        amount_input = float(body.get("amount") or 0)
+    except Exception:
+        amount_input = 0.0
+    if amount_input <= 0:
+        return jsonify(ok=False, error="Podaj dodatnią kwotę lub ilość jednostek."), 400
+    entry_mode = str(body.get("entry_mode") or "market").lower()
+    if entry_mode not in ("market", "scheduled", "price_drop", "price_rise"):
+        entry_mode = "market"
+
+    def _opt_float(k):
+        v = body.get(k)
+        if v is None or str(v).strip() == "":
+            return None
+        try:
+            f = float(v)
+            return f if f > 0 else None
+        except Exception:
+            return None
+
+    target_price = _opt_float("target_price")
+    stop_loss = _opt_float("stop_loss_price")
+    take_profit = _opt_float("take_profit_price")
+    scheduled_at = _parse_sim_dt_to_utc_naive(body.get("scheduled_at"))
+    exit_scheduled_at = _parse_sim_dt_to_utc_naive(body.get("exit_scheduled_at"))
+
+    if entry_mode == "scheduled" and not scheduled_at:
+        return jsonify(ok=False, error="Wybierz datę i godzinę realizacji zlecenia."), 400
+    if entry_mode in ("price_drop", "price_rise") and not target_price:
+        return jsonify(ok=False, error="Podaj cenę warunku (limit/stop)."), 400
+
+    db = SessionLocal()
+    try:
+        inst = db.query(Instrument).filter(Instrument.id == inst_id).first()
+        if not inst:
+            return jsonify(ok=False, error="Nie znaleziono instrumentu."), 404
+        cur_price, cur_ts, c_curr = _sim_latest_price(db, inst_id)
+        now_utc = utc_now_naive()
+        order = SimOrder(
+            profile_id=_sim_active_profile_id(),
+            instrument_id=inst_id,
+            symbol=inst.symbol,
+            currency=c_curr or inst.currency or "USD",
+            side=side,
+            size_mode=size_mode,
+            amount_input=amount_input,
+            units=amount_input if size_mode == "units" else 0.0,
+            entry_mode=entry_mode,
+            target_price=target_price,
+            scheduled_at=scheduled_at,
+            exit_scheduled_at=exit_scheduled_at,
+            stop_loss_price=stop_loss,
+            take_profit_price=take_profit,
+            status="pending",
+            notes=str(body.get("notes") or "")[:240],
+            created_at=now_utc,
+            updated_at=now_utc,
+        )
+        db.add(order)
+        db.flush()
+        _sim_eval_single_order(db, order, now_utc, {inst_id: (cur_price, cur_ts, c_curr)})
+        db.commit()
+        return jsonify({"ok": True, "order": _sim_serialize_order(order, cur_price)})
+    finally:
+        db.close()
+
+
+@app.route("/api/sim/orders/<int:order_id>/close", methods=["POST"])
+def api_sim_close_order(order_id):
+    body = request.get_json(silent=True) or {}
+    db = SessionLocal()
+    try:
+        order = db.query(SimOrder).filter(SimOrder.id == order_id).first()
+        if not order:
+            return jsonify(ok=False, error="Nie znaleziono zlecenia."), 404
+        if order.status != "open":
+            return jsonify(ok=False, error="Tylko otwartą pozycję można zamknąć."), 400
+        now_utc = utc_now_naive()
+        custom_price = body.get("exit_price")
+        if custom_price is not None and str(custom_price).strip() != "":
+            exit_price, exit_at = float(custom_price), now_utc
+        else:
+            exit_price, exit_at, _ = _sim_latest_price(db, int(order.instrument_id))
+        if not exit_price or exit_price <= 0:
+            return jsonify(ok=False, error="Brak aktualnej ceny do zamknięcia."), 400
+        pnl_abs, pnl_pct = _sim_compute_pnl(order, exit_price)
+        order.exit_price = exit_price
+        order.exit_at = exit_at or now_utc
+        order.exit_reason = "manual"
+        order.pnl_abs = pnl_abs
+        order.pnl_pct = pnl_pct
+        order.status = "closed"
+        order.updated_at = now_utc
+        db.commit()
+        return jsonify({"ok": True, "order": _sim_serialize_order(order, exit_price)})
+    finally:
+        db.close()
+
+
+@app.route("/api/sim/orders/<int:order_id>", methods=["DELETE"])
+def api_sim_delete_order(order_id):
+    db = SessionLocal()
+    try:
+        order = db.query(SimOrder).filter(SimOrder.id == order_id).first()
+        if not order:
+            return jsonify(ok=False, error="Nie znaleziono zlecenia."), 404
+        db.delete(order)
+        db.commit()
+        return jsonify(ok=True)
+    finally:
+        db.close()
+
+
+@app.route("/api/sim/backtest", methods=["POST"])
+def api_sim_backtest():
+    body = request.get_json(silent=True) or {}
+    inst_id = int(body.get("instrument_id") or 0)
+    side = str(body.get("side") or "BUY").upper()
+    size_mode = str(body.get("size_mode") or "amount").lower()
+    try:
+        amount_input = float(body.get("amount") or 0)
+    except Exception:
+        amount_input = 0.0
+    if amount_input <= 0:
+        return jsonify(ok=False, error="Podaj dodatnią kwotę lub ilość."), 400
+    buy_dt = _parse_sim_dt_to_utc_naive(body.get("scheduled_at")) or utc_now_naive()
+    sell_dt = _parse_sim_dt_to_utc_naive(body.get("exit_scheduled_at")) or utc_now_naive()
+
+    db = SessionLocal()
+    try:
+        inst = db.query(Instrument).filter(Instrument.id == inst_id).first()
+        if not inst:
+            return jsonify(ok=False, error="Nie znaleziono instrumentu."), 404
+        c_in = _sim_nearest_candle(db, inst_id, buy_dt)
+        c_out = _sim_nearest_candle(db, inst_id, sell_dt)
+        if not c_in or not c_out:
+            return jsonify(ok=False, error="Brak świec w bazie dla wybranych godzin."), 400
+        p_in = float(c_in.close)
+        p_out = float(c_out.close)
+        units = (amount_input / p_in) if size_mode == "amount" else amount_input
+        cost_basis = p_in * units
+        final_val = p_out * units
+        pnl_abs = (p_out - p_in) * units if side == "BUY" else (p_in - p_out) * units
+        pnl_pct = (pnl_abs / cost_basis * 100.0) if cost_basis > 0 else 0.0
+        return jsonify({
+            "ok": True,
+            "symbol": inst.symbol,
+            "currency": c_out.currency or inst.currency or "USD",
+            "side": side,
+            "entry_price": round(p_in, 4),
+            "entry_at": to_iso_utc(c_in.bucket_start),
+            "exit_price": round(p_out, 4),
+            "exit_at": to_iso_utc(c_out.bucket_start),
+            "units": round(units, 6),
+            "cost_basis": round(cost_basis, 2),
+            "final_value": round(final_val, 2),
+            "pnl_abs": round(pnl_abs, 2),
+            "pnl_pct": round(pnl_pct, 2),
+        })
+    finally:
+        db.close()
 
 
 if __name__ == "__main__":

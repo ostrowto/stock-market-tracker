@@ -326,6 +326,43 @@ class AppSetting(Base):
     updated_at = Column(DateTime)
 
 
+class SimOrder(Base):
+    """Simulated (paper-trading) BUY/SELL order with optional scheduling, limit/stop triggers & P&L."""
+    __tablename__ = "sim_orders"
+    __table_args__ = (
+        Index("ix_sim_orders_profile", "profile_id"),
+        Index("ix_sim_orders_inst", "instrument_id"),
+        Index("ix_sim_orders_status", "status"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    profile_id = Column(Integer, nullable=False, default=1)
+    instrument_id = Column(Integer, nullable=False)
+    symbol = Column(String(50), nullable=False)
+    currency = Column(String(12), nullable=False, default="USD")
+    side = Column(String(8), nullable=False, default="BUY")       # BUY / SELL
+    size_mode = Column(String(10), nullable=False, default="amount")  # amount / units
+    amount_input = Column(Float, nullable=False, default=0.0)
+    units = Column(Float, nullable=False, default=0.0)
+    entry_mode = Column(String(20), nullable=False, default="market")  # market / scheduled / price_drop / price_rise
+    target_price = Column(Float)
+    scheduled_at = Column(DateTime)       # UTC naive
+    exit_scheduled_at = Column(DateTime)  # UTC naive
+    stop_loss_price = Column(Float)
+    take_profit_price = Column(Float)
+    status = Column(String(16), nullable=False, default="pending")  # pending / open / closed / cancelled
+    entry_price = Column(Float)
+    entry_at = Column(DateTime)
+    exit_price = Column(Float)
+    exit_at = Column(DateTime)
+    exit_reason = Column(String(24))      # manual / scheduled / stop_loss / take_profit / backtest
+    pnl_abs = Column(Float)
+    pnl_pct = Column(Float)
+    notes = Column(String(240))
+    created_at = Column(DateTime, nullable=False)
+    updated_at = Column(DateTime, nullable=False)
+
+
 DAX_ISINS = {
     "ADS.DE": "DE000A1EWWW0",   # adidas AG
     "AIR.DE": "NL0000235190",   # Airbus SE

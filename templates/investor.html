@@ -268,6 +268,35 @@
       <div class="msg-bar" id="inv-mod-msg"></div>
     </section>
 
+    <!-- Simulation / Paper-Trading Mode Card (Buy/Sell drawers on Home cards) -->
+    <section class="panel" id="sim-panel" style="margin-top:14px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px">
+        <div style="max-width:650px">
+          <h2 style="margin-bottom:4px">🧪 Tryb symulacyjny (Buy / Sell) <span class="badge b-neu" id="sim-state-badge">—</span></h2>
+          <div class="sub">Włącza pasek <strong>Buy / Sell</strong> pod każdym kaflem na panelu głównym (<a href="/home">/home</a>). Po kliknięciu rozwija się okno brokerskie: kupno/sprzedaż za <strong>kwotę</strong> lub <strong>ilość jednostek</strong>, planowanie <strong>godziny zakupu i sprzedaży</strong> oraz warunki <strong>spadku (≤)</strong> lub <strong>wzrostu (≥)</strong> kursu. Wyniki zapisują się w bazie (pamiętane po restarcie).</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label style="display:inline-flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 12px;cursor:pointer;font-weight:800;font-size:.86rem">
+            <input type="checkbox" id="inv-sim-toggle" onchange="toggleSimMode(this.checked)" style="width:18px;height:18px;accent-color:#2f7d42;cursor:pointer">
+            <span id="inv-sim-lbl">Włącz tryb symulacyjny</span>
+          </label>
+          <a class="btn primary" href="/home" style="font-size:.82rem">📊 Otwórz panel główny</a>
+        </div>
+      </div>
+      <div class="msg-bar" id="sim-msg"></div>
+      <div id="sim-summary-kpis" class="kpi-grid" style="margin-top:10px;display:none"></div>
+      <div class="table-wrap" id="sim-orders-wrap" style="margin-top:10px;display:none">
+        <table>
+          <thead>
+            <tr>
+              <th>Walor</th><th>Typ</th><th>Status</th><th>Ilość</th><th>Cena wejścia</th><th>Cena / wyjście</th><th>Zysk / strata</th><th>Warunki</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="sim-orders-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- Automatic PC <-> Phone Handover & Priority Config Card -->
     <section class="panel" id="handover-panel" style="margin-top:14px">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px">
@@ -931,8 +960,104 @@ async function toggleAllFeatures(enabled) {
 }
 
 window.addEventListener('smt:modules-changed', syncAllFeaturesSwitch);
+
+async function loadSimPanel() {
+  try {
+    const r = await fetch('/api/sim/status');
+    if (!r.ok) return;
+    const d = await r.json();
+    const tog = document.getElementById('inv-sim-toggle');
+    const badge = document.getElementById('sim-state-badge');
+    const lbl = document.getElementById('inv-sim-lbl');
+    if (tog) tog.checked = Boolean(d.enabled);
+    if (lbl) lbl.textContent = d.enabled ? 'Tryb symulacyjny WŁĄCZONY' : 'Włącz tryb symulacyjny';
+    if (badge) {
+      badge.textContent = d.enabled
+        ? `AKTYWNY · Otwarte: ${d.counts.open} · Oczekujące: ${d.counts.pending} · Zamknięte: ${d.counts.closed}`
+        : 'WYŁĄCZONY';
+      badge.className = 'badge ' + (d.enabled ? 'b-ok' : 'b-neu');
+    }
+    const kpiEl = document.getElementById('sim-summary-kpis');
+    const entries = Object.entries(d.totals_by_currency || {});
+    if (kpiEl && entries.length) {
+      kpiEl.style.display = 'grid';
+      kpiEl.innerHTML = entries.map(([cur, v]) => {
+        const tot = Number(v.realized_pnl || 0) + Number(v.unrealized_pnl || 0);
+        const cls = tot >= 0 ? 'up' : 'down';
+        return `<div class="kpi"><div class="lbl">Symulacja (${esc(cur)})</div><div class="num ${cls}">${tot >= 0 ? '+' : ''}${tot.toFixed(2)} ${esc(cur)}</div><div class="sub-num">Zrealiz.: ${(v.realized_pnl >= 0 ? '+' : '')}${Number(v.realized_pnl).toFixed(2)} · Otwarte: ${(v.unrealized_pnl >= 0 ? '+' : '')}${Number(v.unrealized_pnl).toFixed(2)}</div></div>`;
+      }).join('');
+    } else if (kpiEl) {
+      kpiEl.style.display = 'none';
+    }
+    const wrap = document.getElementById('sim-orders-wrap');
+    const tb = document.getElementById('sim-orders-tbody');
+    const orders = d.orders || [];
+    if (wrap && tb && orders.length) {
+      wrap.style.display = 'block';
+      const reasonMap = { manual: 'ręcznie', scheduled: 'czas', stop_loss: 'SL', take_profit: 'TP' };
+      const stMap = { open: '<span class="badge b-ok">Otwarte</span>', pending: '<span class="badge b-warn">Oczekuje</span>', closed: '<span class="badge b-neu">Zamknięte</span>' };
+      tb.innerHTML = orders.map(o => {
+        const pnl = o.pnl_abs !== null && o.pnl_abs !== undefined ? Number(o.pnl_abs) : null;
+        const pCls = pnl !== null ? (pnl >= 0 ? 'up' : 'down') : '';
+        const conds = [];
+        if (o.entry_mode === 'scheduled' && o.scheduled_at) conds.push('Wej.: ' + new Date(o.scheduled_at).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }));
+        if (o.entry_mode === 'price_drop' && o.target_price) conds.push('Wej. ≤ ' + o.target_price);
+        if (o.entry_mode === 'price_rise' && o.target_price) conds.push('Wej. ≥ ' + o.target_price);
+        if (o.exit_scheduled_at) conds.push('Wyj.: ' + new Date(o.exit_scheduled_at).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }));
+        if (o.take_profit_price) conds.push('TP ≥ ' + o.take_profit_price);
+        if (o.stop_loss_price) conds.push('SL ≤ ' + o.stop_loss_price);
+        const mark = o.status === 'closed' ? o.exit_price : o.current_price;
+        return `<tr>
+          <td><a href="/instrument/${o.instrument_id}" style="font-weight:800;color:var(--ink)">${esc(o.symbol)}</a></td>
+          <td><span class="badge ${o.side === 'BUY' ? 'b-ok' : 'b-err'}">${esc(o.side)}</span></td>
+          <td>${stMap[o.status] || esc(o.status)}${o.exit_reason ? ' <small>(' + (reasonMap[o.exit_reason] || o.exit_reason) + ')</small>' : ''}</td>
+          <td>${o.units ? Number(o.units).toFixed(4) : (o.amount_input + ' ' + o.currency)}</td>
+          <td>${o.entry_price ? Number(o.entry_price).toFixed(2) + ' ' + o.currency : '—'}</td>
+          <td>${mark ? Number(mark).toFixed(2) + ' ' + o.currency : '—'}</td>
+          <td class="${pCls}">${pnl !== null ? `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} ${o.currency} (${o.pnl_pct >= 0 ? '+' : ''}${Number(o.pnl_pct).toFixed(2)}%)` : '—'}</td>
+          <td><small style="color:var(--muted)">${esc(conds.join(' · ') || 'Market')}</small></td>
+          <td style="display:flex;gap:5px">
+            ${o.status === 'open' ? `<button class="btn primary" type="button" style="padding:3px 7px;font-size:.73rem" onclick="closeSimOrderInv(${o.id})">Zamknij</button>` : ''}
+            <button class="btn" type="button" style="padding:3px 7px;font-size:.73rem;color:var(--down)" onclick="deleteSimOrderInv(${o.id})">✕</button>
+          </td>
+        </tr>`;
+      }).join('');
+    } else if (wrap) {
+      wrap.style.display = 'none';
+    }
+  } catch (e) {}
+}
+
+async function toggleSimMode(enabled) {
+  try {
+    const r = await fetch('/api/sim/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: Boolean(enabled) }),
+    });
+    if (r.ok) {
+      localStorage.setItem('smt_sim_mode', enabled ? '1' : '0');
+      setMsg('sim-msg', enabled ? '✓ Tryb symulacyjny WŁĄCZONY — na panelu głównym pod kaflami pojawił się pasek Buy / Sell.' : 'Tryb symulacyjny wyłączony (historia zleceń została w bazie).', true);
+      await loadSimPanel();
+    }
+  } catch (e) {
+    setMsg('sim-msg', 'Błąd zapisu trybu symulacyjnego.', false);
+  }
+}
+
+async function closeSimOrderInv(id) {
+  await fetch(`/api/sim/orders/${id}/close`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  await loadSimPanel();
+}
+
+async function deleteSimOrderInv(id) {
+  await fetch(`/api/sim/orders/${id}`, { method: 'DELETE' });
+  await loadSimPanel();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   setTimeout(syncAllFeaturesSwitch, 200);
+  loadSimPanel();
 });
 </script>
 </body>
