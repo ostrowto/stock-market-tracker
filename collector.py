@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import uuid
 from collections import deque
@@ -1946,11 +1947,26 @@ def get_collector_status():
     else:
         energy_mode = "server_pull"
 
+    cpu_temp_c = None
+    for tp in ("/sys/class/thermal/thermal_zone0/temp", "/sys/class/thermal/thermal_zone1/temp"):
+        try:
+            if os.path.exists(tp):
+                val = float(open(tp, encoding="utf-8").read().strip())
+                if val > 1000:
+                    val /= 1000.0
+                if 5.0 <= val <= 120.0:
+                    cpu_temp_c = round(val, 1)
+                    break
+        except Exception:
+            pass
+
     snap["seconds_since_phone_push"] = sec_since
     snap["phone_active"] = phone_active
     snap["phone_connected"] = bool(phones)
     snap["connected_phones"] = phones
     snap["connected_pc"] = pc_pub
+    snap["pc_online"] = pc_pub is not None
+    snap["cpu_temp_c"] = cpu_temp_c
     snap["pending_pc_switch"] = pending_pc
     snap["pc_shutting_down"] = shutting_down
     snap["collector_node"] = COLLECTOR_NODE
