@@ -2688,7 +2688,7 @@ def api_investor_save_position():
         if not act_prof.edu_ack:
             return jsonify(error="Please accept the educational disclaimer first."), 403
         inst_id = int(body.get("instrument_id") or 0)
-        broker = str(body.get("broker") or "OTHER").strip()[:60]
+        broker = str(body.get("broker") or "OTHER").strip().upper()[:60] or "OTHER"
         shares = float(body.get("shares") or 0.0)
         avg_cost = float(body.get("avg_cost") or 0.0)
         notes = str(body.get("notes") or "").strip()[:240]
@@ -2794,6 +2794,7 @@ def api_investor_save_positions_batch():
     items = body.get("positions")
     default_broker = str(body.get("default_broker") or "OTHER").strip().upper()[:60]
     allow_zero_shares = bool(body.get("allow_zero_shares", False))
+    auto_create = bool(body.get("auto_create", True))
     if not isinstance(items, list) or not items:
         return jsonify(error="Provide a non-empty 'positions' array."), 400
     if len(items) > 200:
@@ -2844,9 +2845,31 @@ def api_investor_save_positions_batch():
                 continue
 
             inst = _match_instrument_for_symbol(instruments, raw_sym)
+            auto_created_inst = False
             if not inst:
-                unmatched.append({"symbol": raw_sym, "broker": broker, "shares": shares, "avg_cost": max(0.0, avg_cost)})
-                continue
+                if auto_create:
+                    cur = str(item.get("currency") or "USD").strip().upper()[:10] or "USD"
+                    max_ord = (db.query(func.max(Instrument.sort_order)).scalar() or 0) + 1
+                    inst = Instrument(
+                        name=raw_sym,
+                        symbol=raw_sym,
+                        source="manual_scanner",
+                        currency=cur,
+                        active=0,
+                        main_view=0,
+                        is_default=0,
+                        pinned=0,
+                        sort_order=max_ord,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                    db.add(inst)
+                    db.flush()
+                    instruments.append(inst)
+                    auto_created_inst = True
+                else:
+                    unmatched.append({"symbol": raw_sym, "broker": broker, "shares": shares, "avg_cost": max(0.0, avg_cost)})
+                    continue
 
             existing = (
                 db.query(InvestorPosition)
@@ -2885,7 +2908,10 @@ def api_investor_save_positions_batch():
                         updated_at=now,
                     )
                 )
-                action = "created_empty" if shares == 0 else "created"
+                if auto_created_inst:
+                    action = "created_empty_new" if shares == 0 else "created_new"
+                else:
+                    action = "created_empty" if shares == 0 else "created"
             saved.append({
                 "input_symbol": raw_sym,
                 "matched_symbol": inst.symbol,
