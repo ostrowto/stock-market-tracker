@@ -561,12 +561,22 @@ function renderDashboard() {
     tb.innerHTML = pf.positions.map(p => {
       const pc = (p.pnl_abs || 0) >= 0 ? 'up' : 'down';
       const dc = (p.day_change_abs || 0) >= 0 ? 'up' : 'down';
+      const needsFill = !p.shares || Number(p.shares) <= 0;
+      const sharesCell = needsFill
+        ? `<input class="tbl-in" style="width:88px;padding:4px 6px" type="number" step="any" min="0" inputmode="decimal" id="qsh-${p.id}" placeholder="Ilość">`
+        : `<strong>${p.shares}</strong>`;
+      const avgCell = needsFill
+        ? `<input class="tbl-in" style="width:88px;padding:4px 6px" type="number" step="any" min="0" inputmode="decimal" id="qavg-${p.id}" placeholder="Śr. cena">`
+        : fmtMoney(p.avg_cost, p.currency);
+      const actionBtn = needsFill
+        ? `<button class="btn primary" type="button" style="padding:4px 8px;font-size:.73rem" onclick="saveQuickPos(${p.id}, ${p.instrument_id}, '${esc(p.broker)}')">Zapisz</button>`
+        : `<button class="btn" type="button" style="padding:3px 7px;font-size:.73rem" onclick='prefillPos(${JSON.stringify(p).replace(/'/g, "&#39;")})'>Edit</button>`;
       return `
-        <tr>
-          <td><a href="/instrument/${p.instrument_id}" style="font-weight:800;color:var(--ink)">${esc(p.symbol)}</a><br><small style="color:var(--muted)">${esc((p.name || '').split(' (')[0])}</small></td>
+        <tr${needsFill ? ' style="background:rgba(217,119,6,.07)"' : ''}>
+          <td><a href="/instrument/${p.instrument_id}" style="font-weight:800;color:var(--ink)">${esc(p.symbol)}</a>${needsFill ? ' <span class="badge b-warn" style="font-size:.65rem;margin-left:4px">Do uzupełnienia</span>' : ''}<br><small style="color:var(--muted)">${esc((p.name || '').split(' (')[0])}</small></td>
           <td>${esc(brokerMap[p.broker] || p.broker)}</td>
-          <td><strong>${p.shares}</strong></td>
-          <td>${fmtMoney(p.avg_cost, p.currency)}</td>
+          <td>${sharesCell}</td>
+          <td>${avgCell}</td>
           <td>${p.last_price !== null ? fmtMoney(p.last_price, p.currency) : '—'}</td>
           <td>${fmtMoney(p.cost_basis, p.currency)}</td>
           <td><strong>${p.market_value !== null ? fmtMoney(p.market_value, p.currency) : '—'}</strong></td>
@@ -574,7 +584,7 @@ function renderDashboard() {
           <td class="${dc}">${p.day_change_abs !== null ? `${p.day_change_abs >= 0 ? '+' : ''}${fmtMoney(p.day_change_abs, p.currency)}` : '—'}</td>
           <td><small style="color:var(--muted)">${esc(p.notes)}</small></td>
           <td style="display:flex;gap:5px">
-            <button class="btn" type="button" style="padding:3px 7px;font-size:.73rem" onclick='prefillPos(${JSON.stringify(p).replace(/'/g, "&#39;")})'>Edit</button>
+            ${actionBtn}
             <button class="btn" type="button" style="padding:3px 7px;font-size:.73rem;color:var(--down)" onclick="deletePos(${p.id})">✕</button>
           </td>
         </tr>`;
@@ -663,6 +673,29 @@ async function savePosition() {
   document.getElementById('pos-avg').value = '';
   document.getElementById('pos-notes').value = '';
   setMsg('pos-msg', 'Holding saved ✓', true);
+  renderDashboard();
+}
+
+async function saveQuickPos(posId, instId, broker) {
+  if (!state.portfolio || !state.portfolio.profile.edu_ack) {
+    state.pendingSaveAfterEdu = true;
+    openEduModal();
+    return;
+  }
+  const shRaw = String(document.getElementById(`qsh-${posId}`)?.value || "").replace(",", ".");
+  const avgRaw = String(document.getElementById(`qavg-${posId}`)?.value || "").replace(",", ".");
+  const shares = Number(shRaw);
+  const avgCost = avgRaw ? Number(avgRaw) : 0;
+  if (!shares || shares <= 0) return setMsg('pos-msg', 'Wpisz ilość > 0.', false);
+  const res = await fetch('/api/investor/positions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ instrument_id: instId, broker, shares, avg_cost: Math.max(0, avgCost), notes: 'Uzupełniono po skanie' }),
+  });
+  const d = await res.json();
+  if (!res.ok) return setMsg('pos-msg', d.error || 'Error saving position', false);
+  state.portfolio = Object.assign({}, d.portfolio, { is_master_session: state.portfolio.is_master_session });
+  setMsg('pos-msg', 'Pozycja uzupełniona.', true);
   renderDashboard();
 }
 

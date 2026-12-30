@@ -2770,6 +2770,16 @@ def _match_instrument_for_symbol(instruments, raw_symbol: str):
         for suf in _BROKER_SYMBOL_SUFFIXES:
             if isym == base + suf:
                 return inst
+    # 4. Company name fallback for ticker-only scans (len >= 4 avoids ambiguous matches)
+    if len(sym) >= 4:
+        for inst in instruments:
+            iname = (inst.name or "").split(" (")[0].strip().upper()
+            if iname == sym:
+                return inst
+        for inst in instruments:
+            iname = (inst.name or "").split(" (")[0].strip().upper()
+            if len(iname) >= 4 and (iname.startswith(sym + " ") or sym in iname.split()):
+                return inst
     return None
 
 
@@ -2783,6 +2793,7 @@ def api_investor_save_positions_batch():
     body = request.get_json(silent=True) or {}
     items = body.get("positions")
     default_broker = str(body.get("default_broker") or "OTHER").strip().upper()[:60]
+    allow_zero_shares = bool(body.get("allow_zero_shares", False))
     if not isinstance(items, list) or not items:
         return jsonify(error="Provide a non-empty 'positions' array."), 400
     if len(items) > 200:
@@ -2827,7 +2838,8 @@ def api_investor_save_positions_batch():
             if not raw_sym:
                 errors.append({"index": idx, "error": "Missing symbol"})
                 continue
-            if shares <= 0:
+            item_allow_zero = allow_zero_shares or bool(item.get("allow_zero_shares", False))
+            if shares < 0 or (shares == 0 and not item_allow_zero):
                 errors.append({"index": idx, "symbol": raw_sym, "error": "Shares must be > 0"})
                 continue
 
@@ -2846,14 +2858,21 @@ def api_investor_save_positions_batch():
                 .first()
             )
             if existing:
-                existing.shares = shares
-                if avg_cost > 0:
-                    existing.avg_cost = avg_cost
-                existing.currency = inst.currency or str(item.get("currency") or "USD")[:10]
-                existing.notes = notes
-                existing.updated_at = now
-                action = "updated"
+                if shares == 0:
+                    # Tickers-only scan: never wipe existing share counts!
+                    action = "kept"
+                else:
+                    existing.shares = shares
+                    if avg_cost > 0:
+                        existing.avg_cost = avg_cost
+                    existing.currency = inst.currency or str(item.get("currency") or "USD")[:10]
+                    existing.notes = notes
+                    existing.updated_at = now
+                    action = "updated"
             else:
+                pos_notes = notes if shares > 0 else (notes or "Skan (do uzupełnienia)")
+                if shares == 0 and pos_notes == "Camera scan":
+                    pos_notes = "Skan (do uzupełnienia)"
                 db.add(
                     InvestorPosition(
                         profile_id=act_prof.id,
@@ -2862,11 +2881,11 @@ def api_investor_save_positions_batch():
                         shares=shares,
                         avg_cost=max(0.0, avg_cost),
                         currency=inst.currency or str(item.get("currency") or "USD")[:10],
-                        notes=notes,
+                        notes=pos_notes,
                         updated_at=now,
                     )
                 )
-                action = "created"
+                action = "created_empty" if shares == 0 else "created"
             saved.append({
                 "input_symbol": raw_sym,
                 "matched_symbol": inst.symbol,
