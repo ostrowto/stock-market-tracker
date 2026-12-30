@@ -25,12 +25,17 @@ from analytics import (
 from collector import (
     add_log,
     collector_loop,
+    dismiss_switch_prompt,
     get_collector_status,
     get_hourly_refresh_status,
+    handle_phone_handshake,
     ingest_quotes_from_phone,
     invalidate_backfill,
     refresh_all_instruments_now,
     refresh_single_instrument_now,
+    set_collector_control_config,
+    switch_active_source,
+    sync_sources_with_phone,
     trigger_immediate_refresh,
 )
 from config import (
@@ -532,6 +537,108 @@ def api_ingest():
         return jsonify(error="No quotes provided"), 400
     result = ingest_quotes_from_phone(items)
     return jsonify(status="ok", **result)
+
+
+def _check_ingest_token():
+    if not INGEST_TOKEN:
+        return True
+    provided = request.headers.get("X-Ingest-Token") or request.args.get("token") or ""
+    return provided == INGEST_TOKEN
+
+
+@app.route("/api/ingest/handshake", methods=["POST"])
+def api_ingest_handshake():
+    if not _check_ingest_token():
+        return jsonify(error="Invalid ingest token"), 401
+    payload = request.get_json(silent=True) or {}
+    client_ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()
+    result = handle_phone_handshake(payload, client_ip=client_ip)
+    return jsonify(result)
+
+
+@app.route("/api/ingest/switch", methods=["POST"])
+def api_ingest_switch():
+    payload = request.get_json(silent=True) or {}
+    target = payload.get("target")
+    device_id = payload.get("device_id")
+    force = bool(payload.get("force", False))
+    who = "web"
+    if session.get("auth_slot"):
+        who = f"slot#{session.get('auth_slot')}"
+    res = switch_active_source(target, device_id=device_id, force=force, triggered_by=who)
+    if not res.get("ok"):
+        return jsonify(res), int(res.get("status_code") or 409)
+    with _overview_cache_lock:
+        _overview_cache.clear()
+    return jsonify(res)
+
+
+@app.route("/api/ingest/dismiss-prompt", methods=["POST"])
+def api_ingest_dismiss_prompt():
+    payload = request.get_json(silent=True) or {}
+    return jsonify(dismiss_switch_prompt(payload.get("device_id")))
+
+
+@app.route("/api/ingest/config", methods=["GET", "POST"])
+def api_ingest_config():
+    if request.method == "GET":
+        st = get_collector_status()
+        return jsonify(
+            auto_switch=st.get("auto_switch", False),
+            source_priority=st.get("source_priority", "phone"),
+            active_source=st.get("active_source", "pc"),
+            protocol_version=st.get("protocol_version", "1.0"),
+            connected_phones=st.get("connected_phones", []),
+            pending_switch=st.get("pending_switch"),
+            last_sync_info=st.get("last_sync_info"),
+        )
+    payload = request.get_json(silent=True) or {}
+    auto_sw = payload["auto_switch"] if "auto_switch" in payload else None
+    prio = payload.get("source_priority")
+    who = f"slot#{session.get('auth_slot')}" if session.get("auth_slot") else "web"
+    st = set_collector_control_config(auto_switch=auto_sw, source_priority=prio, triggered_by=who)
+    # Mirror to logged-in profile preferences when authenticated
+    if session.get("auth_slot"):
+        db = SessionLocal()
+        try:
+            _auth, act_prof = _get_auth_profiles(db)
+            if act_prof:
+                prefs = act_prof.get_prefs()
+                if auto_sw is not None:
+                    prefs["ingest_auto_switch"] = bool(auto_sw)
+                if prio in ("phone", "pc"):
+                    prefs["ingest_priority"] = prio
+                act_prof.prefs_json = json.dumps(prefs)
+                act_prof.updated_at = utc_now_naive()
+                db.commit()
+        except Exception:
+            db.rollback()
+        finally:
+            db.close()
+    return jsonify(
+        status="ok",
+        auto_switch=st.get("auto_switch", False),
+        source_priority=st.get("source_priority", "phone"),
+        active_source=st.get("active_source", "pc"),
+        collector=st,
+    )
+
+
+@app.route("/api/ingest/sync-sources", methods=["POST"])
+def api_ingest_sync_sources():
+    if not _check_ingest_token():
+        return jsonify(error="Invalid ingest token"), 401
+    payload = request.get_json(silent=True) or {}
+    items = payload.get("items") or []
+    res = sync_sources_with_phone(
+        items,
+        device_id=payload.get("device_id"),
+        device_name=payload.get("device_name") or "Stock Clock One",
+        profile_name=payload.get("profile_name"),
+    )
+    with _overview_cache_lock:
+        _overview_cache.clear()
+    return jsonify(res)
 
 
 _overview_cache = {}

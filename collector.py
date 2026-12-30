@@ -1,3 +1,4 @@
+import json
 import threading
 import uuid
 from collections import deque
@@ -18,8 +19,12 @@ from market_data import (
     fetch_tradingview_batch,
     fetch_yahoo_candles,
 )
-from models import Candle, Instrument, Log, SessionLocal, apply_retention_policy
+from models import AppSetting, Candle, Instrument, Log, SessionLocal, apply_retention_policy
 from time_reference import cached_google_utc, get_google_reference
+
+PROTOCOL_VERSION = "1.0"
+APP_VERSION_LABEL = "6.12"
+_CONTROL_SETTING_KEY = "collector_control"
 
 refresh_requested = threading.Event()
 collector_status = {
@@ -37,6 +42,18 @@ collector_status = {
     "refresh_seconds": REFRESH_SECONDS,
     "cycle_count": 0,
 }
+_control_state = {
+    "active_source": "pc",       # "pc" | "phone"
+    "auto_switch": False,        # False = always ask user first on PC
+    "source_priority": "phone",  # "phone" | "pc" (used when auto_switch=True)
+    "active_device_id": None,
+    "last_sync_info": None,
+    "updated_at": None,
+}
+_connected_phones = {}   # device_id -> dict
+_dismissed_devices = set()  # device_ids user chose "Stay on PC" for in current session
+_pending_switch = None   # dict describing phone requesting handover
+_control_loaded = False
 collector_logs = deque(maxlen=60)
 _status_lock = threading.Lock()
 _backfilled_ids = set()
@@ -274,9 +291,95 @@ def _compute_delta_volume(db, instrument, bucket_utc, new_cum_volume):
     return round(delta, 2) if delta >= 0 else None
 
 
+def _load_control_state_locked():
+    """Load persisted handover configuration once from DB app_settings."""
+    global _control_loaded
+    if _control_loaded:
+        return
+    _control_loaded = True
+    db = SessionLocal()
+    try:
+        row = db.get(AppSetting, _CONTROL_SETTING_KEY)
+        if row and row.value_json:
+            data = json.loads(row.value_json)
+            if isinstance(data, dict):
+                if data.get("active_source") in ("pc", "phone"):
+                    _control_state["active_source"] = data["active_source"]
+                if "auto_switch" in data:
+                    _control_state["auto_switch"] = bool(data["auto_switch"])
+                if data.get("source_priority") in ("phone", "pc"):
+                    _control_state["source_priority"] = data["source_priority"]
+                _control_state["active_device_id"] = data.get("active_device_id")
+                _control_state["last_sync_info"] = data.get("last_sync_info")
+                _control_state["updated_at"] = data.get("updated_at")
+    except Exception:
+        pass
+    finally:
+        db.close()
+
+
+def _persist_control_state():
+    with _status_lock:
+        payload = dict(_control_state)
+    now = utc_now_naive()
+    payload["updated_at"] = now.isoformat(timespec="seconds") + "Z"
+    db = SessionLocal()
+    try:
+        row = db.get(AppSetting, _CONTROL_SETTING_KEY)
+        if not row:
+            row = AppSetting(key=_CONTROL_SETTING_KEY, value_json=json.dumps(payload), updated_at=now)
+            db.add(row)
+        else:
+            row.value_json = json.dumps(payload)
+            row.updated_at = now
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+def _prune_stale_phones_locked(now_utc):
+    """Mark/remove phones whose heartbeat expired and clear pending switch if gone."""
+    global _pending_switch
+    stale = []
+    for dev_id, info in list(_connected_phones.items()):
+        last_seen = info.get("_last_seen_dt")
+        if last_seen and (now_utc - last_seen).total_seconds() > INGEST_PAUSE_SECONDS:
+            stale.append(dev_id)
+    for dev_id in stale:
+        _connected_phones.pop(dev_id, None)
+        _dismissed_devices.discard(dev_id)
+    if _pending_switch and _pending_switch.get("device_id") not in _connected_phones:
+        _pending_switch = None
+
+
+def _phone_is_collecting(info):
+    if not info or not info.get("enabled"):
+        return False
+    if info.get("collecting"):
+        return True
+    last_q = int(info.get("last_quote_at_ms") or 0)
+    if last_q > 0:
+        age = (datetime.now(timezone.utc).timestamp() * 1000.0 - last_q) / 1000.0
+        return age < INGEST_PAUSE_SECONDS
+    return False
+
+
 def _is_fed_by_phone(instrument):
-    """In auto mode, skip direct API calls if Stock Clock One pushed this instrument recently."""
+    """
+    Skip direct PC API polling only when:
+    - collector is NOT forced to 'pull'
+    - active_source is 'phone' (confirmed handover or auto-switch)
+    - AND this instrument received a recent push from Stock Clock One.
+    If active_source == 'pc', PC always collects directly so no duplication or stale gap occurs.
+    """
     if COLLECTOR_MODE == "pull":
+        return False
+    with _status_lock:
+        _load_control_state_locked()
+        active_src = _control_state.get("active_source", "pc")
+    if active_src != "phone":
         return False
     if not instrument.last_ingest_at:
         return False
@@ -857,7 +960,460 @@ def invalidate_backfill(instrument_id):
     _backfilled_ids.discard(instrument_id)
 
 
+def _sanitize_phone_public(info):
+    return {
+        k: v for k, v in info.items() if not k.startswith("_")
+    }
+
+
+def _check_auto_fallback_to_pc():
+    """If active_source is 'phone' but no enabled/alive phone remains, automatically resume PC collection."""
+    global _pending_switch
+    now_utc = utc_now_naive()
+    reverted = False
+    with _status_lock:
+        _load_control_state_locked()
+        _prune_stale_phones_locked(now_utc)
+        last_ing = collector_status.get("last_ingest_at")
+        ing_alive = False
+        if last_ing:
+            try:
+                dt = datetime.fromisoformat(last_ing.replace("Z", "")).replace(tzinfo=None)
+                ing_alive = (now_utc - dt).total_seconds() <= INGEST_PAUSE_SECONDS
+            except Exception:
+                ing_alive = False
+        enabled_phones = [p for p in _connected_phones.values() if p.get("enabled")]
+        if _control_state.get("active_source") == "phone" and not enabled_phones and not ing_alive:
+            _control_state["active_source"] = "pc"
+            _control_state["active_device_id"] = None
+            _pending_switch = None
+            reverted = True
+    if reverted:
+        _persist_control_state()
+        trigger_immediate_refresh()
+        add_log("HANDOVER", "Telefon przestał wysyłać dane (>180 s) — automatyczny powrót pobierania na PC", "OK", "ok")
+
+
+def handle_phone_handshake(payload, client_ip=""):
+    """
+    Process phone connect / heartbeat / disconnect notice from Stock Clock One.
+    Implements safe version negotiation, data-collection confirmation, auto-switch,
+    and user prompt generation without ever dropping quotes.
+    """
+    global _pending_switch
+    now_utc = utc_now_naive()
+    dev_id = str(payload.get("device_id") or "").strip()[:80] or (client_ip or "unknown-phone")
+    dev_name = str(payload.get("device_name") or payload.get("device_model") or "Stock Clock One").strip()[:80]
+    dev_model = str(payload.get("device_model") or dev_name).strip()[:60]
+    manufacturer = str(payload.get("manufacturer") or "").strip()[:40]
+    app_version = str(payload.get("app_version") or "unknown").strip()[:30]
+    proto = str(payload.get("protocol_version") or PROTOCOL_VERSION).strip()[:20]
+    enabled = bool(payload.get("enabled", True))
+    collecting = bool(payload.get("collecting", False))
+    last_quote_at_ms = int(payload.get("last_quote_at_ms") or 0)
+    monitored_count = int(payload.get("monitored_count") or 0)
+    watchlist_count = int(payload.get("watchlist_count") or 0)
+    profile_slot = payload.get("profile_slot")
+    profile_name = str(payload.get("profile_name") or "").strip()[:60]
+    ip = str(payload.get("ip") or client_ip or "").strip()[:50]
+
+    version_ok = proto.split(".")[0] == PROTOCOL_VERSION.split(".")[0]
+    log_msg = None
+    should_persist = False
+    should_refresh_pc = False
+
+    with _status_lock:
+        _load_control_state_locked()
+        _prune_stale_phones_locked(now_utc)
+
+        if not enabled:
+            was_active = (_control_state.get("active_source") == "phone")
+            _connected_phones.pop(dev_id, None)
+            _dismissed_devices.discard(dev_id)
+            if _pending_switch and _pending_switch.get("device_id") == dev_id:
+                _pending_switch = None
+            remaining = [p for p in _connected_phones.values() if p.get("enabled")]
+            if was_active and not remaining:
+                _control_state["active_source"] = "pc"
+                _control_state["active_device_id"] = None
+                should_persist = True
+                should_refresh_pc = True
+                log_msg = f"Telefon {dev_name} ({ip or 'LAN'}) wyłączył PC/NAS — automatyczny powrót zbierania na PC"
+            else:
+                log_msg = f"Telefon {dev_name} ({ip or 'LAN'}) rozłączył PC/NAS"
+        else:
+            was_known = dev_id in _connected_phones
+            info = {
+                "device_id": dev_id,
+                "device_name": dev_name,
+                "device_model": dev_model,
+                "manufacturer": manufacturer,
+                "ip": ip,
+                "app_version": app_version,
+                "protocol_version": proto,
+                "version_compatible": version_ok,
+                "enabled": True,
+                "collecting": collecting,
+                "last_quote_at_ms": last_quote_at_ms,
+                "monitored_count": monitored_count,
+                "watchlist_count": watchlist_count,
+                "profile_slot": profile_slot,
+                "profile_name": profile_name,
+                "last_seen_at": now_utc.isoformat(timespec="seconds") + "Z",
+                "_last_seen_dt": now_utc,
+            }
+            _connected_phones[dev_id] = info
+            phone_ready = _phone_is_collecting(info)
+
+            if not was_known:
+                log_msg = (
+                    f"Połączono telefon {dev_name} ({ip or 'LAN'}, v{app_version}, "
+                    f"obserwowane: {monitored_count}/{watchlist_count}, zbiera={'TAK' if phone_ready else 'CZEKA'})"
+                )
+
+            if _control_state.get("auto_switch") and version_ok and phone_ready:
+                prio = _control_state.get("source_priority", "phone")
+                if prio == "phone" and _control_state.get("active_source") != "phone":
+                    _control_state["active_source"] = "phone"
+                    _control_state["active_device_id"] = dev_id
+                    _pending_switch = None
+                    should_persist = True
+                    log_msg = f"Auto-przełączenie na telefon {dev_name} ({ip or 'LAN'}) — wersja zgodna i dane płyną"
+                elif prio == "pc" and _control_state.get("active_source") != "pc":
+                    _control_state["active_source"] = "pc"
+                    _control_state["active_device_id"] = None
+                    _pending_switch = None
+                    should_persist = True
+                    should_refresh_pc = True
+                    log_msg = f"Auto-tryb: priorytet PC — pobieranie zostaje na komputerze (telefon {dev_name} w gotowości)"
+            elif _control_state.get("active_source") == "pc" and dev_id not in _dismissed_devices:
+                _pending_switch = {
+                    "device_id": dev_id,
+                    "device_name": dev_name,
+                    "device_model": dev_model,
+                    "manufacturer": manufacturer,
+                    "ip": ip,
+                    "app_version": app_version,
+                    "version_compatible": version_ok,
+                    "collecting": phone_ready,
+                    "monitored_count": monitored_count,
+                    "watchlist_count": watchlist_count,
+                    "last_quote_at_ms": last_quote_at_ms,
+                    "profile_name": profile_name,
+                    "requested_at": now_utc.isoformat(timespec="seconds") + "Z",
+                }
+            elif _control_state.get("active_source") == "phone" and _control_state.get("active_device_id") in (None, dev_id):
+                _control_state["active_device_id"] = dev_id
+                _pending_switch = None
+
+        active_src = _control_state.get("active_source", "pc")
+        auto_sw = bool(_control_state.get("auto_switch", False))
+        prio = _control_state.get("source_priority", "phone")
+        pc_last_cycle = collector_status.get("last_cycle_at")
+        pc_state = collector_status.get("state")
+        pc_collecting = active_src == "pc" and pc_state in ("ready", "collecting")
+        has_pending = _pending_switch is not None and _pending_switch.get("device_id") == dev_id
+
+    if should_persist:
+        _persist_control_state()
+    if should_refresh_pc:
+        trigger_immediate_refresh()
+    if log_msg:
+        add_log("HANDOVER", log_msg, "OK", "ok")
+
+    return {
+        "status": "ok",
+        "protocol_version": PROTOCOL_VERSION,
+        "server_version": APP_VERSION_LABEL,
+        "version_compatible": version_ok,
+        "active_source": active_src,
+        "auto_switch": auto_sw,
+        "source_priority": prio,
+        "pc_collecting": pc_collecting,
+        "pc_last_cycle_at": pc_last_cycle,
+        "pending_switch": has_pending,
+        "sync_recommended": enabled,
+        "message": (
+            "Telefon zasila bazę (PC w gotowości)" if active_src == "phone"
+            else ("PC zbiera dane — czeka na potwierdzenie w aplikacji PC" if has_pending else "PC zbiera dane bezpośrednio")
+        ),
+    }
+
+
+def switch_active_source(target, device_id=None, force=False, triggered_by="web"):
+    """Safely switch collection ownership between 'pc' and 'phone' with data-loss guard."""
+    global _pending_switch
+    target = str(target or "").strip().lower()
+    if target not in ("pc", "phone"):
+        return {"ok": False, "error": "Invalid target (use 'pc' or 'phone').", "status_code": 400}
+
+    now_utc = utc_now_naive()
+    with _status_lock:
+        _load_control_state_locked()
+        _prune_stale_phones_locked(now_utc)
+        enabled_phones = [p for p in _connected_phones.values() if p.get("enabled")]
+
+        if target == "phone":
+            chosen = None
+            if device_id:
+                chosen = _connected_phones.get(device_id)
+            if not chosen and enabled_phones:
+                chosen = sorted(enabled_phones, key=lambda x: x.get("last_seen_at") or "", reverse=True)[0]
+            if not chosen:
+                return {
+                    "ok": False,
+                    "error": "Brak połączonego telefonu z włączonym trybem PC/NAS.",
+                    "status_code": 409,
+                }
+            if not _phone_is_collecting(chosen) and not force:
+                return {
+                    "ok": False,
+                    "needs_confirmation": True,
+                    "error": (
+                        f"Telefon {chosen.get('device_name')} nie potwierdził jeszcze zbierania świeżych notowań. "
+                        "Poczekaj na pierwszy cykl albo potwierdź wymuszenie (PC nie zostanie wyłączony dla brakujących spółek)."
+                    ),
+                    "status_code": 409,
+                }
+            _control_state["active_source"] = "phone"
+            _control_state["active_device_id"] = chosen["device_id"]
+            _dismissed_devices.discard(chosen["device_id"])
+            _pending_switch = None
+            dev_label = f"{chosen.get('device_name')} ({chosen.get('ip') or 'LAN'})"
+        else:
+            _control_state["active_source"] = "pc"
+            _control_state["active_device_id"] = None
+            for dev in _connected_phones:
+                _dismissed_devices.add(dev)
+            _pending_switch = None
+            dev_label = "PC"
+
+    _persist_control_state()
+    if target == "pc":
+        trigger_immediate_refresh()
+        add_log("HANDOVER", f"[{triggered_by}] Przełączono zbieranie danych na PC (ręcznie, bezpieczne przekazanie)", "OK", "ok")
+    else:
+        add_log("HANDOVER", f"[{triggered_by}] Przełączono zbieranie danych na telefon {dev_label}" + (" (wymuszone)" if force else ""), "OK", "ok")
+    return {"ok": True, "collector": get_collector_status()}
+
+
+def dismiss_switch_prompt(device_id=None):
+    """User declined switching to phone for this connection session — stay safely on PC."""
+    global _pending_switch
+    with _status_lock:
+        if device_id:
+            _dismissed_devices.add(device_id)
+        elif _pending_switch and _pending_switch.get("device_id"):
+            _dismissed_devices.add(_pending_switch["device_id"])
+        _pending_switch = None
+    add_log("HANDOVER", "Odrzucono przełączenie na telefon — pobieranie pozostaje na PC", "OK", "ok")
+    return {"ok": True, "collector": get_collector_status()}
+
+
+def set_collector_control_config(auto_switch=None, source_priority=None, triggered_by="web"):
+    changed = []
+    with _status_lock:
+        _load_control_state_locked()
+        if auto_switch is not None:
+            _control_state["auto_switch"] = bool(auto_switch)
+            changed.append(f"auto_switch={'ON' if _control_state['auto_switch'] else 'OFF'}")
+        if source_priority in ("phone", "pc"):
+            _control_state["source_priority"] = source_priority
+            changed.append(f"priority={source_priority}")
+    _persist_control_state()
+    if changed:
+        add_log("HANDOVER", f"[{triggered_by}] Zapisano konfigurację przepływu: {', '.join(changed)}", "OK", "ok")
+    return get_collector_status()
+
+
+def _normalize_sync_source(raw_src):
+    s = str(raw_src or "yahoo").strip().lower()
+    if "deutsche" in s or s in ("xetr", "xfra"):
+        return "deutsche_boerse"
+    if "trading" in s:
+        return "tradingview"
+    return "yahoo"
+
+
+def _infer_phone_exchange(inst):
+    mic = (inst.mic or "").upper()
+    ex = (inst.exchange or "").upper()
+    sym = (inst.symbol or "").upper()
+    if mic == "XWAR" or sym.endswith(".WA"):
+        return "GPW"
+    if mic == "XETR" or (sym.endswith(".DE") and inst.source == "deutsche_boerse"):
+        return "XETR"
+    if mic == "XFRA" or sym.endswith(".F"):
+        return "XFRA"
+    if mic in ("XNAS", "NASDAQ") or ex == "NASDAQ":
+        return "NASDAQ"
+    if mic in ("XNYS", "NYSE") or ex == "NYSE":
+        return "NYSE"
+    if ex == "CRYPTO" or sym.endswith("-USD"):
+        return "CRYPTO"
+    if mic == "XTKS" or sym.endswith(".T"):
+        return "TSE"
+    if mic == "XKRX" or sym.endswith(".KS"):
+        return "KRX"
+    if mic == "XSAU" or sym.endswith(".SR"):
+        return "TADAWUL"
+    if mic == "XHKG" or sym.endswith(".HK"):
+        return "HKEX"
+    return ex or mic or "US"
+
+
+def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One", profile_name=None):
+    """
+    Bi-directional merge of tracked sources/instruments between Stock Clock One and MariaDB.
+    - Adds missing phone instruments to DB (without duplicates).
+    - Fills missing ISIN/MIC/exchange on matched DB instruments.
+    - Returns PC instruments missing on phone so the phone can add them locally.
+    - Logs the full sync outcome to the DB Log table.
+    """
+    now_utc = utc_now_naive()
+    added_to_pc = []
+    updated_on_pc = []
+    phone_keys = set()
+    phone_syms = set()
+
+    db = SessionLocal()
+    try:
+        active_db = db.query(Instrument).filter(Instrument.active == 1, Instrument.deleted_at.is_(None)).all()
+        max_order = max((int(r.sort_order or 0) for r in active_db), default=0)
+
+        for raw in (items or []):
+            if not isinstance(raw, dict):
+                continue
+            symbol = str(raw.get("symbol") or "").strip().upper()
+            if not symbol or len(symbol) > 30:
+                continue
+            source = _normalize_sync_source(raw.get("source"))
+            mic = str(raw.get("mic") or "").strip().upper()[:20] or None
+            exchange = str(raw.get("exchange") or raw.get("exchangeLabel") or mic or "").strip().upper()[:40] or None
+            isin = str(raw.get("isin") or "").strip().upper()[:20] or None
+            name = str(raw.get("name") or raw.get("displayName") or symbol).strip()[:180]
+            phone_keys.add((source, symbol))
+            phone_syms.add(symbol)
+
+            match = None
+            if mic:
+                match = next((r for r in active_db if r.source == source and r.symbol.upper() == symbol and (r.mic or "").upper() == mic), None)
+            if not match:
+                match = next((r for r in active_db if r.source == source and r.symbol.upper() == symbol), None)
+            if not match and isin:
+                match = next((r for r in active_db if r.source == source and (r.isin or "").upper() == isin), None)
+            if not match:
+                # Avoid duplicating same symbol across minor source differences when exchange matches
+                match = next((r for r in active_db if r.symbol.upper() == symbol), None)
+
+            if match:
+                changed = False
+                if isin and not match.isin:
+                    match.isin = isin
+                    changed = True
+                if mic and not match.mic:
+                    match.mic = mic
+                    changed = True
+                if exchange and not match.exchange:
+                    match.exchange = exchange
+                    changed = True
+                if changed:
+                    match.updated_at = now_utc
+                    updated_on_pc.append(match.symbol)
+            else:
+                max_order += 1
+                new_inst = Instrument(
+                    name=name,
+                    symbol=symbol,
+                    isin=isin,
+                    mic=mic or exchange,
+                    exchange=exchange or mic,
+                    source=source,
+                    active=1,
+                    main_view=1,
+                    is_default=0,
+                    pinned=0,
+                    sort_order=max_order,
+                    created_at=now_utc,
+                    updated_at=now_utc,
+                )
+                db.add(new_inst)
+                db.flush()
+                active_db.append(new_inst)
+                added_to_pc.append(symbol)
+
+        db.commit()
+
+        # Prepare PC -> Phone additions (skip symbols already present on phone)
+        add_to_phone = []
+        # Prefer pinned first, then main_view, then custom sort order
+        ordered = sorted(
+            active_db,
+            key=lambda r: (0 if r.pinned else 1, 0 if r.main_view else 1, int(r.sort_order or 0), r.symbol),
+        )
+        for inst in ordered:
+            if inst.source not in ("yahoo", "deutsche_boerse"):
+                continue
+            sym_u = (inst.symbol or "").upper()
+            if (inst.source, sym_u) in phone_keys or sym_u in phone_syms:
+                continue
+            add_to_phone.append({
+                "id": f"{inst.mic}:{sym_u}" if inst.source == "deutsche_boerse" and inst.mic else sym_u,
+                "symbol": sym_u,
+                "name": inst.name or sym_u,
+                "exchange": _infer_phone_exchange(inst),
+                "mic": inst.mic or "",
+                "isin": inst.isin or "",
+                "source": "DEUTSCHE_BOERSE" if inst.source == "deutsche_boerse" else "YAHOO",
+                "is_monitored": bool(inst.pinned),
+                "is_displayed": bool(inst.pinned),
+            })
+        pc_total = len(active_db)
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+    who = f"{device_name}" + (f" [{profile_name}]" if profile_name else "")
+    summary = (
+        f"Sync źródeł z {who}: +{len(added_to_pc)} na PC, "
+        f"+{len(add_to_phone)} na telefon, ~{len(updated_on_pc)} zaktualizowano (łącznie PC: {pc_total})"
+    )
+    if added_to_pc:
+        summary += f" • nowe na PC: {', '.join(added_to_pc[:8])}"
+    sync_info = {
+        "synced_at": now_utc.isoformat(timespec="seconds") + "Z",
+        "device_id": device_id,
+        "device_name": device_name,
+        "profile_name": profile_name,
+        "added_to_pc": added_to_pc,
+        "added_to_phone_count": len(add_to_phone),
+        "updated_on_pc": updated_on_pc,
+        "pc_total": pc_total,
+        "summary": summary,
+    }
+    with _status_lock:
+        _load_control_state_locked()
+        _control_state["last_sync_info"] = sync_info
+        if device_id and device_id in _connected_phones:
+            _connected_phones[device_id]["sync_summary"] = summary
+    _persist_control_state()
+    add_log("SYNC", summary, "OK", "ok")
+
+    return {
+        "status": "ok",
+        "added_to_pc": added_to_pc,
+        "updated_on_pc": updated_on_pc,
+        "add_to_phone": add_to_phone,
+        "pc_total": pc_total,
+        "synced_at": sync_info["synced_at"],
+        "summary": summary,
+    }
+
+
 def get_collector_status():
+    _check_auto_fallback_to_pc()
     now_utc = utc_now_naive()
     active_phone_syms = []
     db = SessionLocal()
@@ -875,7 +1431,16 @@ def get_collector_status():
         db.close()
 
     with _status_lock:
+        _load_control_state_locked()
+        _prune_stale_phones_locked(now_utc)
         snap = dict(collector_status)
+        active_source = _control_state.get("active_source", "pc")
+        auto_switch = bool(_control_state.get("auto_switch", False))
+        source_priority = _control_state.get("source_priority", "phone")
+        active_device_id = _control_state.get("active_device_id")
+        last_sync_info = _control_state.get("last_sync_info")
+        phones = [_sanitize_phone_public(p) for p in _connected_phones.values() if p.get("enabled")]
+        pending = dict(_pending_switch) if _pending_switch else None
 
     last_ing = snap.get("last_ingest_at")
     sec_since = None
@@ -886,9 +1451,11 @@ def get_collector_status():
         except Exception:
             sec_since = None
 
-    phone_active = bool(active_phone_syms) or (sec_since is not None and sec_since <= INGEST_PAUSE_SECONDS)
+    has_recent_push = bool(active_phone_syms) or (sec_since is not None and sec_since <= INGEST_PAUSE_SECONDS)
+    phone_active = active_source == "phone" and (has_recent_push or bool(phones))
     if phone_active and snap.get("mode") == "auto":
-        energy_mode = "phone_feeding"
+        # If PC still pulls non-phone symbols, label hybrid when active_phone_syms < total
+        energy_mode = "phone_feeding" if has_recent_push else "hybrid"
     elif phone_active:
         energy_mode = "hybrid"
     else:
@@ -896,6 +1463,15 @@ def get_collector_status():
 
     snap["seconds_since_phone_push"] = sec_since
     snap["phone_active"] = phone_active
+    snap["phone_connected"] = bool(phones)
+    snap["connected_phones"] = phones
+    snap["active_source"] = active_source
+    snap["active_device_id"] = active_device_id
+    snap["auto_switch"] = auto_switch
+    snap["source_priority"] = source_priority
+    snap["pending_switch"] = pending
+    snap["last_sync_info"] = last_sync_info
+    snap["protocol_version"] = PROTOCOL_VERSION
     snap["phone_active_symbols"] = active_phone_syms
     snap["phone_active_count"] = len(active_phone_syms)
     snap["energy_mode"] = energy_mode

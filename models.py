@@ -317,6 +317,15 @@ class PatternScanSignal(Base):
     investor_meaning_en = Column(String(260))
 
 
+class AppSetting(Base):
+    """Lightweight persistent key-value store for global runtime controls (e.g., PC/Phone handover)."""
+    __tablename__ = "app_settings"
+
+    key = Column(String(80), primary_key=True)
+    value_json = Column(Text, nullable=False, default="{}")
+    updated_at = Column(DateTime)
+
+
 DAX_ISINS = {
     "ADS.DE": "DE000A1EWWW0",   # adidas AG
     "AIR.DE": "NL0000235190",   # Airbus SE

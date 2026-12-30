@@ -56,11 +56,53 @@
       transition:max-height .22s ease, opacity .18s ease, padding .18s ease;
     }
     .ev-strip.open .ev-body {
-      max-height:130px;
+      max-height:240px;
       opacity:1;
-      padding:8px 12px 9px;
+      padding:8px 12px 10px;
       border-top:1px dashed var(--line);
     }
+    .ev-controls {
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      margin-top:8px;
+      padding-top:7px;
+      border-top:1px dashed var(--line);
+      font-size:.75rem;
+    }
+    .ev-ctrl-btns { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+    .ev-ctrl-btn {
+      border:1px solid var(--line); background:var(--card); color:var(--ink);
+      border-radius:8px; padding:4px 10px; font-size:.74rem; font-weight:700; cursor:pointer;
+    }
+    .ev-ctrl-btn:hover { border-color:var(--accent); }
+    .ev-ctrl-btn.primary { background:#2f7d42; border-color:#2f7d42; color:#fff; }
+    .ev-ctrl-btn.warn { background:#9b6b43; border-color:#9b6b43; color:#fff; }
+    .ev-ctrl-btn:disabled { opacity:.5; cursor:not-allowed; }
+    .ev-phone-pill {
+      display:inline-flex; align-items:center; gap:5px;
+      padding:3px 8px; border-radius:999px; font-size:.72rem; font-weight:700;
+      background:#e8f3ea; color:#1f4e28; border:1px solid rgba(47,125,66,.35);
+    }
+    .ev-phone-pill.wait { background:#f7ebd1; color:#6b4b00; border-color:#d4b375; }
+    .handover-banner {
+      display:none;
+      background:linear-gradient(135deg,#eef7f0 0%,#f7f1e3 100%);
+      border:2px solid #2f7d42;
+      border-radius:14px;
+      padding:11px 14px;
+      margin-bottom:11px;
+      box-shadow:0 6px 20px rgba(47,125,66,.12);
+      gap:10px;
+      flex-wrap:wrap;
+      align-items:center;
+      justify-content:space-between;
+    }
+    .handover-banner.open { display:flex; }
+    .handover-banner .hb-title { font-weight:800; font-size:.9rem; color:#1f4e28; margin-bottom:2px; }
+    .handover-banner .hb-sub { font-size:.78rem; color:#4a3f31; line-height:1.35; }
     .ev-svg { width:100%; height:56px; display:block; }
     @keyframes evDash { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
     .ev-flow-active { stroke-dasharray: 6 6; animation: evDash 0.8s linear infinite; }
@@ -209,6 +251,13 @@
     canvas.spark { width:100%; height:56px; display:block; }
     .grid.cols-2 canvas.spark { height:74px; }
     .grid.cols-1 canvas.spark { height:98px; }
+    /* Keep Pinned Charts standard height even when 1 pinned stretches 100% width */
+    .pinned-sec .grid.cols-1 .card { padding:15px; }
+    .pinned-sec .grid.cols-1 .title { font-size:1.02rem; }
+    .pinned-sec .grid.cols-1 .price { font-size:1.52rem; }
+    .pinned-sec .grid.cols-1 canvas.spark { height:56px; }
+    .pinned-sec .grid.cols-1 .donut-svg { width:48px; height:48px; }
+    .pinned-sec .grid.cols-2 canvas.spark { height:56px; }
 
     /* Extra rich detail row shown on 1-col & 2-col */
     .rich-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(95px,1fr)); gap:6px; }
@@ -281,6 +330,26 @@
         <span id="ev-meta-text">—</span>
         <span data-i18n="ev_collapse_hint">Click header to collapse</span>
       </div>
+      <div class="ev-controls" id="ev-controls">
+        <div class="ev-ctrl-btns" id="ev-phone-info"></div>
+        <div class="ev-ctrl-btns">
+          <button type="button" class="ev-ctrl-btn primary" id="ev-btn-phone" onclick="switchCollectorSource('phone')" style="display:none">📱 Przełącz na telefon</button>
+          <button type="button" class="ev-ctrl-btn warn" id="ev-btn-pc" onclick="switchCollectorSource('pc')" style="display:none">💻 Przełącz na PC</button>
+          <a class="ev-ctrl-btn" href="/investor#handover-panel" style="text-decoration:none">⚙ Auto-switch</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Safe Handover Prompt Banner (appears when a logged-in phone enables PC/NAS) -->
+  <section class="handover-banner" id="handover-banner" role="alert">
+    <div>
+      <div class="hb-title" id="hb-title">📱 Wykryto telefon Stock Clock One</div>
+      <div class="hb-sub" id="hb-sub">Czy przełączyć zbieranie danych na ten telefon, aby nie duplikować zapytań?</div>
+    </div>
+    <div class="ev-ctrl-btns">
+      <button type="button" class="ev-ctrl-btn primary" id="hb-accept-btn" onclick="acceptHandoverPrompt()">✓ Przełącz na telefon</button>
+      <button type="button" class="ev-ctrl-btn" onclick="dismissHandoverPrompt()">Zostań na PC</button>
     </div>
   </section>
 
@@ -492,6 +561,12 @@ function toggleFlowAccordion() {
   persistPref({ smt_flow_open: open ? '1' : '0' });
 }
 
+function escFlow(t) {
+  const d = document.createElement('div');
+  d.textContent = t ?? '';
+  return d.innerHTML;
+}
+
 function renderEvFlow(collector) {
   const strip = document.getElementById('ev-strip');
   if (localStorage.getItem('smt_flow_open') === '1') {
@@ -499,6 +574,9 @@ function renderEvFlow(collector) {
   }
   const c = collector || {};
   const mode = c.energy_mode || (c.phone_active ? 'phone_feeding' : 'server_pull');
+  const activeSource = c.active_source || (c.phone_active ? 'phone' : 'pc');
+  const phones = Array.isArray(c.connected_phones) ? c.connected_phones : [];
+  const pending = c.pending_switch || null;
   const phoneOn = mode === 'phone_feeding' || mode === 'hybrid';
   const apiOn = mode !== 'phone_feeding';
   const badge = document.getElementById('ev-mode-badge');
@@ -519,8 +597,53 @@ function renderEvFlow(collector) {
   } else {
     badge.className = 'ev-badge pull';
     badge.textContent = t('ev_mode_server');
-    mini.textContent = `${t('ev_cycle')} #${c.cycle_count || 0} • Ingests: ${c.ingest_count || 0}`;
+    mini.textContent = `${t('ev_cycle')} #${c.cycle_count || 0} • Ingests: ${c.ingest_count || 0}` + (phones.length ? ` • 📱 ${phones.length} online` : '');
     meta.textContent = `${t('ev_server_polling')} • ${t('ev_cycle')}: #${c.cycle_count || 0} • Ingests: ${c.ingest_count || 0}`;
+  }
+  if (c.last_sync_info && c.last_sync_info.summary) {
+    meta.textContent += ` • 🔄 ${c.last_sync_info.summary}`;
+  }
+
+  // Interactive controls inside Data Flow panel
+  const infoWrap = document.getElementById('ev-phone-info');
+  const btnPhone = document.getElementById('ev-btn-phone');
+  const btnPc = document.getElementById('ev-btn-pc');
+  if (infoWrap) {
+    const parts = [];
+    if (phones.length) {
+      phones.forEach(p => {
+        const cls = p.collecting ? 'ev-phone-pill' : 'ev-phone-pill wait';
+        const stTxt = p.collecting ? 'zbiera dane ✓' : 'czeka na odczyt…';
+        parts.push(`<span class="${cls}">📱 ${escFlow(p.device_name || 'Phone')} (${escFlow(p.ip || 'LAN')}, v${escFlow(p.app_version || '?')}) · ${stTxt}</span>`);
+      });
+    } else {
+      parts.push(`<span style="color:var(--muted)">Brak połączonego telefonu PC/NAS</span>`);
+    }
+    if (c.auto_switch) {
+      parts.push(`<span class="ev-badge eco">Auto-switch: ON (${c.source_priority === 'pc' ? 'PC' : 'Telefon'})</span>`);
+    }
+    infoWrap.innerHTML = parts.join(' ');
+  }
+  if (btnPhone) btnPhone.style.display = (phones.length > 0 && activeSource !== 'phone') ? '' : 'none';
+  if (btnPc) btnPc.style.display = (activeSource === 'phone') ? '' : 'none';
+
+  // Pending safe-handover confirmation banner
+  const hb = document.getElementById('handover-banner');
+  if (hb) {
+    if (pending && activeSource !== 'phone') {
+      const pName = `${pending.device_name || 'Stock Clock One'}${pending.ip ? ' (' + pending.ip + ')' : ''}`;
+      const statusTxt = pending.collecting
+        ? '✅ Telefon potwierdził aktywne zbieranie świeżych danych.'
+        : '⏳ Telefon jeszcze nie potwierdził świeżych notowań — PC będzie chronił brakujące spółki.';
+      const verTxt = pending.version_compatible ? `v${pending.app_version || '?'} zgodna` : `⚠️ wersja v${pending.app_version || '?'}`;
+      document.getElementById('hb-title').textContent = `📱 Telefon ${pName} włączył tryb PC/NAS — przełączyć zbieranie danych?`;
+      document.getElementById('hb-sub').textContent = `${statusTxt} • ${verTxt} • Obserwowane: ${pending.monitored_count || 0}/${pending.watchlist_count || 0}` + (pending.profile_name ? ` • Profil: ${pending.profile_name}` : '');
+      hb.dataset.deviceId = pending.device_id || '';
+      hb.dataset.collecting = pending.collecting ? '1' : '0';
+      hb.classList.add('open');
+    } else {
+      hb.classList.remove('open');
+    }
   }
 
   const pColor = phoneOn ? '#2f7d42' : '#a39782';
@@ -554,6 +677,56 @@ function renderEvFlow(collector) {
     <text x="659" y="29" text-anchor="middle" font-size="12" font-weight="800" fill="#2c241b">🌐 Yahoo · DB · TV</text>
     <text x="659" y="46" text-anchor="middle" font-size="10" font-weight="700" fill="${apiOn ? '#7c5821' : '#746753'}">${apiOn ? t('ev_node_active') : t('ev_node_paused')}</text>
   `;
+}
+
+async function switchCollectorSource(target, deviceId, force) {
+  try {
+    const res = await fetch('/api/ingest/switch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target, device_id: deviceId || undefined, force: Boolean(force) }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      if (d.needs_confirmation && confirm(`${d.error}\n\nCzy mimo to przełączyć?`)) {
+        return switchCollectorSource(target, deviceId, true);
+      }
+      alert(d.error || 'Nie udało się przełączyć źródła.');
+      return;
+    }
+    if (cachedData) cachedData.collector = d.collector;
+    renderEvFlow(d.collector);
+    loadOverview();
+  } catch (e) {
+    alert('Błąd połączenia z serwerem.');
+  }
+}
+
+async function acceptHandoverPrompt() {
+  const hb = document.getElementById('handover-banner');
+  const devId = hb ? hb.dataset.deviceId : '';
+  const collecting = hb ? hb.dataset.collecting === '1' : false;
+  if (!collecting && !confirm('Telefon jeszcze nie potwierdził świeżych notowań. Przełączyć teraz? (PC nadal będzie pobierał spółki, których telefon nie wysyła.)')) {
+    return;
+  }
+  await switchCollectorSource('phone', devId, !collecting);
+}
+
+async function dismissHandoverPrompt() {
+  const hb = document.getElementById('handover-banner');
+  const devId = hb ? hb.dataset.deviceId : '';
+  try {
+    const res = await fetch('/api/ingest/dismiss-prompt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: devId || undefined }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      if (cachedData) cachedData.collector = d.collector;
+      renderEvFlow(d.collector);
+    }
+  } catch (e) {}
 }
 
 function drawSpark(canvas, values, dir, minVal, maxVal, minIdx, maxIdx) {
@@ -896,7 +1069,9 @@ function renderOverview() {
 
   const pinnedSec = document.getElementById('pinned-sec');
   const pinnedWrap = document.getElementById('pinned-cards');
-  pinnedWrap.className = `grid cols-${currentCols}`;
+  // Item #5: 1 pinned -> 100% width (cols-1, standard height), 2 -> 50% (cols-2), 3+ -> 33% (cols-3)
+  const pinnedCols = Math.min(Math.max(pinnedItems.length, 1), 3);
+  pinnedWrap.className = `grid cols-${pinnedCols}`;
   if (pinnedItems.length) {
     pinnedSec.style.display = 'block';
     document.getElementById('pinned-count').textContent = String(pinnedItems.length);

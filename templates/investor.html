@@ -268,6 +268,35 @@
       <div class="msg-bar" id="inv-mod-msg"></div>
     </section>
 
+    <!-- Automatic PC <-> Phone Handover & Priority Config Card -->
+    <section class="panel" id="handover-panel" style="margin-top:14px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px">
+        <div style="max-width:650px">
+          <h2 style="margin-bottom:4px">🔄 Przełączanie danych PC ↔ Telefon (Stock Clock One) <span class="badge b-neu" id="ho-active-badge">—</span></h2>
+          <div class="sub">Gdy wyłączysz auto-switch, komputer zawsze <strong>zapyta przed przełączeniem</strong> (i pokaże który telefon się połączył). W trybie automatycznym aplikacje najpierw uzgadniają wersję i potwierdzają napływ danych, potem przełączają się według ustawionego priorytetu. Wyłączenie PC/NAS na telefonie zawsze wraca do PC.</div>
+          <div id="ho-phones-txt" style="margin-top:6px;font-size:.78rem;color:var(--muted)">—</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;min-width:240px">
+          <label style="display:inline-flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 12px;cursor:pointer;font-weight:800;font-size:.84rem">
+            <input type="checkbox" id="ho-auto-toggle" onchange="saveHandoverConfig()" style="width:18px;height:18px;accent-color:#2f7d42;cursor:pointer">
+            <span>Auto-switch (po uzgodnieniu danych)</span>
+          </label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <label for="ho-priority-sel" style="font-size:.78rem;font-weight:700;color:var(--muted)">Priorytet:</label>
+            <select id="ho-priority-sel" onchange="saveHandoverConfig()" style="flex:1;padding:6px 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:.82rem">
+              <option value="phone">📱 Telefon (Stock Clock One)</option>
+              <option value="pc">💻 Komputer (PC / NAS)</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn" type="button" onclick="hoQuickSwitch('phone')" id="ho-btn-phone" style="flex:1;font-size:.76rem">📱 Na telefon</button>
+            <button class="btn" type="button" onclick="hoQuickSwitch('pc')" id="ho-btn-pc" style="flex:1;font-size:.76rem">💻 Na PC</button>
+          </div>
+        </div>
+      </div>
+      <div class="msg-bar" id="ho-msg"></div>
+    </section>
+
     <!-- Starter Data & Sources Access Card (visible to all logged-in users; actions Master-only) -->
     <section class="panel" id="starter-access-panel" style="margin-top:14px">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
@@ -788,6 +817,65 @@ window.addEventListener('smt:lang', () => {
   else if (state.portfolio) renderDashboard();
 });
 refreshAll();
+async function loadHandoverConfig() {
+  try {
+    const r = await fetch('/api/ingest/config');
+    if (!r.ok) return;
+    const d = await r.json();
+    const tog = document.getElementById('ho-auto-toggle');
+    const sel = document.getElementById('ho-priority-sel');
+    const badge = document.getElementById('ho-active-badge');
+    const txt = document.getElementById('ho-phones-txt');
+    if (tog) tog.checked = Boolean(d.auto_switch);
+    if (sel) sel.value = d.source_priority === 'pc' ? 'pc' : 'phone';
+    if (badge) {
+      badge.textContent = d.active_source === 'phone' ? 'Aktywny: Telefon' : 'Aktywny: PC / NAS';
+      badge.className = 'badge ' + (d.active_source === 'phone' ? 'b-ok' : 'b-neu');
+    }
+    if (txt) {
+      const phones = Array.isArray(d.connected_phones) ? d.connected_phones : [];
+      let s = phones.length
+        ? 'Połączone: ' + phones.map(p => `${p.device_name} (${p.ip || 'LAN'}, v${p.app_version || '?'}, ${p.collecting ? 'zbiera dane ✓' : 'czeka…'})`).join(' · ')
+        : 'Brak połączonego telefonu z włączonym trybem PC/NAS.';
+      if (d.last_sync_info && d.last_sync_info.summary) {
+        s += ` | Ostatni sync: ${d.last_sync_info.summary}`;
+      }
+      txt.textContent = s;
+    }
+  } catch (e) {}
+}
+
+async function saveHandoverConfig() {
+  const auto_switch = Boolean(document.getElementById('ho-auto-toggle').checked);
+  const source_priority = document.getElementById('ho-priority-sel').value;
+  const res = await fetch('/api/ingest/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ auto_switch, source_priority }),
+  });
+  if (res.ok) {
+    setMsg('ho-msg', `Zapisano: Auto-switch ${auto_switch ? 'WŁĄCZONY' : 'WYŁĄCZONY'}, priorytet = ${source_priority === 'pc' ? 'PC' : 'Telefon'} ✓`, true);
+    await loadHandoverConfig();
+  } else {
+    setMsg('ho-msg', 'Nie udało się zapisać konfiguracji.', false);
+  }
+}
+
+async function hoQuickSwitch(target) {
+  const res = await fetch('/api/ingest/switch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target }),
+  });
+  const d = await res.json();
+  if (!res.ok) {
+    setMsg('ho-msg', d.error || 'Przełączenie niemożliwe.', false);
+    return;
+  }
+  setMsg('ho-msg', target === 'phone' ? 'Przełączono zbieranie danych na telefon ✓' : 'Przełączono zbieranie danych na PC ✓', true);
+  await loadHandoverConfig();
+}
+loadHandoverConfig();
 function syncAllFeaturesSwitch() {
   const tog = document.getElementById('inv-all-features-toggle');
   const badge = document.getElementById('inv-mod-badge');
