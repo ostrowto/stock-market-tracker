@@ -1663,20 +1663,31 @@ def _infer_phone_exchange(inst):
     return ex or mic or "US"
 
 
-def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One", profile_name=None, deleted_symbols=None):
+def sync_sources_with_phone(
+    items,
+    device_id=None,
+    device_name="Stock Clock One",
+    profile_name=None,
+    deleted_symbols=None,
+    display_changes=None,
+    silent_if_unchanged=False,
+):
     """
     Bi-directional incremental merge of tracked sources/instruments between Stock Clock One and MariaDB.
     - Applies intentional deletions from phone (`deleted_symbols`) via soft-delete (`active=0, deleted_at=now`).
+    - Applies explicit visibility toggles from phone (`display_changes`: {symbol: bool}) to `main_view`.
     - Propagates intentional PC soft-deletions (`deleted_at IS NOT NULL`) via `remove_from_phone` so deleted stocks stay gone.
     - Adds missing phone instruments to DB (without duplicates, skipping soft-deleted tombstones).
     - Fills missing ISIN/MIC/exchange on matched DB instruments.
-    - Returns PC instruments missing on phone (`add_to_phone`) so the phone can add them locally.
-    - Logs the full sync outcome to the DB Log table.
+    - Returns PC instruments missing on phone (`add_to_phone`) with `is_displayed = bool(inst.main_view)`.
+    - Returns authoritative `display_states` ({symbol: bool(inst.main_view)}) so the phone mirrors the web UI 1:1.
+    - Logs the sync outcome (skipped when `silent_if_unchanged=True` and nothing changed).
     """
     now_utc = utc_now_naive()
     added_to_pc = []
     updated_on_pc = []
     removed_on_pc = []
+    display_updated_on_pc = []
     remove_from_phone = []
     phone_keys = set()
     phone_syms = set()
@@ -1685,6 +1696,12 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
         for s in (deleted_symbols or [])
         if str(s).strip()
     }
+    phone_display_changes = {}
+    if isinstance(display_changes, dict):
+        for k, v in display_changes.items():
+            sym_k = str(k or "").strip().upper()
+            if sym_k and len(sym_k) <= 30:
+                phone_display_changes[sym_k] = bool(v)
 
     db = SessionLocal()
     try:
@@ -1784,6 +1801,17 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
                 active_syms.add(symbol)
                 added_to_pc.append(symbol)
 
+        # 2b) Apply explicit display toggles sent from the phone (main_view <-> isDisplayed)
+        if phone_display_changes:
+            for inst in active_db:
+                sym_u = (inst.symbol or "").upper()
+                if sym_u in phone_display_changes:
+                    want_vis = 1 if phone_display_changes[sym_u] else 0
+                    if int(inst.main_view or 0) != want_vis:
+                        inst.main_view = want_vis
+                        inst.updated_at = now_utc
+                        display_updated_on_pc.append(sym_u)
+
         db.commit()
 
         # 3) Prepare PC -> Phone additions (skip symbols already present on phone)
@@ -1808,8 +1836,13 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
                 "isin": inst.isin or "",
                 "source": "DEUTSCHE_BOERSE" if inst.source == "deutsche_boerse" else "YAHOO",
                 "is_monitored": bool(inst.pinned),
-                "is_displayed": bool(inst.pinned),
+                "is_displayed": bool(inst.main_view),
             })
+        display_states = {
+            (r.symbol or "").upper(): bool(r.main_view)
+            for r in active_db
+            if r.symbol
+        }
         pc_total = len(active_db)
         phone_after = len(phone_syms - set(remove_from_phone)) + len(add_to_phone)
     except Exception:
@@ -1819,7 +1852,9 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
         db.close()
 
     who = f"{device_name}" + (f" [{profile_name}]" if profile_name else "")
-    has_changes = bool(added_to_pc or add_to_phone or updated_on_pc or removed_on_pc or remove_from_phone)
+    has_changes = bool(
+        added_to_pc or add_to_phone or updated_on_pc or removed_on_pc or remove_from_phone or display_updated_on_pc
+    )
     if not has_changes:
         summary = (
             f"Zsynchronizowano z {who}: wszystkie {pc_total} źródeł są już zgodne "
@@ -1829,6 +1864,8 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
         parts = [f"+{len(added_to_pc)} na PC", f"+{len(add_to_phone)} na telefon"]
         if updated_on_pc:
             parts.append(f"~{len(updated_on_pc)} zaktualizowano")
+        if display_updated_on_pc:
+            parts.append(f"👁{len(display_updated_on_pc)} widoczność na PC")
         if removed_on_pc:
             parts.append(f"-{len(removed_on_pc)} usunięto na PC")
         if remove_from_phone:
@@ -1836,41 +1873,48 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
         summary = f"Sync źródeł z {who}: {', '.join(parts)} (PC: {pc_total} · Telefon: {phone_after})"
         if added_to_pc:
             summary += f" • nowe na PC: {', '.join(added_to_pc[:6])}"
+        if display_updated_on_pc:
+            summary += f" • widok na PC: {', '.join(display_updated_on_pc[:6])}"
         if removed_on_pc:
             summary += f" • usunięte na PC: {', '.join(removed_on_pc[:6])}"
         if remove_from_phone:
             summary += f" • do usunięcia z tel.: {', '.join(remove_from_phone[:6])}"
 
-    sync_info = {
-        "synced_at": now_utc.isoformat(timespec="seconds") + "Z",
-        "device_id": device_id,
-        "device_name": device_name,
-        "profile_name": profile_name,
-        "added_to_pc": added_to_pc,
-        "added_to_phone_count": len(add_to_phone),
-        "updated_on_pc": updated_on_pc,
-        "removed_on_pc": removed_on_pc,
-        "remove_from_phone": remove_from_phone,
-        "pc_total": pc_total,
-        "phone_total": phone_after,
-        "summary": summary,
-    }
-    with _status_lock:
-        _load_control_state_locked()
-        _control_state["last_sync_info"] = sync_info
-        if device_id and device_id in _connected_phones:
-            _connected_phones[device_id]["sync_summary"] = summary
-    _persist_control_state()
-    add_log("SYNC", summary, "OK", "ok")
+    if has_changes or not silent_if_unchanged:
+        sync_info = {
+            "synced_at": now_utc.isoformat(timespec="seconds") + "Z",
+            "device_id": device_id,
+            "device_name": device_name,
+            "profile_name": profile_name,
+            "added_to_pc": added_to_pc,
+            "added_to_phone_count": len(add_to_phone),
+            "updated_on_pc": updated_on_pc,
+            "display_updated_on_pc": display_updated_on_pc,
+            "removed_on_pc": removed_on_pc,
+            "remove_from_phone": remove_from_phone,
+            "pc_total": pc_total,
+            "phone_total": phone_after,
+            "summary": summary,
+        }
+        with _status_lock:
+            _load_control_state_locked()
+            _control_state["last_sync_info"] = sync_info
+            if device_id and device_id in _connected_phones:
+                _connected_phones[device_id]["sync_summary"] = summary
+        _persist_control_state()
+        add_log("SYNC", summary, "OK", "ok")
 
     return {
         "status": "ok",
         "added_to_pc": added_to_pc,
         "updated_on_pc": updated_on_pc,
+        "display_updated_on_pc": display_updated_on_pc,
         "removed_on_pc": removed_on_pc,
         "remove_from_phone": remove_from_phone,
         "add_to_phone": add_to_phone,
+        "display_states": display_states,
         "ack_deleted_symbols": sorted(phone_deleted),
+        "ack_display_symbols": sorted(phone_display_changes.keys()),
         "pc_total": pc_total,
         "phone_total": phone_after,
         "synced_at": sync_info["synced_at"],

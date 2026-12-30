@@ -876,9 +876,17 @@ def api_ingest_sync_sources():
         device_name=payload.get("device_name") or "Stock Clock One",
         profile_name=payload.get("profile_name"),
         deleted_symbols=payload.get("deleted_symbols") or [],
+        display_changes=payload.get("display_changes") or {},
+        silent_if_unchanged=bool(payload.get("auto", False)),
     )
-    with _overview_cache_lock:
-        _overview_cache.clear()
+    if (
+        res.get("added_to_pc")
+        or res.get("removed_on_pc")
+        or res.get("updated_on_pc")
+        or res.get("display_updated_on_pc")
+    ):
+        with _overview_cache_lock:
+            _overview_cache.clear()
     return jsonify(res)
 
 
