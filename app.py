@@ -635,6 +635,7 @@ def api_ingest_sync_sources():
         device_id=payload.get("device_id"),
         device_name=payload.get("device_name") or "Stock Clock One",
         profile_name=payload.get("profile_name"),
+        deleted_symbols=payload.get("deleted_symbols") or [],
     )
     with _overview_cache_lock:
         _overview_cache.clear()

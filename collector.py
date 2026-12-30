@@ -1262,30 +1262,64 @@ def _infer_phone_exchange(inst):
     return ex or mic or "US"
 
 
-def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One", profile_name=None):
+def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One", profile_name=None, deleted_symbols=None):
     """
-    Bi-directional merge of tracked sources/instruments between Stock Clock One and MariaDB.
-    - Adds missing phone instruments to DB (without duplicates).
+    Bi-directional incremental merge of tracked sources/instruments between Stock Clock One and MariaDB.
+    - Applies intentional deletions from phone (`deleted_symbols`) via soft-delete (`active=0, deleted_at=now`).
+    - Propagates intentional PC soft-deletions (`deleted_at IS NOT NULL`) via `remove_from_phone` so deleted stocks stay gone.
+    - Adds missing phone instruments to DB (without duplicates, skipping soft-deleted tombstones).
     - Fills missing ISIN/MIC/exchange on matched DB instruments.
-    - Returns PC instruments missing on phone so the phone can add them locally.
+    - Returns PC instruments missing on phone (`add_to_phone`) so the phone can add them locally.
     - Logs the full sync outcome to the DB Log table.
     """
     now_utc = utc_now_naive()
     added_to_pc = []
     updated_on_pc = []
+    removed_on_pc = []
+    remove_from_phone = []
     phone_keys = set()
     phone_syms = set()
+    phone_deleted = {
+        str(s).strip().upper()
+        for s in (deleted_symbols or [])
+        if str(s).strip()
+    }
 
     db = SessionLocal()
     try:
-        active_db = db.query(Instrument).filter(Instrument.active == 1, Instrument.deleted_at.is_(None)).all()
+        all_db = db.query(Instrument).all()
+        active_db = [r for r in all_db if r.active == 1 and r.deleted_at is None]
+        deleted_db = [r for r in all_db if r.deleted_at is not None]
+        deleted_pc_syms = {(r.symbol or "").upper() for r in deleted_db if r.symbol}
         max_order = max((int(r.sort_order or 0) for r in active_db), default=0)
 
+        # 1) Apply intentional deletions reported by the phone (soft-delete only — never drop candle history)
+        if phone_deleted:
+            still_active = []
+            for inst in active_db:
+                sym_u = (inst.symbol or "").upper()
+                if sym_u in phone_deleted:
+                    inst.active = 0
+                    inst.deleted_at = now_utc
+                    inst.updated_at = now_utc
+                    removed_on_pc.append(sym_u)
+                    deleted_pc_syms.add(sym_u)
+                else:
+                    still_active.append(inst)
+            active_db = still_active
+
+        active_syms = {(r.symbol or "").upper() for r in active_db if r.symbol}
+        # Tombstones that are truly deleted (not re-added as active)
+        tombstone_syms = deleted_pc_syms - active_syms
+
+        # 2) Merge phone items incrementally
         for raw in (items or []):
             if not isinstance(raw, dict):
                 continue
             symbol = str(raw.get("symbol") or "").strip().upper()
             if not symbol or len(symbol) > 30:
+                continue
+            if symbol in phone_deleted:
                 continue
             source = _normalize_sync_source(raw.get("source"))
             mic = str(raw.get("mic") or "").strip().upper()[:20] or None
@@ -1294,6 +1328,12 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
             name = str(raw.get("name") or raw.get("displayName") or symbol).strip()[:180]
             phone_keys.add((source, symbol))
             phone_syms.add(symbol)
+
+            # Respect intentional deletion on PC: tell phone to drop it instead of resurrecting
+            if symbol in tombstone_syms:
+                if symbol not in remove_from_phone:
+                    remove_from_phone.append(symbol)
+                continue
 
             match = None
             if mic:
@@ -1340,11 +1380,12 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
                 db.add(new_inst)
                 db.flush()
                 active_db.append(new_inst)
+                active_syms.add(symbol)
                 added_to_pc.append(symbol)
 
         db.commit()
 
-        # Prepare PC -> Phone additions (skip symbols already present on phone)
+        # 3) Prepare PC -> Phone additions (skip symbols already present on phone)
         add_to_phone = []
         # Prefer pinned first, then main_view, then custom sort order
         ordered = sorted(
@@ -1369,6 +1410,7 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
                 "is_displayed": bool(inst.pinned),
             })
         pc_total = len(active_db)
+        phone_after = len(phone_syms - set(remove_from_phone)) + len(add_to_phone)
     except Exception:
         db.rollback()
         raise
@@ -1376,12 +1418,28 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
         db.close()
 
     who = f"{device_name}" + (f" [{profile_name}]" if profile_name else "")
-    summary = (
-        f"Sync źródeł z {who}: +{len(added_to_pc)} na PC, "
-        f"+{len(add_to_phone)} na telefon, ~{len(updated_on_pc)} zaktualizowano (łącznie PC: {pc_total})"
-    )
-    if added_to_pc:
-        summary += f" • nowe na PC: {', '.join(added_to_pc[:8])}"
+    has_changes = bool(added_to_pc or add_to_phone or updated_on_pc or removed_on_pc or remove_from_phone)
+    if not has_changes:
+        summary = (
+            f"Zsynchronizowano z {who}: wszystkie {pc_total} źródeł są już zgodne "
+            f"(PC: {pc_total} · Telefon: {len(phone_syms)})"
+        )
+    else:
+        parts = [f"+{len(added_to_pc)} na PC", f"+{len(add_to_phone)} na telefon"]
+        if updated_on_pc:
+            parts.append(f"~{len(updated_on_pc)} zaktualizowano")
+        if removed_on_pc:
+            parts.append(f"-{len(removed_on_pc)} usunięto na PC")
+        if remove_from_phone:
+            parts.append(f"-{len(remove_from_phone)} usunięto na telefonie")
+        summary = f"Sync źródeł z {who}: {', '.join(parts)} (PC: {pc_total} · Telefon: {phone_after})"
+        if added_to_pc:
+            summary += f" • nowe na PC: {', '.join(added_to_pc[:6])}"
+        if removed_on_pc:
+            summary += f" • usunięte na PC: {', '.join(removed_on_pc[:6])}"
+        if remove_from_phone:
+            summary += f" • do usunięcia z tel.: {', '.join(remove_from_phone[:6])}"
+
     sync_info = {
         "synced_at": now_utc.isoformat(timespec="seconds") + "Z",
         "device_id": device_id,
@@ -1390,7 +1448,10 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
         "added_to_pc": added_to_pc,
         "added_to_phone_count": len(add_to_phone),
         "updated_on_pc": updated_on_pc,
+        "removed_on_pc": removed_on_pc,
+        "remove_from_phone": remove_from_phone,
         "pc_total": pc_total,
+        "phone_total": phone_after,
         "summary": summary,
     }
     with _status_lock:
@@ -1405,8 +1466,12 @@ def sync_sources_with_phone(items, device_id=None, device_name="Stock Clock One"
         "status": "ok",
         "added_to_pc": added_to_pc,
         "updated_on_pc": updated_on_pc,
+        "removed_on_pc": removed_on_pc,
+        "remove_from_phone": remove_from_phone,
         "add_to_phone": add_to_phone,
+        "ack_deleted_symbols": sorted(phone_deleted),
         "pc_total": pc_total,
+        "phone_total": phone_after,
         "synced_at": sync_info["synced_at"],
         "summary": summary,
     }
