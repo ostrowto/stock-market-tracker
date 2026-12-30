@@ -28,7 +28,7 @@ def smtp_status():
     }
 
 
-def send_portfolio_summary_email(recipient_email, profile_name, portfolio_rows, totals_by_currency, today_db_stats=None):
+def send_portfolio_summary_email(recipient_email, profile_name, portfolio_rows, totals_by_currency, today_db_stats=None, pattern_digest=None):
     """
     Send a clean HTML + plaintext end-of-day portfolio summary to `recipient_email`.
     Returns (ok: bool, message: str).
@@ -86,6 +86,50 @@ def send_portfolio_summary_email(recipient_email, profile_name, portfolio_rows, 
         )
         lines.append(db_note)
 
+    pat_html = ""
+    if isinstance(pattern_digest, dict) and pattern_digest.get("hits"):
+        ptf = pattern_digest.get("timeframe", "15m")
+        phits = pattern_digest.get("hits") or []
+        include_tr = bool(pattern_digest.get("include_trend", True))
+        lines.extend(["", f"Detected Candlestick Patterns ({ptf}, opt-in MIT module — educational only):"])
+        prows = []
+        for h in phits:
+            d_ico = "▲" if int(h.get("direction", 0)) > 0 else "▼"
+            d_clr = "#2f7d42" if int(h.get("direction", 0)) > 0 else "#b43d32"
+            pname = h.get("label_en") or h.get("code") or ""
+            sc = int(h.get("score") or 0)
+            tr = h.get("trend") or "NEUTRAL"
+            uid = h.get("candle_uid") or ""
+            lines.append(
+                f"- {h.get('symbol','')} {d_ico} {pname} (score {sc}"
+                + (f", {tr}" if include_tr else "")
+                + f") [{uid}]"
+            )
+            tr_td = f"<td style='padding:6px;border-bottom:1px solid #e4d8c0'>{escape(tr)}</td>" if include_tr else ""
+            prows.append(
+                f"<tr>"
+                f"<td style='padding:6px;border-bottom:1px solid #e4d8c0'><strong>{escape(str(h.get('symbol','')))}</strong></td>"
+                f"<td style='padding:6px;border-bottom:1px solid #e4d8c0;color:{d_clr};font-weight:700'>{d_ico} {escape(pname)}</td>"
+                f"<td style='padding:6px;border-bottom:1px solid #e4d8c0;text-align:right'>{sc}</td>"
+                f"{tr_td}"
+                f"<td style='padding:6px;border-bottom:1px solid #e4d8c0;font-family:Consolas,monospace;font-size:11px;color:#746753'>{escape(uid)}</td>"
+                f"</tr>"
+            )
+        tr_th = "<th style='padding:6px'>Trend</th>" if include_tr else ""
+        pat_html = f"""
+        <h3 style="margin:18px 0 6px;font-size:14px">🕯️ Detected Candlestick Patterns ({escape(ptf)})</h3>
+        <p style="margin:0 0 8px;font-size:11px;color:#746753">Opt-in MIT module (<code>przemyslawbak/OHLC_Candlestick_Patterns</code>{' + <code>RauchenwaldC/motivewave-candlestick-pattern-study</code>' if include_tr else ''}). Educational research only.</p>
+        <table style="width:100%;border-collapse:collapse;font-size:12px">
+          <thead>
+            <tr style="background:#eadcc1;text-align:left">
+              <th style="padding:6px">Symbol</th><th style="padding:6px">Pattern</th>
+              <th style="padding:6px;text-align:right">Score</th>{tr_th}<th style="padding:6px">candle_uid</th>
+            </tr>
+          </thead>
+          <tbody>{''.join(prows)}</tbody>
+        </table>
+        """
+
     html = f"""
     <html><body style="font-family:Segoe UI,Arial,sans-serif;background:#f7f1e3;color:#2c241b;padding:20px">
       <div style="max-width:720px;margin:auto;background:#fffaf0;border:1px solid #d9cbb2;border-radius:14px;padding:18px">
@@ -102,6 +146,7 @@ def send_portfolio_summary_email(recipient_email, profile_name, portfolio_rows, 
           </thead>
           <tbody>{''.join(rows_html) or '<tr><td colspan="6" style="padding:12px;color:#746753">No positions yet.</td></tr>'}</tbody>
         </table>
+        {pat_html}
         <p style="margin:12px 0 0;font-size:12px;color:#746753">{escape(db_note)}</p>
       </div>
     </body></html>

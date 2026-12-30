@@ -7,6 +7,27 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.10] — Non-Spammy Live Pattern Monitoring (`candle_uid` Dedup) & Opt-In EOD Email Digest
+
+### Added
+- **Isolated Deduplicating Pattern Monitor (`pattern_alerts.py`, `app.py`)**
+  - Monitors only **newly closed candles on `5m / 15m / 1h`** (excluding noisy `1m`) for directional, **`trend_matched == true`** patterns (`score >= 60`).
+  - **Deduplication keyed strictly by `candle_uid`** inside a bounded `OrderedDict` (max `4096` keys): at most 1 alert per closed candle (keeps the highest-scoring hit if multiple match).
+  - **Silent startup seeding:** background daemon thread (`_pattern_monitor_loop`, 45s warm-up, 180s interval, guarded against double seeding) seeds historical keys once without flooding the live log drawer.
+  - Added read-safe monitoring endpoints: **`GET /api/patterns/monitor/status`** and **`POST /api/patterns/monitor/check`**.
+- **Top Live Ticker `PATTERNS` Filter (`templates/_topbar.html`, `static/shell.js`, `static/i18n.js`)**
+  - Added localized **`PATTERNS` (`Formacje` / `Muster`)** filter button inside the live log drawer.
+- **Opt-In Pattern Summary inside Gmail EOD Digest (`emailer.py`, `app.py`, `templates/docs.html`)**
+  - Added optional `pattern_digest` parameter to `send_portfolio_summary_email()` rendering a styled plaintext + HTML ***Detected Candlestick Patterns*** table (with MIT source attribution).
+  - Attached **only** for profiles with `prefs_json["optional_modules"]["candlestick_ohlc_bak"] == True` (and honoring `motivewave_trend`).
+
+### Verified
+- Unit tests (`pattern_alerts.py` dedup, closed-bar/freshness guard, best-per-UID pick, decoded MIME plaintext + HTML email with & without opt-in digest): **all passed**.
+- Live Waitress (`http://127.0.0.1:5050/`): `seed_only=true` → `61` symbols, `111` candidates seeded (`0` emitted, `518 ms`); immediate `seed_only=false` → **`0` emitted, `111` skipped_dup**; `build_pattern_eod_digest()` → `61` scanned, `8` hits.
+- Playwright E2E opening top log drawer on `/instrument/48`, filtering by `PATTERNS`, and verifying `/docs#candlestick-patterns`: **0 console/page errors**; captured `docs/screenshots/patterns_log_drawer.png`.
+
+---
+
 ## [v6.9] — Opt-In MIT Modules Panel, Chart Overlay Markers & Cross-Market `/patterns` Scanner
 
 ### Added

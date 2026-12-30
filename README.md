@@ -1,4 +1,4 @@
-# Stock Market Tracker (v6.9)
+# Stock Market Tracker (v6.10)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Pattern Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
@@ -9,7 +9,11 @@ Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** mar
 
 ---
 
-## What's New in v6.9
+## What's New in v6.10
+- **Non-Spammy Live Pattern Monitor (`pattern_alerts.py`):** watches only **newly closed `5m / 15m / 1h` candles** for trend-matched patterns (`score ≥ 60`), **deduplicated strictly by `candle_uid`** (`OrderedDict`, max 4096 keys) with silent startup seeding and zero duplicate alerts.
+- **`PATTERNS` Live Log Filter & Opt-In EOD Email Digest:** added localized **`PATTERNS` (`Formacje` / `Muster`)** filter in the top live ticker drawer, `GET /api/patterns/monitor/status`, `POST /api/patterns/monitor/check`, and an optional *Detected Candlestick Patterns* section in Gmail EOD summaries (`emailer.py`) sent **only** to profiles opted into `candlestick_ohlc_bak`.
+
+### Previous Highlight — v6.9
 - **Opt-In MIT Modules Panel (`🧩` in topbar, `static/modules.js`, `GET/POST /api/modules`):** every conceptually inspired open-source feature now defaults to **OFF** and can be toggled individually with explicit GitHub source links & MIT license badges (`revelio_signals`, `candlestick_ohlc_bak`, `motivewave_trend`), saved in `investor_profiles.prefs_json` (for PIN-logged-in users) or `localStorage`.
 - **Cross-Market `/patterns` Scanner & C++20 `--batch` Mode:** scans all **61 active assets in one pass** (~`187 ms` end-to-end) via `GET /api/patterns/scan` with `TF`, `Trend`, `Direction`, `Market`, `Min Score`, and `Trend-matched` filters — plus an opt-in gate when disabled.
 - **Toggleable `▲/▼ Patterns` Chart Markers:** optional overlay button on `canvas#candle-chart` inside `/instrument/<id>` (defaults OFF) drawing emerald `▲` / crimson `▼` triangles + confluence score labels.

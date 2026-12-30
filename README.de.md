@@ -1,4 +1,4 @@
-# Stock Market Tracker (DE · v6.9)
+# Stock Market Tracker (DE · v6.10)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) *(Standard)* · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
 > 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Muster-Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
@@ -8,6 +8,10 @@
 Stock Market Tracker ist eine selbst gehostete **Flask + MariaDB + Waitress + C++20**-Analyseplattform für **61 globale Instrumente** (USA, DAX 40 mit **offiziellem Deutsche-Börse-Live-Feed XETR/XFRA**, GPW Warschau, Krypto 24/7, **Gold & Öl-Futures**, Japan, Korea, Hongkong, Saudi-Arabien & iShares Biotech ETF `IBB`). Sie vereint eigene historische Intraday-Datenhaltung, **10 private PIN-Benutzerprofile** und eine **marktübergreifende Stundenanalyse** in Warschauer Zeit sowie lokaler Börsenzeit.
 
 ---
+
+## Neu in v6.10
+- **Live-Muster-Monitor ohne Spam (`pattern_alerts.py`):** prüft nur **neu geschlossene `5m / 15m / 1h`-Kerzen** im Trendkontext (`score ≥ 60`), **dedupliziert über `candle_uid`** mit stillem Startup-Seeding.
+- **`Muster`-Filter (`PATTERNS`) im Live-Log & optionaler EOD-E-Mail-Abschnitt:** `GET /api/patterns/monitor/status`, `POST /api/patterns/monitor/check` und optionale Muster-Tabelle in Gmail-EOD-Zusammenfassungen (`emailer.py`) nur für Profile mit aktiviertem `candlestick_ohlc_bak`.
 
 ## Neu in v6.9
 - **Opt-In-Panel für MIT-Module (`🧩` in der Topbar, `static/modules.js`, `GET/POST /api/modules`):** alle konzeptionell inspirierten Open-Source-Erweiterungen sind standardmäßig **deaktiviert** und lassen sich einzeln mit GitHub-Quelle & MIT-Hinweis zuschalten (`revelio_signals`, `candlestick_ohlc_bak`, `motivewave_trend`), gespeichert im PIN-Profil oder `localStorage`.

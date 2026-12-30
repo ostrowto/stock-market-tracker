@@ -27,7 +27,7 @@ All code in `cpp/pattern_monitor.cpp` and `pattern_monitor.py` is an original cl
 - Split into **3 cohorts** (`all`, `trend_matched`, `vol_confirmed`) with neutral-pattern `|Δ%|` evaluation and **`n < 10` low-confidence guard**.
 - Added **`cpp/tests/test_backtest.cpp`** (**43/43 passed, 0 warnings, `487 µs` on 5000 bars**), `GET /api/instruments/<id>/patterns/backtest`, and lazy-loaded **Effectiveness** tab inside `#pat-panel`.
 
-### `v6.9` — Opt-In MIT Modules Panel, Chart Overlay Markers & Cross-Market `/patterns` Scanner ✅ *(current)*
+### `v6.9` — Opt-In MIT Modules Panel, Chart Overlay Markers & Cross-Market `/patterns` Scanner ✅
 - **Opt-In MIT Modules Panel (`static/modules.js`, `GET/POST /api/modules`, topbar `🧩` button):** all third-party conceptually inspired modules default to **OFF** and display exact GitHub source links + MIT badges so users choose explicitly:
   - `revelio_signals` (`Revelio-Trading/ai-trading-contest`, MIT) — daily quantitative signals strip (`Data Gate`, `ORB 30m`, `IBS`, `ATR(20)/Stop`, `SMA 50/150/200`, `Options/HEBEL`).
   - `candlestick_ohlc_bak` (`przemyslawbak/OHLC_Candlestick_Patterns`, MIT) — C++20 35-pattern engine, *AccuracyTrials* effectiveness backtest, `▲/▼` chart markers, and `/patterns` scanner.
@@ -36,10 +36,11 @@ All code in `cpp/pattern_monitor.cpp` and `pattern_monitor.py` is an original cl
 - **Native C++20 `--batch` Scanner (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** scans all **61 active instruments** in one subprocess spawn (~`187 ms` end-to-end incl. pipe I/O), with `90s` bounded cache, `2.5s` timeout, and Python fallback.
 - **Chart Overlay Markers & `/patterns` UI (`templates/index.html`, `templates/patterns.html`):** toggleable **`▲/▼ Patterns`** button on `canvas#candle-chart` (defaults OFF), plus dedicated **`/patterns`** scanner page with KPIs, filters (`TF`, `Trend`, `Direction`, `Market`, `Min Score`, `Trend-matched only`), `1m` noise warning, and opt-in gate.
 
-### `v6.10` — Non-Spammy Live Monitoring & EOD Digest
-- Emit **deduplicated** log entries (`PATTERNS` filter in the top live ticker drawer) **only** for newly closed candles (`5m / 15m / 1h`) where `trend_matched == true`.
-- Deduplication keyed by `candle_uid` (zero duplicate alerts).
-- Optional *Detected Patterns Summary* section inside the Gmail EOD email for opted-in profiles.
+### `v6.10` — Non-Spammy Live Monitoring & EOD Digest ✅ *(current)*
+- Added isolated **`pattern_alerts.py`** emitting **deduplicated `PATTERNS` log entries** ONLY for **newly closed candles (`5m / 15m / 1h`)** where `trend_matched == true` and `direction != 0` (`score >= 60`).
+- **Deduplication keyed strictly by `candle_uid`** (bounded `OrderedDict`, max `4096` keys; picks highest-scoring pattern per candle) + silent startup seeding so restarts never spam historical alerts.
+- Added **`PATTERNS` (`Formacje` / `Muster`) filter button** in the top live ticker drawer (`_topbar.html`, `shell.js`, `i18n.js`) plus `GET /api/patterns/monitor/status` and `POST /api/patterns/monitor/check`.
+- Added opt-in ***Detected Candlestick Patterns*** section (plaintext + HTML) to **`emailer.py`**, sent **only** to profiles with `optional_modules["candlestick_ohlc_bak"] == True` (and honoring `motivewave_trend`).
 
 ### `v6.11` — ZigZag Pivot Engine & Chart / Fibonacci Formations *(optional advanced module)*
 - Add C++20 ZigZag pivot extractor for multi-swing structures:

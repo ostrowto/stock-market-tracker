@@ -54,6 +54,7 @@ from market_data import (
 )
 from cpp_forecast import run_cpp_forecast
 from pattern_monitor import scan_market_patterns_batch, scan_patterns_backtest, scan_patterns_preview
+from pattern_alerts import build_pattern_eod_digest, check_new_pattern_alerts, get_pattern_monitor_status
 from emailer import send_portfolio_summary_email, smtp_status
 from models import (
     DAX_ISINS,
@@ -260,9 +261,9 @@ OPTIONAL_MODULES_CATALOG = [
         "title_en": "C++20 Candlestick Patterns & Backtest",
         "title_pl": "Formacje świecowe C++20 i backtest",
         "title_de": "C++20-Kerzenmuster & Backtest",
-        "desc_en": "Enables the 35-pattern C++20 detector, AccuracyTrials effectiveness stats (+1/+5/+15, MFE/MAE, t-stat), ▲/▼ chart markers, and the /patterns market scanner.",
-        "desc_pl": "Włącza wykrywacz 35 formacji w C++20, statystyki skuteczności AccuracyTrials (+1/+5/+15, MFE/MAE, t-stat), znaczniki ▲/▼ na wykresie oraz skaner /patterns.",
-        "desc_de": "Aktiviert den 35-Muster-C++20-Detektor, AccuracyTrials-Trefferquoten (+1/+5/+15, MFE/MAE, t-Stat), ▲/▼-Markierungen und den /patterns-Scanner.",
+        "desc_en": "Enables the 35-pattern C++20 detector, AccuracyTrials effectiveness stats (+1/+5/+15, MFE/MAE, t-stat), ▲/▼ chart markers, the /patterns scanner, PATTERNS live log alerts (dedup by candle_uid), and optional EOD email pattern summary.",
+        "desc_pl": "Włącza wykrywacz 35 formacji w C++20, statystyki AccuracyTrials (+1/+5/+15, MFE/MAE, t-stat), znaczniki ▲/▼ na wykresie, skaner /patterns, logi PATTERNS (deduplikacja po candle_uid) oraz opcjonalną sekcję formacji w e-mailu EOD.",
+        "desc_de": "Aktiviert den 35-Muster-C++20-Detektor, AccuracyTrials-Trefferquoten (+1/+5/+15, MFE/MAE, t-Stat), ▲/▼-Markierungen, den /patterns-Scanner, deduplizierte PATTERNS-Logs (candle_uid) und den optionalen EOD-E-Mail-Abschnitt.",
         "source_name": "przemyslawbak / OHLC_Candlestick_Patterns",
         "source_url": "https://github.com/przemyslawbak/OHLC_Candlestick_Patterns",
         "license": "MIT",
@@ -1045,6 +1046,34 @@ def api_patterns_scan():
         return jsonify({**payload, "hits": hits, "filtered_hits": len(hits), "noise_warning": tf == "1m"})
     finally:
         db.close()
+
+
+@app.route("/api/patterns/monitor/status")
+def api_patterns_monitor_status():
+    return jsonify(get_pattern_monitor_status())
+
+
+@app.route("/api/patterns/monitor/check", methods=["POST"])
+def api_patterns_monitor_check():
+    body = request.get_json(silent=True) or {}
+    try:
+        min_score = max(0, min(99, int(body.get("min_score") or 60)))
+    except (ValueError, TypeError):
+        min_score = 60
+    seed_only = bool(body.get("seed_only", False))
+    ignore_freshness = bool(body.get("ignore_freshness", False))
+    tfs = body.get("timeframes")
+    if not isinstance(tfs, list):
+        tfs = ("5m", "15m", "1h")
+    res = check_new_pattern_alerts(
+        SessionLocal,
+        emit_log_fn=add_log,
+        timeframes=tuple(tfs),
+        min_score=min_score,
+        seed_only=seed_only,
+        ignore_freshness=ignore_freshness,
+    )
+    return jsonify(res)
 
 
 def _slugify_equity_name(name):
@@ -2624,14 +2653,24 @@ def api_investor_email_summary():
             return jsonify(error="Login required"), 401
         to_email = str(body.get("email") or act_prof.email or "").strip()
         pf = _build_portfolio_payload(db, act_prof)
+        mods = (act_prof.get_prefs() or {}).get("optional_modules") or {}
+        pat_digest = None
+        if mods.get("candlestick_ohlc_bak"):
+            pat_digest = build_pattern_eod_digest(
+                SessionLocal,
+                tf="15m",
+                trend_mode="ema",
+                include_trend=bool(mods.get("motivewave_trend")),
+            )
         ok, msg = send_portfolio_summary_email(
             to_email,
             act_prof.display_name,
             pf["positions"],
             pf["totals_by_currency"],
             get_today_db_stats(),
+            pattern_digest=pat_digest,
         )
-        return jsonify(status="ok" if ok else "error", message=msg), (200 if ok else 400)
+        return jsonify(status="ok" if ok else "error", message=msg, included_patterns=bool(pat_digest and pat_digest.get("hits"))), (200 if ok else 400)
     finally:
         db.close()
 
@@ -3002,8 +3041,22 @@ def _eod_email_loop():
                         if prof.email and "@" in prof.email:
                             pf = _build_portfolio_payload(db, prof)
                             if pf["positions"]:
+                                mods = (prof.get_prefs() or {}).get("optional_modules") or {}
+                                pat_digest = None
+                                if mods.get("candlestick_ohlc_bak"):
+                                    pat_digest = build_pattern_eod_digest(
+                                        SessionLocal,
+                                        tf="15m",
+                                        trend_mode="ema",
+                                        include_trend=bool(mods.get("motivewave_trend")),
+                                    )
                                 ok, msg = send_portfolio_summary_email(
-                                    prof.email, prof.display_name, pf["positions"], pf["totals_by_currency"], today_db
+                                    prof.email,
+                                    prof.display_name,
+                                    pf["positions"],
+                                    pf["totals_by_currency"],
+                                    today_db,
+                                    pattern_digest=pat_digest,
                                 )
                                 add_log("EMAIL", f"EOD {prof.display_name}: {msg}", "OK" if ok else "ERROR", "ok" if ok else "error")
                 finally:
@@ -3013,11 +3066,33 @@ def _eod_email_loop():
         py_time.sleep(60)
 
 
+def _pattern_monitor_loop():
+    """
+    Isolated non-spammy background monitor (v6.10):
+    Seeds historical candle_uid keys silently after warm-up, then checks every 180s
+    for newly closed, trend-matched 5m/15m/1h patterns (zero duplicate alerts).
+    """
+    py_time.sleep(45)
+    try:
+        if not get_pattern_monitor_status().get("armed"):
+            check_new_pattern_alerts(SessionLocal, emit_log_fn=add_log, seed_only=True)
+    except Exception:
+        pass
+    while True:
+        py_time.sleep(180)
+        try:
+            check_new_pattern_alerts(SessionLocal, emit_log_fn=add_log, seed_only=False)
+        except Exception:
+            pass
+
+
 def start_background_collector():
     t = threading.Thread(target=collector_loop, name="stock-collector", daemon=True)
     t.start()
     eod = threading.Thread(target=_eod_email_loop, name="eod-emailer", daemon=True)
     eod.start()
+    pm = threading.Thread(target=_pattern_monitor_loop, name="pattern-monitor", daemon=True)
+    pm.start()
     return t
 
 

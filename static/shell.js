@@ -25,6 +25,7 @@
       if (logFilter === 'OK' && r.status !== 'OK') return false;
       if (logFilter === 'ERROR' && r.status !== 'ERROR') return false;
       if (logFilter === 'PHONE' && !(String(r.source).toLowerCase().includes('phone') || String(r.description).toLowerCase().includes('phone') || String(r.description).toLowerCase().includes('stockclockone'))) return false;
+      if (logFilter === 'PATTERNS' && String(r.source).toUpperCase() !== 'PATTERNS') return false;
       if (q && !(String(r.source).toLowerCase().includes(q) || String(r.description).toLowerCase().includes(q))) return false;
       return true;
     });
