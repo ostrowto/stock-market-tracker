@@ -12,18 +12,14 @@ All code in `cpp/pattern_monitor.cpp` and `pattern_monitor.py` is an original cl
 
 ## Step-by-Step Version Plan
 
-### `v6.6` — Lightweight Read-Only Preview ✅ *(current)*
-- `cpp/pattern_monitor.cpp` (compiled locally to `cpp/pattern_monitor.exe`, `-O3 -std=c++20 -static`, ~90 µs runtime).
-- 21 classic 1/2/3-bar candlestick patterns + `EMA20/EMA50` trend-context badge (`UP` / `DOWN` / `NEUTRAL`).
-- `pattern_monitor.py` safe bridge: `1.5s` subprocess timeout, `60s` bounded cache, Python fallback if native binary is missing.
-- Single read-only API route `GET /api/instruments/<id>/patterns?tf=15m`.
-- Collapsible, lazy-loaded preview panel inside `/instrument/<id>` with 1m noise warning.
-- Zero DB schema changes, zero collector impact.
+### `v6.6` — Lightweight Read-Only Preview ✅
+- Clean-room C++20 `pattern_monitor.cpp`, safe `1.5s` timeout bridge, `60s` cache, read-only API, lazy-loaded `#pat-panel` with `1m` noise warning, MIT references in `LICENSE`.
 
-### `v6.7` — Expanded Catalog (33+ Patterns) & C++ Unit Tests
-- Add *Tweezer Top/Bottom*, *Three Inside Up/Down*, *Three Outside Up/Down*, *Inside Bar / Outside Bar*, *Rising / Falling Three Methods*, *Morning/Evening Doji Star*.
-- Add standalone `cpp/tests/test_patterns.cpp` verifying every pattern rule on synthetic OHLC fixtures (zero Python/DB dependency).
-- Optional switch between intraday (`EMA20/EMA50`) and daily (`SMA50/SMA200`) trend context.
+### `v6.7` — Shared C++20 Library (35 Patterns), Scoring & Unit Tests ✅ *(current)*
+- Extracted reusable header-only **`cpp/pattern_library.hpp`** (single source of truth for CLI, tests, and upcoming `v6.8`/`v6.9` engines) with `O(N)` SoA rolling indicators (`EMA20/50`, `SMA50/200`, Wilder `ATR14`, `Vol SMA20`).
+- Expanded catalog from `21` → **`35` classical 1/2/3/5-bar patterns** (*Rising/Falling Three Methods*, *Abandoned Baby Bull/Bear*, *Morning/Evening Doji Star*, *Three Inside/Outside Up/Down*, *Tweezer Top/Bottom*, *Inside/Outside Bar*), ordered specific → generic so volatility structures never shadow reversal candles.
+- Added **composite `0–99` confluence score**, **volume confirmation (`≥ 1.2× SMA20`)**, **ATR-relative expansion (`atr_ratio`)**, selectable **`--trend ema|sma` (`EMA20/50` | `SMA50/200`)** and **`--min-score`** CLI flags.
+- Added standalone **`cpp/tests/test_patterns.cpp`** (CTest-integrated): **43/43 assertions passed, 35/35 catalog coverage, 0 warnings**, `33–90 µs` pure engine runtime on up to 1200 bars.
 
 ### `v6.8` — Historical Effectiveness Engine (*AccuracyTrials*-style)
 - Compute in C++20 for each pattern on stored history:

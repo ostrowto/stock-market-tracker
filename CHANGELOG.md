@@ -7,6 +7,28 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.7] — Shared C++20 Pattern Library (35 Patterns), Confluence Scoring, Volume/ATR Context & Unit Tests
+
+### Added
+- **Reusable Header-Only C++20 Engine (`cpp/pattern_library.hpp`)**
+  - Extracted single-source-of-truth SoA pattern engine with `O(N)` rolling indicators: `EMA(20/50)`, prefix-sum `SMA(50/200)`, Wilder `ATR(14)`, and `Vol SMA(20)` (automatically detects zero-volume markets).
+  - Expanded catalog from `21` → **`35` classical 1/2/3/5-bar patterns** (*Rising/Falling Three Methods*, *Abandoned Baby Bull/Bear*, *Morning/Evening Doji Star*, *Three Inside/Outside Up/Down*, *Tweezer Top/Bottom*, *Inside/Outside Bar*), ordered from most specific to generic so `Inside/Outside Bar` never shadow reversal candles.
+  - Added transparent **composite confluence score (`0–99`)** combining pattern base weight + trend alignment + volume confirmation (`≥ 1.2× SMA20`) + ATR-relative range expansion.
+- **Selectable Trend Context & CLI Flags (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`, `app.py`)**
+  - Added `--trend ema|sma` (`EMA20/50` intraday vs `SMA50/200` swing) and `--min-score N` CLI flags, wired to `GET /api/instruments/<id>/patterns?tf=15m&trend=ema&min_score=0`.
+  - Updated Python fallback to stay in exact 35-pattern parity with C++ (same ATR/volume/score/precedence rules).
+- **Standalone C++20 Unit Test Suite (`cpp/tests/test_patterns.cpp`, `cpp/CMakeLists.txt`)**
+  - Added CTest-integrated unit tests verifying **all 35/35 patterns**, edge cases (empty, `<5` bars, flat zero-range, zero-volume, `min_score`, volume score boost, `SMA50/200` trend), and 1200-bar latency guard.
+- **Enhanced UI & Docs (`templates/index.html`, `templates/docs.html`, `docs/PATTERN_ROADMAP.md`)**
+  - Added inline **`EMA 20/50` | `SMA 50/200`** switcher, color-coded **`Score` badge**, **`Vol ×`** confirmation pill, and `ATR14` summary inside `#pat-panel`.
+
+### Verified
+- `g++ -O3 -std=c++20 -Wall -Wextra -static`: **0 warnings**; `test_patterns.exe`: **`passed=43 failed=0 catalog_covered=35/35`**, **33 µs** on 1200 bars.
+- Live Waitress API (`RHM.DE`): `cpp-20`, `35` patterns, `41–90 µs` pure engine time across `ema`, `sma`, and `min_score=60` queries.
+- Playwright E2E on `/instrument/48` (toggling `EMA 20/50` → `SMA 50/200`) and `/docs#candlestick-patterns`: **0 console/page errors**; refreshed `docs/screenshots/cpp_patterns_preview.png`.
+
+---
+
 ## [v6.6] — Lightweight C++20 Candlestick Pattern Preview & Modular Roadmap (`v6.6` → `v6.11`)
 
 ### Added

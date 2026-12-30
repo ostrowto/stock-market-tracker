@@ -1,4 +1,4 @@
-# Stock Market Tracker (DE · v6.6)
+# Stock Market Tracker (DE · v6.7)
 
 > 🌍 **Sprachen:** [English (README.md)](README.md) *(Standard)* · [Polski (README.pl.md)](README.pl.md) · **Deutsch**
 > 📐 **Architektur & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategien:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20-Engine & Investor-Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Muster-Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md)
@@ -36,6 +36,10 @@ Ein abhängigkeitsfreies **C++20-Paket** (`candle_engine.cpp`, `hourly_stats.hpp
 ---
 
 ## Highlights der Versionen
+
+### v6.7
+- **Wiederverwendbare C++20-Bibliothek (`cpp/pattern_library.hpp`) — 35 Muster & Scoring `0–99`:** `O(N)` `EMA(20/50)`, `SMA(50/200)`, Wilder `ATR(14)`, Volumenbestätigung (`Vol ≥ 1.2× SMA20`) und korrekte Präzedenz vor `Inside/Outside Bar` in **`33–90 µs`**.
+- **Trend-Umschalter & C++-Unit-Tests:** **`EMA 20/50` | `SMA 50/200`**-Schalter, **`Score`**- und **`Vol ×`**-Badges im `#pat-panel`, synchronisierter Python-Fallback sowie **`cpp/tests/test_patterns.cpp`** (**43/43 bestanden, 35/35 Abdeckung**).
 
 ### v6.6
 - **Schlankes C++20-Kerzenmuster-Vorschaumodul (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** eigenständige Clean-Room-Implementierung ohne externe Abhängigkeiten zur Erkennung von **21 klassischen 1/2/3-Kerzen-Formationen** inkl. **`EMA20/EMA50`-Trendkontext**, `1.5s`-Timeout, `60s`-Cache und Python-Fallback.

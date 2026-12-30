@@ -835,6 +835,13 @@ def api_instrument_patterns(instrument_id):
     tf = (request.args.get("tf") or "15m").lower()
     if tf not in TIMEFRAMES:
         tf = "15m"
+    trend_mode = (request.args.get("trend") or "ema").lower()
+    if trend_mode not in ("ema", "sma"):
+        trend_mode = "ema"
+    try:
+        min_score = max(0, min(100, int(request.args.get("min_score") or 0)))
+    except ValueError:
+        min_score = 0
     db = SessionLocal()
     try:
         inst = db.get(Instrument, instrument_id)
@@ -848,7 +855,7 @@ def api_instrument_patterns(instrument_id):
             .all()
         )
         rows.reverse()
-        payload = scan_patterns_preview(inst.id, tf, rows)
+        payload = scan_patterns_preview(inst.id, tf, rows, trend_mode=trend_mode, min_score=min_score)
         payload["symbol"] = inst.symbol
         payload["name"] = inst.name
         return jsonify(payload)

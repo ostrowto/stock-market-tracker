@@ -1,4 +1,4 @@
-# Stock Market Tracker (v6.6)
+# Stock Market Tracker (v6.7)
 
 > 🌍 **Languages:** **English** *(Primary)* · [Polski (README.pl.md)](README.pl.md) · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architecture & DB:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategies:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **C++20 & Investor Zone:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Pattern Roadmap:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Release History:** [CHANGELOG.md](CHANGELOG.md)
@@ -9,8 +9,12 @@ Stock Market Tracker is a self-hosted **Flask + MariaDB + Waitress + C++20** mar
 
 ---
 
-## What's New in v6.6
-- **Lightweight C++20 Candlestick Pattern Preview (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** clean-room native engine detecting **21 classical 1/2/3-bar patterns** with **`EMA20/EMA50` trend-context matching**, `1.5s` subprocess timeout, `60s` bounded cache, automatic Python fallback, and zero DB impact.
+## What's New in v6.7
+- **Shared C++20 Pattern Library (`cpp/pattern_library.hpp`):** expanded from `21` → **`35` classical 1/2/3/5-bar patterns** with `O(N)` `EMA(20/50)`, `SMA(50/200)`, Wilder `ATR(14)`, volume confirmation (`Vol ≥ 1.2× SMA20`), and **composite `0–99` confluence scoring** — **33–90 µs** pure engine runtime on up to 1200 bars.
+- **Trend Switcher, Unit Tests & Safe Fallback:** added `EMA 20/50 | SMA 50/200` toggle + score/volume pills in `#pat-panel` (`?trend=ema|sma&min_score=N`), synced Python fallback, and CTest-integrated **`cpp/tests/test_patterns.cpp`** (**43/43 passed, 35/35 coverage**).
+
+### Previous Highlight — v6.6
+- **Lightweight C++20 Candlestick Pattern Preview (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** clean-room native engine with `1.5s` subprocess timeout, `60s` bounded cache, automatic Python fallback, and zero DB impact.
 - **Lazy-Loaded UI Panel & Modular Roadmap:** collapsible `#pat-panel` on `/instrument/<id>` (`GET /api/instruments/<id>/patterns?tf=15m`) with `1m` noise warning, `/docs#candlestick-patterns` documentation, MIT conceptual reference notices in `LICENSE`, and the modular **[`v6.6` → `v6.11` roadmap](docs/PATTERN_ROADMAP.md)**.
 
 ### Previous Highlight — v6.5

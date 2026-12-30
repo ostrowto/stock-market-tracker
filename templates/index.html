@@ -302,6 +302,16 @@
     .pat-chip { font-size:.66rem; font-weight:800; padding:1px 6px; border-radius:999px; }
     .pat-chip.match { background:var(--up-bg); color:var(--up); }
     .pat-chip.nomatch { background:var(--flat-bg); color:var(--flat); }
+    .pat-chip.score-hi { background:#d6ebd9; color:#1f6f3b; }
+    .pat-chip.score-mid { background:#f7ebd1; color:#8f5e00; }
+    .pat-chip.score-lo { background:#ece4d5; color:#5b5040; }
+    .pat-chip.vol-ok { background:#d9ecf7; color:#14587e; }
+    .pat-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; font-size:.73rem; }
+    .pat-mode-btn {
+      background:var(--soft); border:1px solid var(--line); border-radius:7px;
+      padding:2px 8px; font-size:.71rem; font-weight:700; cursor:pointer; color:var(--text);
+    }
+    .pat-mode-btn.active { background:var(--text); color:#fff; border-color:var(--text); }
     dialog#help-modal::backdrop { background:rgba(30,24,18,.45); }
     dialog#help-modal h4 { margin:0 0 8px; font-size:1.1rem; }
     dialog#help-modal p { margin:0 0 12px; line-height:1.5; font-size:.9rem; }
@@ -401,14 +411,20 @@
     <details class="pat-panel" id="pat-panel">
       <summary>
         <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <span>⚡ <span id="pat-title-txt">C++20 Candlestick Patterns (v6.6 preview)</span></span>
+          <span>⚡ <span id="pat-title-txt">C++20 Candlestick Patterns (v6.7)</span></span>
           <span class="sig-badge sig-neutral" id="pat-trend-badge">EMA20/50: —</span>
           <span class="sig-badge sig-neutral" id="pat-count-badge">0</span>
           <a class="doc-i-circle" href="/docs#candlestick-patterns" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Dokumentacja formacji świecowych C++20" style="width:18px;height:18px;font-size:10.5px;text-decoration:none">i</a>
         </span>
         <span style="font-size:.73rem;font-weight:600;color:var(--muted)" id="pat-engine-meta">Click to inspect · read-only</span>
       </summary>
-      <div id="pat-body" style="margin-top:8px;font-size:.8rem;color:var(--muted)">Loading patterns…</div>
+      <div class="pat-controls" onclick="event.stopPropagation()">
+        <span style="color:var(--muted);font-weight:700" id="pat-mode-lbl">Trend:</span>
+        <button type="button" class="pat-mode-btn active" data-pat-trend="ema" onclick="setPatternTrendMode('ema')">EMA 20/50</button>
+        <button type="button" class="pat-mode-btn" data-pat-trend="sma" onclick="setPatternTrendMode('sma')">SMA 50/200</button>
+        <span style="margin-left:auto;color:var(--muted)" id="pat-atr-meta"></span>
+      </div>
+      <div id="pat-body" style="font-size:.8rem;color:var(--muted)">Loading patterns…</div>
     </details>
 
     <div class="tf-bar">
@@ -1295,37 +1311,55 @@ async function loadDeutscheBoerseLive(forceRefresh = false) {
   }
 }
 
+let patternTrendMode = 'ema';
+
+function setPatternTrendMode(mode) {
+  patternTrendMode = (mode === 'sma') ? 'sma' : 'ema';
+  document.querySelectorAll('.pat-mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.patTrend === patternTrendMode);
+  });
+  loadPatternsPreview();
+}
+
 async function loadPatternsPreview() {
   const badgeCnt = document.getElementById('pat-count-badge');
   const badgeTr = document.getElementById('pat-trend-badge');
   const metaEl = document.getElementById('pat-engine-meta');
+  const atrEl = document.getElementById('pat-atr-meta');
   const bodyEl = document.getElementById('pat-body');
   if (!currentId || !bodyEl) return;
   const reqId = currentId;
   const lang = window.SMT_I18N ? window.SMT_I18N.getLang() : 'en';
   try {
-    const res = await fetch(`/api/instruments/${reqId}/patterns?tf=${currentTf}`);
+    const res = await fetch(`/api/instruments/${reqId}/patterns?tf=${currentTf}&trend=${patternTrendMode}`);
     if (!res.ok) { bodyEl.textContent = 'Patterns unavailable.'; return; }
     const d = await res.json();
     if (reqId !== currentId) return;
     if (!d.available) {
       badgeCnt.textContent = '0';
       badgeTr.textContent = '—';
+      if (atrEl) atrEl.textContent = '';
       bodyEl.textContent = lang === 'pl' ? 'Za mało świec do analizy formacji.' : 'Not enough bars for pattern scan.';
       return;
     }
+    const trLabel = d.trend_label || (patternTrendMode === 'sma' ? 'SMA50/200' : 'EMA20/50');
     const trCls = d.trend === 'UP' ? 'sig-ok' : (d.trend === 'DOWN' ? 'sig-err' : 'sig-neutral');
     badgeTr.className = `sig-badge ${trCls}`;
-    badgeTr.textContent = `EMA20/50: ${d.trend}`;
+    badgeTr.textContent = `${trLabel}: ${d.trend}`;
     const hits = d.hits || [];
     const matched = hits.filter(h => h.trend_matched && h.direction !== 0).length;
     badgeCnt.textContent = `${hits.length} (${matched}★)`;
     badgeCnt.className = `sig-badge ${matched > 0 ? 'sig-warn' : 'sig-neutral'}`;
     metaEl.textContent = `${d.engine} · ${d.elapsed_us} µs · ${d.catalog_size} patterns · ${d.timeframe}`;
+    if (atrEl) {
+      const atrTxt = d.atr14 ? `ATR14: ${fmtNum(d.atr14)}` : '';
+      const volTxt = d.has_volume ? (lang==='pl'?' · Vol ✓':' · Vol ✓') : (lang==='pl'?' · bez vol':' · no vol');
+      atrEl.textContent = atrTxt + volTxt;
+    }
 
     const lblTitle = lang === 'pl'
-      ? 'Formacje świecowe C++20 (podgląd v6.6)'
-      : (lang === 'de' ? 'C++20-Kerzenmuster (Vorschau v6.6)' : 'C++20 Candlestick Patterns (v6.6 preview)');
+      ? 'Formacje świecowe C++20 (v6.7)'
+      : (lang === 'de' ? 'C++20-Kerzenmuster (v6.7)' : 'C++20 Candlestick Patterns (v6.7)');
     document.getElementById('pat-title-txt').textContent = lblTitle;
 
     const warnHtml = d.noise_warning
@@ -1340,22 +1374,32 @@ async function loadPatternsPreview() {
       const dirTxt = h.direction > 0 ? '▲' : (h.direction < 0 ? '▼' : '—');
       const dirCls = h.direction > 0 ? 'up' : (h.direction < 0 ? 'down' : 'flat');
       const matchLbl = h.trend_matched
-        ? (lang === 'pl' ? '✓ Zgodna z trendem' : (lang === 'de' ? '✓ Trend-konform' : '✓ Trend match'))
-        : (lang === 'pl' ? '○ Bez potwierdzenia trendu' : (lang === 'de' ? '○ Neutraler Kontext' : '○ Counter/neutral'));
+        ? (lang === 'pl' ? '✓ Trend' : (lang === 'de' ? '✓ Trend' : '✓ Trend'))
+        : (lang === 'pl' ? '○ Kontekst' : (lang === 'de' ? '○ Kontext' : '○ Counter'));
+      const sc = Number(h.score || 0);
+      const scCls = sc >= 70 ? 'score-hi' : (sc >= 50 ? 'score-mid' : 'score-lo');
+      const volPill = h.vol_confirmed
+        ? `<span class="pat-chip vol-ok" title="Volume vs SMA20">Vol ${Number(h.vol_ratio||0).toFixed(1)}×</span>`
+        : '';
       const tsTxt = h.bucket_start ? fmtLocal(h.bucket_start, false) : `-${h.offset_from_end} bars`;
+      const atrMeta = h.atr_ratio ? ` · ATR ${Number(h.atr_ratio).toFixed(2)}×` : '';
       return `
         <div class="pat-item" title="${esc(h.description || '')}">
           <div class="pat-item-top">
             <span class="${dirCls}">${dirTxt} ${esc(name)}</span>
-            <span class="pat-chip ${h.trend_matched ? 'match' : 'nomatch'}">${matchLbl}</span>
+            <span class="pat-chip ${scCls}" title="Composite score (0–99)">${sc}</span>
           </div>
-          <div class="pat-meta">${esc(tsTxt)} · ${h.bars}b · body ${(Number(h.body_ratio||0)*100).toFixed(0)}%${h.close!==null&&h.close!==undefined?' · '+fmtNum(h.close):''}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">
+            <span class="pat-chip ${h.trend_matched ? 'match' : 'nomatch'}">${matchLbl}</span>
+            ${volPill}
+          </div>
+          <div class="pat-meta">${esc(tsTxt)} · ${h.bars}b · body ${(Number(h.body_ratio||0)*100).toFixed(0)}%${atrMeta}${h.close!==null&&h.close!==undefined?' · '+fmtNum(h.close):''}</div>
           ${h.description ? `<div style="font-size:.71rem;color:var(--muted)">${esc(h.description)}</div>` : ''}
         </div>`;
     }).join('');
     const footNote = lang === 'pl'
-      ? 'Moduł podglądowy (tylko do odczytu, cele edukacyjne). Następny etap (v6.8): historyczne % trafień po +1/+5/+15 świecach.'
-      : 'Read-only preview module (educational use only). Next stage (v6.8): historical hit-rate after +1/+5/+15 bars.';
+      ? 'Moduł C++20 (35 formacji, ATR14, wolumen, ocena 0–99; wyłącznie cele edukacyjne). Następny etap (v6.8): historyczne % trafień po +1/+5/+15 świecach.'
+      : 'C++20 module (35 patterns, ATR14, volume, 0–99 score; educational use only). Next stage (v6.8): historical hit-rate after +1/+5/+15 bars.';
     bodyEl.innerHTML = warnHtml + `<div class="pat-list">${cards}</div><div style="font-size:.71rem;color:var(--muted);margin-top:8px">${footNote}</div>`;
   } catch (e) {
     bodyEl.textContent = 'Patterns unavailable.';

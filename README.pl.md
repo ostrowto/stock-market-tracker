@@ -1,4 +1,4 @@
-# Stock Market Tracker (PL · v6.6)
+# Stock Market Tracker (PL · v6.7)
 
 > 🌍 **Języki:** [English (README.md)](README.md) *(domyślny)* · **Polski** · [Deutsch (README.de.md)](README.de.md)
 > 📐 **Architektura i baza:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 📊 **Strategie:** [docs/STRATEGIES.md](docs/STRATEGIES.md) · ⚡ **Silnik C++20 i Strefa Inwestora:** [docs/CPP_ENGINE.md](docs/CPP_ENGINE.md) · 🕯️ **Plan formacji:** [docs/PATTERN_ROADMAP.md](docs/PATTERN_ROADMAP.md) · 📜 **Historia wersji:** [CHANGELOG.md](CHANGELOG.md)
@@ -36,6 +36,10 @@ W repozytorium znajduje się **bezzależnościowy silnik C++20** (`candle_engine
 ---
 
 ## Najważniejsze nowości
+
+### v6.7
+- **Współdzielona biblioteka C++20 (`cpp/pattern_library.hpp`) — 35 formacji i scoring `0–99`:** `O(N)` `EMA(20/50)`, `SMA(50/200)`, Wilder `ATR(14)`, potwierdzenie wolumenem (`Vol ≥ 1.2× SMA20`) oraz priorytetyzacja formacji specyficznych przed `Inside/Outside Bar` — czas obliczeń **`33–90 µs`** na do 1200 świecach.
+- **Przełącznik trendu i testy jednostkowe C++:** przycisk **`EMA 20/50` | `SMA 50/200`**, odznaki **`Score`** i **`Vol ×`** w panelu `#pat-panel`, zsynchronizowany fallback Python oraz **`cpp/tests/test_patterns.cpp`** (**43/43 testów OK, 35/35 pokrycia katalogu**).
 
 ### v6.6
 - **Lekki moduł podglądowy formacji świecowych w C++20 (`cpp/pattern_monitor.cpp`, `pattern_monitor.py`):** autorska implementacja bez zewnętrznych zależności rozpoznająca **21 klasycznych formacji 1/2/3-świecowych** wraz z kontekstem trendu **`EMA20/EMA50`**, twardym timeoutem `1.5s`, cache'em `60s` i automatycznym fallbackiem Pythona.
