@@ -50,6 +50,7 @@ from market_data import (
     fetch_options_snapshot,
     parse_instrument_url,
     preview_instrument,
+    resolve_yahoo_instrument,
     search_yahoo,
 )
 from cpp_forecast import run_cpp_forecast
@@ -2357,6 +2358,9 @@ def _build_portfolio_payload(db, profile):
             "pnl_abs": pnl_abs,
             "pnl_pct": pnl_pct,
             "day_change_abs": day_chg_abs,
+            "source": inst.source,
+            "auto_tracked": bool(inst.active == 1 and inst.source in ("yahoo", "deutsche_boerse", "tradingview")),
+            "updated_at": p.updated_at.isoformat(timespec="seconds") + "Z" if p.updated_at else None,
         }
         enriched.append(row)
 
@@ -2850,6 +2854,7 @@ def api_investor_save_positions_batch():
         saved = []
         unmatched = []
         errors = []
+        auto_tracked_triggered = False
 
         for idx, item in enumerate(items):
             if not isinstance(item, dict):
@@ -2878,30 +2883,75 @@ def api_investor_save_positions_batch():
 
             inst = _match_instrument_for_symbol(instruments, raw_sym)
             auto_created_inst = False
+            needs_refresh = False
             if not inst:
                 if auto_create:
                     cur = str(item.get("currency") or "USD").strip().upper()[:10] or "USD"
-                    max_ord = (db.query(func.max(Instrument.sort_order)).scalar() or 0) + 1
-                    inst = Instrument(
-                        name=raw_sym,
-                        symbol=raw_sym,
-                        source="manual_scanner",
-                        currency=cur,
-                        active=0,
-                        main_view=0,
-                        is_default=0,
-                        pinned=0,
-                        sort_order=max_ord,
-                        created_at=now,
-                        updated_at=now,
-                    )
-                    db.add(inst)
-                    db.flush()
-                    instruments.append(inst)
-                    auto_created_inst = True
+                    resolved = resolve_yahoo_instrument(raw_sym, cur)
+                    if resolved:
+                        existing_res = next(
+                            (i for i in instruments if (i.symbol or "").upper() == resolved["symbol"].upper()),
+                            None,
+                        )
+                        if existing_res:
+                            inst = existing_res
+                        else:
+                            max_ord = (db.query(func.max(Instrument.sort_order)).scalar() or 0) + 1
+                            inst = Instrument(
+                                name=resolved["name"],
+                                symbol=resolved["symbol"],
+                                url=resolved["url"],
+                                exchange=resolved["exchange"],
+                                source="yahoo",
+                                currency=resolved["currency"] or cur,
+                                active=1,
+                                main_view=0,
+                                is_default=0,
+                                pinned=0,
+                                sort_order=max_ord,
+                                created_at=now,
+                                updated_at=now,
+                            )
+                            db.add(inst)
+                            db.flush()
+                            instruments.append(inst)
+                            auto_created_inst = True
+                            needs_refresh = True
+                    else:
+                        max_ord = (db.query(func.max(Instrument.sort_order)).scalar() or 0) + 1
+                        inst = Instrument(
+                            name=raw_sym,
+                            symbol=raw_sym,
+                            source="manual_scanner",
+                            currency=cur,
+                            active=0,
+                            main_view=0,
+                            is_default=0,
+                            pinned=0,
+                            sort_order=max_ord,
+                            created_at=now,
+                            updated_at=now,
+                        )
+                        db.add(inst)
+                        db.flush()
+                        instruments.append(inst)
+                        auto_created_inst = True
                 else:
                     unmatched.append({"symbol": raw_sym, "broker": broker, "shares": shares, "avg_cost": max(0.0, avg_cost)})
                     continue
+            elif inst.source == "manual_scanner" and not inst.active:
+                cur = inst.currency or str(item.get("currency") or "USD").strip().upper()[:10] or "USD"
+                resolved = resolve_yahoo_instrument(inst.symbol, cur)
+                if resolved:
+                    inst.symbol = resolved["symbol"]
+                    inst.name = resolved["name"]
+                    inst.url = resolved["url"]
+                    inst.exchange = resolved["exchange"]
+                    inst.source = "yahoo"
+                    inst.currency = resolved["currency"] or cur
+                    inst.active = 1
+                    inst.updated_at = now
+                    needs_refresh = True
 
             existing = (
                 db.query(InvestorPosition)
@@ -2948,6 +2998,8 @@ def api_investor_save_positions_batch():
             saved_avg = float(existing.avg_cost) if (existing and (action == "kept" or avg_cost <= 0)) else max(0.0, avg_cost)
             saved_cur = (existing.currency if existing else None) or inst.currency or str(item.get("currency") or "USD")[:10]
             auto_tracked = bool(inst.active == 1 and inst.source in ("yahoo", "deutsche_boerse", "tradingview"))
+            if needs_refresh:
+                auto_tracked_triggered = True
             saved.append({
                 "input_symbol": raw_sym,
                 "matched_symbol": inst.symbol,
@@ -2961,6 +3013,8 @@ def api_investor_save_positions_batch():
             })
 
         db.commit()
+        if auto_tracked_triggered:
+            trigger_immediate_refresh()
         if saved:
             add_log(
                 "PROFILE",

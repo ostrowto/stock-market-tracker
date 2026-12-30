@@ -395,6 +395,57 @@ def search_yahoo(query, limit=8):
     return out
 
 
+def resolve_yahoo_instrument(raw_symbol, currency="USD"):
+    """
+    Resolve a scanner/manual ticker to a verified Yahoo Finance symbol with live candles.
+    Respects expected currency so PLN tickers prefer Warsaw (.WA) instead of colliding with US symbols.
+    """
+    sym = (raw_symbol or "").strip().upper()
+    if not sym:
+        return None
+    cur = (currency or "USD").strip().upper()
+    candidates = []
+    if "." in sym:
+        candidates.append(sym)
+    else:
+        suffix_map = {
+            "PLN": [".WA", ""],
+            "EUR": [".DE", ".F", ".PA", ".AS", ".MI", ""],
+            "GBP": [".L", ""],
+            "CHF": [".SW", ""],
+            "DKK": [".CO", ""],
+            "SEK": [".ST", ""],
+            "NOK": [".OL", ""],
+            "JPY": [".T", ""],
+        }
+        for suf in suffix_map.get(cur, [""]):
+            candidates.append(f"{sym}{suf}")
+    seen = set()
+    for cand in candidates:
+        if cand in seen:
+            continue
+        seen.add(cand)
+        try:
+            info, candles = fetch_yahoo_candles(cand, timeframe="1m", range_override="1d")
+        except Exception:
+            continue
+        if not candles and info.get("last_price") is None:
+            continue
+        ret_cur = (info.get("currency") or "").upper()
+        # Require currency match when Yahoo reports one (avoid PLN vs USD ticker collisions)
+        if cur and ret_cur and ret_cur != cur and not (cur == "GBP" and ret_cur == "GBX"):
+            continue
+        resolved_sym = (info.get("symbol") or cand).upper()
+        return {
+            "symbol": resolved_sym,
+            "name": (info.get("name") or resolved_sym).strip()[:200],
+            "exchange": (info.get("exchange") or "").strip()[:40] or None,
+            "currency": ret_cur or cur,
+            "url": f"https://finance.yahoo.com/quote/{resolved_sym}/",
+        }
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Deutsche Boerse native JSON API (keyless, XETR / XFRA by ISIN)
 # ---------------------------------------------------------------------------

@@ -42,13 +42,13 @@ def _make_candle(idx, open_p, close_p, volume=100.0, start=None, session_tag="RE
 
 
 def test_default_public_watchlist():
-    assert len(DEFAULT_INSTRUMENTS) == 58
+    assert len(DEFAULT_INSTRUMENTS) == 61
     crypto = [i for i in DEFAULT_INSTRUMENTS if i["exchange"] == "CRYPTO"]
     us_eq_etf = [i for i in DEFAULT_INSTRUMENTS if i["currency"] == "USD" and i["exchange"] != "CRYPTO"]
     pl = [i for i in DEFAULT_INSTRUMENTS if i["currency"] == "PLN"]
     de = [i for i in DEFAULT_INSTRUMENTS if i["currency"] == "EUR"]
     global_asia_me = [i for i in DEFAULT_INSTRUMENTS if i["currency"] in ("JPY", "KRW", "SAR", "HKD")]
-    assert len(crypto) == 3 and len(us_eq_etf) == 21 and len(pl) == 10 and len(de) == 20 and len(global_asia_me) == 4
+    assert len(crypto) == 3 and len(us_eq_etf) == 24 and len(pl) == 10 and len(de) == 20 and len(global_asia_me) == 4
 
 
 def test_rolling_window_60_30_20_10():
