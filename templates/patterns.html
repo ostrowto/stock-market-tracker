@@ -94,6 +94,14 @@
 
       <div class="card">
         <div class="filters">
+          <label id="f-sym-wrap">Spółka:
+            <select id="f-symbol" onchange="loadScan()" style="min-width:155px">
+              <option value="ALL" selected>Wszystkie spółki</option>
+            </select>
+          </label>
+          <input type="search" id="f-sym-search" list="sym-datalist" placeholder="Szukaj ticker / nazwę…" oninput="onSymSearchInput()" style="width:165px">
+          <datalist id="sym-datalist"></datalist>
+          <button type="button" class="fbtn" onclick="clearSymFilter()" title="Pokaż wszystkie">Wszystkie</button>
           <label>TF:
             <select id="f-tf" onchange="loadScan()">
               <option value="15m" selected>15m</option>
@@ -142,6 +150,8 @@
         ⚠ 1m timeframe carries high intraday noise — 5m / 15m / 1h are recommended.
       </div>
 
+      <div id="db-save-banner" style="display:none;background:#e4f2e6;color:#1f5c2d;border:1px solid #9cc7a1;border-radius:9px;padding:6px 11px;font-size:.78rem;margin-bottom:10px"></div>
+
       <div class="tbl-wrap">
         <table>
           <thead>
@@ -155,10 +165,11 @@
               <th>Body / ATR</th>
               <th>Close</th>
               <th>Time</th>
+              <th style="min-width:250px">Co oznacza dla inwestora?</th>
             </tr>
           </thead>
           <tbody id="scan-body">
-            <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:18px">Loading…</td></tr>
+            <tr><td colspan="10" style="text-align:center;color:var(--muted);padding:18px">Loading…</td></tr>
           </tbody>
         </table>
       </div>
@@ -193,23 +204,73 @@
       if (hasPat) loadScan();
     }
 
+    let allInstruments = [];
+    async function loadInstrumentOptions() {
+      if (allInstruments.length) return;
+      try {
+        const res = await fetch('/api/instruments');
+        if (!res.ok) return;
+        const list = await res.json();
+        allInstruments = Array.isArray(list) ? list : [];
+        const sel = document.getElementById('f-symbol');
+        const dl = document.getElementById('sym-datalist');
+        sel.innerHTML = `<option value="ALL" selected>Wszystkie (${allInstruments.length})</option>` +
+          allInstruments.map(i => `<option value="${esc(i.symbol)}">${esc(i.symbol)} — ${esc((i.name || '').split(' (')[0])}</option>`).join('');
+        dl.innerHTML = allInstruments.map(i => `<option value="${esc(i.symbol)}">${esc(i.name || '')}</option>`).join('');
+      } catch (e) {}
+    }
+
+    let _searchTimer = null;
+    function onSymSearchInput() {
+      clearTimeout(_searchTimer);
+      _searchTimer = setTimeout(() => {
+        const q = (document.getElementById('f-sym-search').value || '').trim().toUpperCase();
+        const exact = allInstruments.find(i => (i.symbol || '').toUpperCase() === q);
+        if (exact) {
+          document.getElementById('f-symbol').value = exact.symbol;
+        }
+        loadScan();
+      }, 280);
+    }
+
+    function clearSymFilter() {
+      document.getElementById('f-sym-search').value = '';
+      document.getElementById('f-symbol').value = 'ALL';
+      loadScan();
+    }
+
     async function loadScan() {
       const hasPat = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('candlestick_ohlc_bak') : false;
       const hasTr = window.SMT_MODULES ? window.SMT_MODULES.isEnabled('motivewave_trend') : false;
       if (!hasPat) return;
+      await loadInstrumentOptions();
       const tf = document.getElementById('f-tf').value;
       const trend = document.getElementById('f-trend').value;
       const dir = document.getElementById('f-dir').value;
       const market = document.getElementById('f-market').value;
+      const searchQ = (document.getElementById('f-sym-search').value || '').trim();
+      const selSym = document.getElementById('f-symbol').value || 'ALL';
+      const symbolFilter = searchQ ? searchQ : selSym;
       const minScore = Number(document.getElementById('f-score').value || 0);
       const matched = (hasTr && document.getElementById('f-matched').checked) ? 1 : 0;
+      const modsState = window.SMT_MODULES ? window.SMT_MODULES.getState() : {};
+      const modsParam = Object.entries(modsState).map(([k, v]) => `${k}:${v ? 1 : 0}`).join(',');
       const body = document.getElementById('scan-body');
-      body.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px">Scanning market in C++20…</td></tr>`;
+      body.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:16px">Scanning market in C++20…</td></tr>`;
       try {
-        const url = `/api/patterns/scan?tf=${encodeURIComponent(tf)}&trend=${encodeURIComponent(trend)}&dir=${encodeURIComponent(dir)}&market=${encodeURIComponent(market)}&min_score=${minScore}&matched=${matched}`;
+        const url = `/api/patterns/scan?tf=${encodeURIComponent(tf)}&trend=${encodeURIComponent(trend)}&dir=${encodeURIComponent(dir)}&market=${encodeURIComponent(market)}&symbol=${encodeURIComponent(symbolFilter)}&min_score=${minScore}&matched=${matched}&save=1&modules=${encodeURIComponent(modsParam)}`;
         const res = await fetch(url);
         const d = await res.json();
         document.getElementById('noise-banner').style.display = d.noise_warning ? '' : 'none';
+        const saveBanner = document.getElementById('db-save-banner');
+        if (d.saved_to_db && d.run_id) {
+          const onMods = Object.entries(d.enabled_modules || {}).filter(([, v]) => v).map(([k]) => k).join(', ') || 'brak';
+          const when = d.saved_at ? new Date(d.saved_at).toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit', second:'2-digit'}) : '';
+          saveBanner.style.display = '';
+          saveBanner.innerHTML = `🗄 <strong>Zapisano w bazie MySQL</strong> (skan <code>#${d.run_id}</code> · ${esc(when)}) · Filtr: <code>${esc(symbolFilter)}</code> · Włączone moduły: <code>${esc(onMods)}</code>`;
+        } else {
+          saveBanner.style.display = 'none';
+        }
         const hits = d.hits || [];
         const bull = hits.filter(h => h.direction > 0).length;
         const bear = hits.filter(h => h.direction < 0).length;
@@ -218,12 +279,14 @@
         document.getElementById('k-bb').innerHTML = `<span class="up">▲ ${bull}</span> / <span class="down">▼ ${bear}</span>`;
         document.getElementById('k-us').textContent = `${d.total_elapsed_us || 0} µs (${d.engine})`;
         if (!hits.length) {
-          body.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px">No patterns matched current filters.</td></tr>`;
+          body.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:16px">Brak formacji spełniających filtry.</td></tr>`;
           return;
         }
         const L = lang();
         body.innerHTML = hits.map(h => {
           const pname = L === 'pl' ? h.label_pl : (L === 'de' ? h.label_de : h.label_en);
+          const meaning = L === 'pl' ? (h.investor_meaning_pl || h.description || '')
+            : (L === 'de' ? (h.investor_meaning_de || h.description || '') : (h.investor_meaning_en || h.description || ''));
           const dCls = h.direction > 0 ? 'up' : (h.direction < 0 ? 'down' : 'flat');
           const dIco = h.direction > 0 ? '▲' : (h.direction < 0 ? '▼' : '—');
           const sc = Number(h.score || 0);
@@ -245,10 +308,11 @@
             <td>${(Number(h.body_ratio||0)*100).toFixed(0)}% · ATR ${Number(h.atr_ratio||0).toFixed(2)}×</td>
             <td>${h.close !== null && h.close !== undefined ? Number(h.close).toFixed(2) : '—'}</td>
             <td style="font-size:.73rem;color:var(--muted)">${esc(ts)}</td>
+            <td style="white-space:normal;min-width:250px;max-width:340px;font-size:.76rem;line-height:1.35;color:#3f3528">${esc(meaning)}</td>
           </tr>`;
         }).join('');
       } catch (e) {
-        body.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--down);padding:16px">Scan error.</td></tr>`;
+        body.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--down);padding:16px">Scan error.</td></tr>`;
       }
     }
 

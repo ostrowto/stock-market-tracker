@@ -82,6 +82,53 @@ PATTERN_META = {
     "SPINNING_TOP":          ("Spinning Top",          "Szpulka",                    "Kreisel",                 "indecision",   "Small body with balanced upper and lower shadows — tug-of-war.", 0, 1, False, 32),
 }
 
+# Concise, investor-oriented meaning for every candlestick pattern (PL / EN / DE).
+INVESTOR_MEANING = {
+    "RISING_THREE_METHODS":  ("Przerwa w trendzie wzrostowym — kupujący nabierają sił do dalszego ruchu w górę (szukaj wybicia).", "Bullish trend pause — buyers digest gains before likely continuation higher.", "Pause im Aufwärtstrend — Fortsetzung nach oben wahrscheinlich."),
+    "FALLING_THREE_METHODS": ("Przerwa w trendzie spadkowym — krótkie odbicie nie zmienia przewagi sprzedających.", "Bearish trend pause — brief bounce fails to break seller control.", "Pause im Abwärtstrend — schwache Erholung, Verkäufer dominieren."),
+    "ABANDONED_BABY_BULL":   ("Rzadki sygnał silnego dna i wyczerpania podaży — możliwy zwrot w górę po potwierdzeniu.", "Rare bottom reversal signal — selling exhaustion, confirm with next green bar.", "Seltenes Bodensignal — Erschöpfung der Verkäufer, Bestätigung abwarten."),
+    "ABANDONED_BABY_BEAR":   ("Rzadki sygnał szczytu — kupujący tracą impet, wysokie ryzyko spadku.", "Rare top reversal signal — buying exhaustion, watch for downside confirmation.", "Seltenes Top-Signal — Erschöpfung der Käufer, Abwärtsrisiko."),
+    "MORNING_DOJI_STAR":     ("Słabnąca wyprzedaż i powrót popytu — klasyczny układ zapowiadający odbicie w górę.", "Fading selloff and demand returning — classic bullish reversal setup.", "Nachlassender Verkaufsdruck — klassisches Umkehrsignal nach oben."),
+    "EVENING_DOJI_STAR":     ("Wyczerpanie wzrostów po wahaniu — ostrzeżenie przed realizacją zysków lub spadkiem.", "Rally stalling after indecision — warning of pullback or reversal lower.", "Rallye gerät ins Stocken — Warnung vor Gewinnmitnahmen."),
+    "MORNING_STAR":          ("Przejęcie kontroli przez kupujących po spadku — wiarygodniejsze na wsparciu i przy wolumenie.", "Buyers regain control after a drop — stronger near support with volume.", "Käufer übernehmen nach Rückgang — stärker an Unterstützung mit Volumen."),
+    "EVENING_STAR":          ("Przejęcie kontroli przez sprzedających po wzroście — warto uważać na korektę / SL.", "Sellers take control after a rally — watch for pullback or tighten stops.", "Verkäufer übernehmen nach Anstieg — Korrekturrisiko beachten."),
+    "THREE_WHITE_SOLDIERS":  ("Silny, konsekwentny popyt — trend wzrostowy przyspiesza (uwaga na krótkoterminowe przegrzanie).", "Strong sustained buying — uptrend accelerating (watch for short-term exhaustion).", "Starke anhaltende Nachfrage — Trend beschleunigt nach oben."),
+    "THREE_BLACK_CROWS":     ("Silna, konsekwentna podaż — ryzyko pogłębienia spadku, unikaj łapania noża.", "Strong sustained selling — downside momentum building, avoid catching knives.", "Starker Verkaufsdruck — Abwärtsimpuls baut sich auf."),
+    "THREE_INSIDE_UP":       ("Potwierdzone hamowanie spadków i zwrot w górę — wyższa wiarygodność niż samo harami.", "Confirmed bullish turn out of a pause — more reliable than raw harami.", "Bestätigte Aufwärtswende nach Pause — zuverlässiger als Harami allein."),
+    "THREE_INSIDE_DOWN":     ("Potwierdzone załamanie wzrostów — sprzedający przejmują inicjatywę.", "Confirmed bearish breakdown from a pause — sellers take initiative.", "Bestätigte Abwärtswende — Verkäufer übernehmen die Initiative."),
+    "THREE_OUTSIDE_UP":      ("Potwierdzone objęcie hossy kolejną zieloną świecą — silny sygnał kontynuacji odbicia.", "Engulfing reversal confirmed by follow-through — strong bounce signal.", "Bestätigtes Bullish Engulfing — starkes Erholungssignal."),
+    "THREE_OUTSIDE_DOWN":    ("Potwierdzone objęcie bessy kolejną czerwoną świecą — silny sygnał presji spadkowej.", "Bearish engulfing confirmed by follow-through — strong downside warning.", "Bestätigtes Bearish Engulfing — deutliches Warnsignal."),
+    "BULLISH_ENGULFING":     ("Kupujący całkowicie przykryli poprzedni spadek — możliwy zwrot w górę (sprawdź wolumen i trend).", "Buyers completely swallow prior red bar — potential bullish turn.", "Käufer umschließen vorherige rote Kerze — mögliches Kaufsignal."),
+    "BEARISH_ENGULFING":     ("Sprzedający całkowicie znieśli poprzedni wzrost — sygnał przewagi podaży i ryzyka korekty.", "Sellers erase prior green bar — clear supply pressure, pullback risk.", "Verkäufer negieren vorherige grüne Kerze — Korrekturrisiko."),
+    "PIERCING_LINE":         ("Popyt odrobił ponad połowę spadku — sygnał obrony poziomu i możliwego odbicia.", "Demand recovers >50% of prior drop — support defense and bounce cue.", "Nachfrage erholt >50% des Vortages — mögliches Erholungssignal."),
+    "DARK_CLOUD_COVER":      ("Podaż zepchnęła kurs poniżej połowy poprzedniej świecy wzrostowej — słabnięcie byków.", "Sellers push below prior green midpoint — waning bullish strength.", "Verkäufer drücken unter Kerzenmitte — nachlassende Kaufkraft."),
+    "BULLISH_HARAMI":        ("Wyhamowanie spadku — rynek wchodzi w wahanie, czekaj na potwierdzenie wybiciem w górę.", "Drop loses steam inside prior bar — wait for upside confirmation.", "Rückgang bremst ab — Ausbruch nach oben als Bestätigung abwarten."),
+    "BEARISH_HARAMI":        ("Wyhamowanie wzrostu — kupujący zwalniają, czekaj na potwierdzenie w dół.", "Rally pauses inside prior bar — wait for downside confirmation.", "Anstieg verliert Schwung — Bestätigung nach unten abwarten."),
+    "TWEEZER_BOTTOM":        ("Dwa testy tego samego dołka odrzucone — widoczna obrona wsparcia przez kupujących.", "Two tests of the same low held — buyers actively defending support.", "Zwei Tests desselben Tiefs gehalten — Unterstützung verteidigt."),
+    "TWEEZER_TOP":           ("Dwa nieudane ataki na ten sam szczyt — opór trzyma, możliwa korekta w dół.", "Two failed pushes at the same high — resistance holding, pullback risk.", "Zwei gescheiterte Versuche am Hoch — Widerstand hält."),
+    "OUTSIDE_BAR":           ("Nagły skok zmienności — walka byków i niedźwiedzi, kierunek wyznaczy wybicie z zakresu.", "Volatility expansion — tug-of-war; follow breakout beyond its range.", "Volatilitätssprung — Ausbruch aus der Spanne gibt die Richtung vor."),
+    "INSIDE_BAR":            ("Konsolidacja i cisza przed ruchem — szykuj się na wybicie (kierunek da kolejna świeca).", "Tight consolidation before a move — wait for range breakout direction.", "Enge Konsolidierung — auf Ausbruchsrichtung der nächsten Kerze achten."),
+    "DRAGONFLY_DOJI":        ("Mocna obrona dołka przez kupujących — po spadku sygnalizuje potencjalne odbicie.", "Strong dip-buying defense — potential bullish reversal after decline.", "Starke Verteidigung am Tief — mögliches Wendesignal nach unten."),
+    "GRAVESTONE_DOJI":       ("Odrzucenie wyższych cen przez podaż — na szczycie ostrzega przed spadkiem.", "Higher prices sharply rejected — bearish warning near highs.", "Höhere Kurse abgewiesen — Warnsignal nahe Hochs."),
+    "LONG_LEGGED_DOJI":      ("Duża niepewność i walka w obie strony — nie zgaduj kierunku, czekaj na potwierdzenie.", "High volatility indecision — avoid guessing, wait for next clear bar.", "Hohe Unsicherheit in beide Richtungen — Bestätigung abwarten."),
+    "DOJI":                  ("Równowaga między kupującymi a sprzedającymi — często zapowiedź przerwy lub zmiany tempa.", "Balance between buyers and sellers — often precedes pause or turn.", "Gleichgewicht — häufig Vorbote einer Pause oder Richtungsänderung."),
+    "BULLISH_MARUBOZU":      ("Pełna dominacja kupujących od otwarcia do zamknięcia — silny impuls popytowy.", "Total buyer control open-to-close — strong bullish momentum.", "Volle Käuferkontrolle — starker Aufwärtsimpuls."),
+    "BEARISH_MARUBOZU":      ("Pełna dominacja sprzedających bez odrzucenia dołka — silny impuls spadkowy.", "Total seller control open-to-close — strong bearish momentum.", "Volle Verkäuferkontrolle — starker Abwärtsimpuls."),
+    "HAMMER":                ("Spadek został wybrany z dołu — sygnał popytu i możliwego odbicia (ważniejszy w trendzie spadkowym).", "Intraday dip bought up — bounce cue, strongest after a decline.", "Tief wieder aufgekauft — Erholungssignal nach Abwärtstrend."),
+    "HANGING_MAN":           ("Pojawiła się presja sprzedaży na szczycie — wymaga czerwonego potwierdzenia następnej świecy.", "First sign of selling near highs — requires red confirmation next bar.", "Verkaufsdruck am Hoch — rote Folgekerze als Bestätigung abwarten."),
+    "INVERTED_HAMMER":       ("Kupujący testują wyższe poziomy po spadku — potwierdź zieloną świecą powyżej korpusu.", "Buyers probe higher after decline — confirm with next green close.", "Käufer testen höhere Kurse nach Rückgang — Bestätigung abwarten."),
+    "SHOOTING_STAR":         ("Próba wybicia w górę zgaszona przez sprzedających — sygnał ostrzegawczy przed korektą.", "Failed breakout rejected by sellers — warning of pullback lower.", "Fehlausbruch nach oben — Warnung vor Rücksetzer."),
+    "SPINNING_TOP":          ("Brak zdecydowanej strony i spadek dynamiki — rynek w fazie wyczekiwania.", "Balanced session with weak conviction — market waiting for catalyst.", "Unentschlossenheit — Markt wartet auf neuen Impuls."),
+}
+
+
+def get_investor_meaning(code):
+    return INVESTOR_MEANING.get(code, (
+        "Formacja cenowa — sprawdź kontekst trendu, wolumen i skuteczność historyczną spółki.",
+        "Price pattern — confirm with trend context, volume and historical hit rate.",
+        "Kursmuster — mit Trend, Volumen und Trefferquote bestätigen.",
+    ))
+
 
 def _find_native_binary():
     for path in BIN_CANDIDATES:
@@ -709,6 +756,7 @@ def scan_market_patterns_batch(instruments_rows, timeframe="15m", trend_mode="em
             code = h.get("name", "")
             pm = PATTERN_META.get(code)
             en, pl, de, kind, desc = pm[:5] if pm else (code, code, code, "other", "")
+            mean_pl, mean_en, mean_de = get_investor_meaning(code)
             flat_hits.append({
                 "instrument_id": inst.id,
                 "symbol": inst.symbol,
@@ -724,6 +772,9 @@ def scan_market_patterns_batch(instruments_rows, timeframe="15m", trend_mode="em
                 "label_de": de,
                 "kind": kind,
                 "description": desc,
+                "investor_meaning_pl": mean_pl,
+                "investor_meaning_en": mean_en,
+                "investor_meaning_de": mean_de,
                 "direction": h.get("direction", 0),
                 "bars": h.get("bars", 1),
                 "offset_from_end": h.get("offset_from_end", 0),

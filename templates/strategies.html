@@ -124,6 +124,29 @@
     <div class="caveat" style="margin-top:6px">
       📐 <strong>Model design:</strong> Forecasts operate on stationary log-returns <code>r<sub>t</sub> = ln(C<sub>t</sub>/C<sub>t−1</sub>)</code> rather than raw prices, producing probabilistic <code>+1 / +5 / +15</code> bar cones (<code>±σ·√h</code>). Native C++20 binary is compiled automatically in Docker (<code>g++ -O3 -std=c++20</code>); when absent on a Windows dev host, the identical <code>python-mirror</code> runs transparently.
     </div>
+    <details open style="margin-top:10px;background:#faf4e6;border:1px solid var(--line);border-radius:10px;padding:10px 13px;font-size:.82rem;line-height:1.5">
+      <summary style="cursor:pointer;font-weight:800;color:var(--ink)">❓ Jak to działa? Co dzieje się po kliknięciu „Run C++ Projection” i na co zwrócić uwagę?</summary>
+      <div style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
+        <div>
+          <strong>Co dzieje się po kliknięciu?</strong>
+          <p style="margin:4px 0 0;color:#4a3f31">Aplikacja pobiera ostatnie świece wybranej spółki i interwału z bazy MySQL, przekazuje je do silnika C++20 (czas ~1 ms), który liczy wskaźniki techniczne oraz statystyczny rozkład zmian (<code>drift</code> i zmienność <code>σ</code>). Wynik odświeża wszystkie karty powyżej — nic nie jest zapisywane jako zlecenie ani transakcja.</p>
+        </div>
+        <div>
+          <strong>Na czym polega „przewidywanie”?</strong>
+          <p style="margin:4px 0 0;color:#4a3f31">To <strong>nie jest wróżba kursu</strong>, tylko projekcja statystyczna oparta na <strong>log-zwrotach</strong> ostatnich świec (zakłada średni dryf + normalną zmienność <code>±σ·√h</code>). Kafelki <strong>+1 / +5 / +15 BARS</strong> pokazują średni kierunek oraz tzw. <strong>stożek ±1σ</strong> (przedział, w którym przy niezmienionej zmienności ląduje ~68% ruchów). Im szerszy stożek, tym większa niepewność.</p>
+        </div>
+        <div>
+          <strong>Jak czytać kafelki? (Na co zwrócić uwagę)</strong>
+          <ul style="margin:4px 0 0;padding-left:16px;color:#4a3f31">
+            <li><strong>SIGNAL BIAS (Score):</strong> szybka ocena momentum (<code>EMA9 vs EMA21</code>, <code>RSI</code>, świece). Np. <code>BEARISH_BIAS (-2)</code> = przewaga presji spadkowej.</li>
+            <li><strong>RSI(14) / ATR(14):</strong> RSI &lt; 30 sugeruje wyprzedanie, &gt; 70 wykupienie; ATR to średni rozmiar jednej świecy (miara ryzyka/ruchu).</li>
+            <li><strong>σ LOG-RETURN / Drift:</strong> zmienność na świecę i średni dryf w punktach bazowych (<code>1 bp = 0,01%</code>).</li>
+            <li><strong>WICKS (Up / Low) / Body:</strong> długość górnego/dolnego cienia vs korpus — długi dolny cień to obrona dołka, długi górny to odrzucenie szczytu.</li>
+            <li><strong>PATTERN:</strong> ostatnia rozpoznana formacja świecowa (<code>NONE</code> = brak silnego układu).</li>
+          </ul>
+        </div>
+      </div>
+    </details>
   </section>
 
   <!-- MODULE A: Claude-style Paper Tester + Safety Switch -->
@@ -176,6 +199,28 @@
       <label class="wd-chk"><input type="checkbox" value="4" checked> Fri</label>
       <button class="btn primary" type="button" onclick="runBacktest()">▶ Run Paper Test</button>
     </div>
+
+    <details open style="margin-bottom:10px;background:#faf4e6;border:1px solid var(--line);border-radius:10px;padding:10px 13px;font-size:.82rem;line-height:1.5">
+      <summary style="cursor:pointer;font-weight:800;color:var(--ink)">❓ Co robi Tester reguł godzinowych i wyłącznik bezpieczeństwa Claude’a?</summary>
+      <div style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
+        <div>
+          <strong>Co dzieje się po kliknięciu „Run Paper Test”?</strong>
+          <p style="margin:4px 0 0;color:#4a3f31">System symuluje „na papierze” (bez prawdziwych pieniędzy i bez zaglądania w przyszłość!), co by się stało, gdybyś <strong>każdego wybranego dnia</strong> kupował (<em>Long</em>) lub sprzedawał (<em>Short</em>) o godzinie <strong>Start</strong> czasu PL i zamykał o godzinie <strong>End</strong> (lub po wybiciu <strong>Stop-Loss %</strong>).</p>
+        </div>
+        <div>
+          <strong>Kluczowe pola do ustawienia</strong>
+          <ul style="margin:4px 0 0;padding-left:16px;color:#4a3f31">
+            <li><strong>Round-trip Cost (bp):</strong> łączny koszt prowizji i spreadu (kupno+sprzedaż). <code>10 bp = 0,10%</code> — chroni przed złudzeniem zysku na małych ruchach.</li>
+            <li><strong>Calendar Filter:</strong> pozwala sprawdzić tylko dni rozliczeniowe, koniec miesiąca lub <code>OpEx</code> (3. piątek).</li>
+            <li><strong>Stop-Loss (%):</strong> maksymalna dopuszczalna strata w pojedynczym oknie czasowym.</li>
+          </ul>
+        </div>
+        <div>
+          <strong>Wyłącznik bezpieczeństwa Claude’a (Safety Switch N)</strong>
+          <p style="margin:4px 0 0;color:#4a3f31">Gdy krocząca suma zysku netto z ostatnich <strong>N</strong> sygnałów spadnie do <code>≤ 0 bp</code>, wyłącznik zmienia status na <strong>PAUSED</strong> i przestaje otwierać kolejne symulowane transakcje, dopóki strategia znów nie wyjdzie na plus. Zielona linia na wykresie pokazuje wynik <em>z wyłącznikiem</em>, brązowa przerywana — <em>bez niego</em>.</p>
+        </div>
+      </div>
+    </details>
 
     <div class="switch-banner WARMUP" id="sw-banner">
       <div>

@@ -26,8 +26,11 @@ from collector import (
     add_log,
     collector_loop,
     get_collector_status,
+    get_hourly_refresh_status,
     ingest_quotes_from_phone,
     invalidate_backfill,
+    refresh_all_instruments_now,
+    refresh_single_instrument_now,
     trigger_immediate_refresh,
 )
 from config import (
@@ -67,6 +70,8 @@ from models import (
     InvestorPosition,
     InvestorProfile,
     Log,
+    PatternScanRun,
+    PatternScanSignal,
     SessionLocal,
     hash_pin,
     init_database,
@@ -323,11 +328,15 @@ def api_optional_modules():
             )
 
         body = request.get_json(silent=True) or {}
-        incoming = body.get("enabled") if isinstance(body.get("enabled"), dict) else body
-        clean_state = {}
-        for mid in _OPTIONAL_MODULE_IDS:
-            if mid in incoming:
-                clean_state[mid] = bool(incoming[mid])
+        if "all" in body:
+            target = bool(body["all"])
+            clean_state = {mid: target for mid in _OPTIONAL_MODULE_IDS}
+        else:
+            incoming = body.get("enabled") if isinstance(body.get("enabled"), dict) else body
+            clean_state = {}
+            for mid in _OPTIONAL_MODULE_IDS:
+                if mid in incoming:
+                    clean_state[mid] = bool(incoming[mid])
         if act_prof:
             prefs = act_prof.get_prefs()
             cur = prefs.get("optional_modules") if isinstance(prefs.get("optional_modules"), dict) else dict(default_state)
@@ -338,8 +347,9 @@ def api_optional_modules():
             db.commit()
             on_list = [k for k, v in cur.items() if v]
             add_log("MODULES", f"[{act_prof.display_name}] Optional MIT modules: {', '.join(on_list) or 'none'}", "OK", "ok")
-            return jsonify(status="ok", persisted="profile", enabled=cur, catalog=OPTIONAL_MODULES_CATALOG)
-        return jsonify(status="ok", persisted="local", enabled={**default_state, **clean_state}, catalog=OPTIONAL_MODULES_CATALOG)
+            return jsonify(status="ok", persisted="profile", all_enabled=all(cur.values()), enabled=cur, catalog=OPTIONAL_MODULES_CATALOG)
+        merged = {**default_state, **clean_state}
+        return jsonify(status="ok", persisted="local", all_enabled=all(merged.values()), enabled=merged, catalog=OPTIONAL_MODULES_CATALOG)
     finally:
         db.close()
 
@@ -1014,7 +1024,9 @@ def api_patterns_scan():
         trend_mode = "ema"
     direction = (request.args.get("dir") or "all").lower()
     market_f = (request.args.get("market") or "all").upper()
+    symbol_f = (request.args.get("symbol") or "").strip().upper()
     matched_only = request.args.get("matched") in ("1", "true", "yes")
+    save_to_db = request.args.get("save", "1") not in ("0", "false", "no")
     try:
         min_score = max(0, min(100, int(request.args.get("min_score") or 0)))
     except ValueError:
@@ -1026,6 +1038,22 @@ def api_patterns_scan():
 
     db = SessionLocal()
     try:
+        _auth_p, act_prof = _get_auth_profiles(db)
+        enabled_mods = {m["id"]: bool(m["default_enabled"]) for m in OPTIONAL_MODULES_CATALOG}
+        if act_prof:
+            saved_mods = (act_prof.get_prefs() or {}).get("optional_modules")
+            if isinstance(saved_mods, dict):
+                for mid in _OPTIONAL_MODULE_IDS:
+                    if mid in saved_mods:
+                        enabled_mods[mid] = bool(saved_mods[mid])
+        mods_param = request.args.get("modules", "").strip()
+        if mods_param:
+            for pair in mods_param.split(","):
+                if ":" in pair:
+                    mk, mv = pair.split(":", 1)
+                    if mk in _OPTIONAL_MODULE_IDS:
+                        enabled_mods[mk] = mv in ("1", "true", "on")
+
         q = db.query(Instrument).filter(Instrument.deleted_at.is_(None), Instrument.main_view == 1)
         instruments = q.order_by(Instrument.symbol.asc()).all()
         if market_f != "ALL":
@@ -1033,6 +1061,11 @@ def api_patterns_scan():
             instruments = [
                 i for i in instruments
                 if resolve_market_profile(i.symbol, i.mic, i.exchange, i.currency).get("market", "").upper() == norm_f
+            ]
+        if symbol_f and symbol_f != "ALL":
+            instruments = [
+                i for i in instruments
+                if symbol_f in (i.symbol or "").upper() or symbol_f in (i.name or "").upper()
             ]
         pairs = []
         for inst in instruments:
@@ -1058,7 +1091,105 @@ def api_patterns_scan():
             hits = [h for h in hits if h["trend_matched"] and h["direction"] != 0]
         if min_score > 0:
             hits = [h for h in hits if int(h["score"]) >= min_score]
-        return jsonify({**payload, "hits": hits, "filtered_hits": len(hits), "noise_warning": tf == "1m"})
+
+        run_id = None
+        saved_at_iso = None
+        if save_to_db:
+            now_utc = utc_now_naive()
+            bull_n = sum(1 for h in hits if h.get("direction", 0) > 0)
+            bear_n = sum(1 for h in hits if h.get("direction", 0) < 0)
+            run_row = PatternScanRun(
+                ran_at=now_utc,
+                timeframe=tf,
+                trend_mode=trend_mode,
+                market_filter=market_f,
+                symbol_filter=(symbol_f if symbol_f and symbol_f != "ALL" else None),
+                direction_filter=direction,
+                min_score=min_score,
+                instruments_scanned=int(payload.get("instruments_scanned") or 0),
+                total_hits=len(hits),
+                bull_hits=bull_n,
+                bear_hits=bear_n,
+                engine=str(payload.get("engine") or "cpp-20"),
+                elapsed_us=int(payload.get("total_elapsed_us") or 0),
+                enabled_modules_json=json.dumps(enabled_mods, ensure_ascii=False),
+                triggered_by=(act_prof.display_name if act_prof else "guest"),
+            )
+            db.add(run_row)
+            db.flush()
+            run_id = run_row.id
+            saved_at_iso = to_iso_utc(now_utc)
+            for h in hits[:300]:
+                bs_raw = h.get("bucket_start")
+                bs_dt = None
+                if bs_raw:
+                    try:
+                        bs_dt = datetime.fromisoformat(str(bs_raw).replace("Z", "")).replace(tzinfo=None)
+                    except Exception:
+                        bs_dt = None
+                db.add(PatternScanSignal(
+                    run_id=run_id,
+                    instrument_id=int(h["instrument_id"]),
+                    symbol=str(h["symbol"])[:50],
+                    market=str(h.get("market") or "")[:20],
+                    pattern_code=str(h.get("code") or "")[:50],
+                    label_pl=str(h.get("label_pl") or "")[:100],
+                    label_en=str(h.get("label_en") or "")[:100],
+                    direction=int(h.get("direction") or 0),
+                    bars=int(h.get("bars") or 1),
+                    score=int(h.get("score") or 0),
+                    trend=str(h.get("trend") or "")[:20],
+                    trend_matched=1 if h.get("trend_matched") else 0,
+                    vol_ratio=float(h["vol_ratio"]) if h.get("vol_ratio") is not None else None,
+                    body_ratio=float(h["body_ratio"]) if h.get("body_ratio") is not None else None,
+                    atr_ratio=float(h["atr_ratio"]) if h.get("atr_ratio") is not None else None,
+                    close_price=float(h["close"]) if h.get("close") is not None else None,
+                    candle_uid=str(h.get("candle_uid") or "")[:100] or None,
+                    bucket_start=bs_dt,
+                    offset_from_end=int(h.get("offset_from_end") or 0),
+                    investor_meaning_pl=str(h.get("investor_meaning_pl") or "")[:260],
+                    investor_meaning_en=str(h.get("investor_meaning_en") or "")[:260],
+                ))
+            db.commit()
+
+        return jsonify({
+            **payload,
+            "hits": hits,
+            "filtered_hits": len(hits),
+            "noise_warning": tf == "1m",
+            "saved_to_db": save_to_db,
+            "run_id": run_id,
+            "saved_at": saved_at_iso,
+            "enabled_modules": enabled_mods,
+        })
+    finally:
+        db.close()
+
+
+@app.route("/api/patterns/history")
+def api_patterns_history():
+    limit = max(1, min(50, int(request.args.get("limit") or 15)))
+    db = SessionLocal()
+    try:
+        rows = db.query(PatternScanRun).order_by(PatternScanRun.id.desc()).limit(limit).all()
+        return jsonify(runs=[{
+            "id": r.id,
+            "ran_at": to_iso_utc(r.ran_at),
+            "timeframe": r.timeframe,
+            "trend_mode": r.trend_mode,
+            "market_filter": r.market_filter,
+            "symbol_filter": r.symbol_filter,
+            "direction_filter": r.direction_filter,
+            "min_score": r.min_score,
+            "instruments_scanned": r.instruments_scanned,
+            "total_hits": r.total_hits,
+            "bull_hits": r.bull_hits,
+            "bear_hits": r.bear_hits,
+            "engine": r.engine,
+            "elapsed_us": r.elapsed_us,
+            "enabled_modules": json.loads(r.enabled_modules_json) if r.enabled_modules_json else {},
+            "triggered_by": r.triggered_by,
+        } for r in rows])
     finally:
         db.close()
 
@@ -3421,6 +3552,34 @@ def api_hourly_run_eod():
     meta = run_eod_hourly_snapshot(tf=tf, days=days, min_bars=min_bars)
     add_log("HOURLY", f"EOD Hourly Analysis saved ({meta['instruments_analyzed']} symbols, {meta['markets']} markets)", "OK", "ok")
     return jsonify(status="ok", snapshot=meta)
+
+
+@app.route("/api/instruments/<int:instrument_id>/hourly-refresh", methods=["GET", "POST"])
+def api_instrument_hourly_refresh(instrument_id):
+    if request.method == "GET":
+        return jsonify(get_hourly_refresh_status(instrument_id))
+    res = refresh_single_instrument_now(instrument_id)
+    if res.get("status") == "not_found":
+        return jsonify(res), 404
+    if res.get("status") == "cooldown":
+        rem = int(res.get("cooldown_remaining_sec") or 0)
+        res["message"] = f"Odświeżanie ograniczone do 1× na 5 minut. Spróbuj ponownie za {rem} s."
+        return jsonify(res), 429
+    res["message"] = f"Odświeżono {res.get('symbol')} ({res.get('source')}). Kolejne odświeżenie możliwe za 5 min."
+    return jsonify(res)
+
+
+@app.route("/api/hourly/refresh", methods=["GET", "POST"])
+def api_hourly_refresh_all():
+    if request.method == "GET":
+        return jsonify(get_hourly_refresh_status(None))
+    res = refresh_all_instruments_now()
+    if res.get("status") == "cooldown":
+        rem = int(res.get("cooldown_remaining_sec") or 0)
+        res["message"] = f"Odświeżanie wszystkich spółek ograniczone do 1× na 5 minut. Spróbuj ponownie za {rem} s."
+        return jsonify(res), 429
+    res["message"] = "Uruchomiono odświeżanie wszystkich spółek w tle. Kolejne możliwe za 5 min."
+    return jsonify(res)
 
 
 def _eod_email_loop():

@@ -250,6 +250,24 @@
       <div class="msg-bar" id="master-msg"></div>
     </section>
 
+    <!-- Master Feature Toggle Card (enable/disable all optional modules in one click) -->
+    <section class="panel" id="all-features-panel" style="margin-top:14px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+        <div>
+          <h2 style="margin-bottom:4px">🧩 Wszystkie funkcje aplikacji (Master Switch) <span class="badge b-neu" id="inv-mod-badge">—</span></h2>
+          <div class="sub">Jednym kliknięciem włącz lub wyłącz wszystkie opcjonalne moduły (<em>Sygnały ilościowe</em>, <em>Formacje świecowe C++20 i skaner</em>, <em>Trend EMA/SMA</em>, <em>ZigZag &amp; Fibonacci</em>). Ustawienie zapisuje się trwale w Twoim profilu w bazie MySQL.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label style="display:inline-flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 12px;cursor:pointer;font-weight:800;font-size:.86rem">
+            <input type="checkbox" id="inv-all-features-toggle" onchange="toggleAllFeatures(this.checked)" style="width:18px;height:18px;accent-color:#2f7d42;cursor:pointer">
+            <span id="inv-all-features-lbl">Włącz wszystkie funkcje</span>
+          </label>
+          <button class="btn" type="button" onclick="window.SMT_MODULES && window.SMT_MODULES.openModal()">Szczegóły modułów…</button>
+        </div>
+      </div>
+      <div class="msg-bar" id="inv-mod-msg"></div>
+    </section>
+
     <!-- Starter Data & Sources Access Card (visible to all logged-in users; actions Master-only) -->
     <section class="panel" id="starter-access-panel" style="margin-top:14px">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
@@ -769,6 +787,55 @@ window.addEventListener('smt:lang', () => {
   else if (state.portfolio) renderDashboard();
 });
 refreshAll();
+function syncAllFeaturesSwitch() {
+  const tog = document.getElementById('inv-all-features-toggle');
+  const badge = document.getElementById('inv-mod-badge');
+  const lbl = document.getElementById('inv-all-features-lbl');
+  if (!tog || !window.SMT_MODULES) return;
+  const st = window.SMT_MODULES.getState() || {};
+  const keys = Object.keys(st);
+  const onCnt = keys.filter(k => !!st[k]).length;
+  const allOn = keys.length > 0 && onCnt === keys.length;
+  tog.checked = allOn;
+  if (badge) {
+    badge.textContent = `${onCnt}/${keys.length} aktywne`;
+    badge.className = 'badge ' + (allOn ? 'b-ok' : (onCnt > 0 ? 'b-warn' : 'b-neu'));
+  }
+  if (lbl) lbl.textContent = allOn ? 'Wszystkie funkcje WŁĄCZONE' : 'Włącz wszystkie funkcje';
+}
+
+async function toggleAllFeatures(enabled) {
+  const msg = document.getElementById('inv-mod-msg');
+  try {
+    const st = window.SMT_MODULES ? (window.SMT_MODULES.getState() || {}) : {};
+    const keys = Object.keys(st).length ? Object.keys(st) : ['revelio_signals', 'candlestick_ohlc_bak', 'motivewave_trend', 'zigzag_fibonacci'];
+    const patch = {};
+    keys.forEach(k => { patch[k] = !!enabled; });
+    if (window.SMT_MODULES) {
+      await window.SMT_MODULES.setEnabled(patch);
+    } else {
+      await fetch('/api/modules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ all: !!enabled }),
+      });
+    }
+    syncAllFeaturesSwitch();
+    if (msg) {
+      msg.className = 'msg-bar ok';
+      msg.textContent = enabled
+        ? '✓ Włączono wszystkie opcjonalne funkcje i zapisano w Twoim profilu (MySQL).'
+        : 'Wyłączono opcjonalne funkcje i zapisano w Twoim profilu (MySQL).';
+    }
+  } catch (e) {
+    if (msg) { msg.className = 'msg-bar err'; msg.textContent = 'Błąd zapisu ustawień modułów.'; }
+  }
+}
+
+window.addEventListener('smt:modules-changed', syncAllFeaturesSwitch);
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(syncAllFeaturesSwitch, 200);
+});
 </script>
 </body>
 </html>

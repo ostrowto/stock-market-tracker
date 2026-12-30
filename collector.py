@@ -41,6 +41,9 @@ collector_logs = deque(maxlen=60)
 _status_lock = threading.Lock()
 _backfilled_ids = set()
 _last_retention_day = None
+HOURLY_REFRESH_COOLDOWN_SEC = 300  # Minimum 5 minutes between manual hourly refreshes
+_inst_refresh_mono = {}  # instrument_id -> utc datetime of last manual refresh
+_all_refresh_at = None   # utc datetime of last manual global refresh
 
 session_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
 _log_dir = BASE_DIR / "logs" / datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -759,6 +762,95 @@ def run_collection_cycle():
 
 def trigger_immediate_refresh():
     refresh_requested.set()
+
+
+def get_hourly_refresh_status(instrument_id=None):
+    """Return cooldown state (seconds left until next allowed manual refresh)."""
+    now = utc_now_naive()
+    with _status_lock:
+        last_dt = _inst_refresh_mono.get(int(instrument_id)) if instrument_id is not None else _all_refresh_at
+    if not last_dt:
+        return {
+            "cooldown_total_sec": HOURLY_REFRESH_COOLDOWN_SEC,
+            "cooldown_remaining_sec": 0,
+            "can_refresh": True,
+            "last_refresh_at": None,
+            "next_allowed_at": None,
+        }
+    elapsed = (now - last_dt).total_seconds()
+    rem = max(0, int(HOURLY_REFRESH_COOLDOWN_SEC - elapsed + 0.999))
+    next_dt = last_dt + timedelta(seconds=HOURLY_REFRESH_COOLDOWN_SEC)
+    return {
+        "cooldown_total_sec": HOURLY_REFRESH_COOLDOWN_SEC,
+        "cooldown_remaining_sec": rem,
+        "can_refresh": rem == 0,
+        "last_refresh_at": last_dt.isoformat(timespec="seconds") + "Z",
+        "next_allowed_at": next_dt.isoformat(timespec="seconds") + "Z" if rem > 0 else None,
+    }
+
+
+def refresh_single_instrument_now(instrument_id):
+    """Rate-limited (5 min) on-demand refresh for a single instrument following collector rules."""
+    global _inst_refresh_mono
+    st = get_hourly_refresh_status(instrument_id)
+    if not st["can_refresh"]:
+        return {"ok": False, "status": "cooldown", **st}
+
+    db = SessionLocal()
+    try:
+        inst = db.get(Instrument, int(instrument_id))
+        if not inst or inst.deleted_at is not None:
+            return {"ok": False, "status": "not_found"}
+    finally:
+        db.close()
+
+    now = utc_now_naive()
+    with _status_lock:
+        _inst_refresh_mono[int(instrument_id)] = now
+
+    if inst.source == "yahoo":
+        _collect_yahoo(inst, force_backfill=False)
+    elif inst.source == "deutsche_boerse":
+        _collect_deutsche_boerse(inst)
+    elif inst.source == "tradingview":
+        _collect_tradingview_batch([inst])
+
+    add_log("Refresh", f"Ręczne odświeżenie {inst.symbol} ({inst.source}) — limit 5 min aktywny", "OK", "ok")
+    return {
+        "ok": True,
+        "status": "refreshed",
+        "instrument_id": inst.id,
+        "symbol": inst.symbol,
+        "source": inst.source,
+        "cooldown_total_sec": HOURLY_REFRESH_COOLDOWN_SEC,
+        "cooldown_remaining_sec": HOURLY_REFRESH_COOLDOWN_SEC,
+        "can_refresh": False,
+        "last_refresh_at": now.isoformat(timespec="seconds") + "Z",
+        "next_allowed_at": (now + timedelta(seconds=HOURLY_REFRESH_COOLDOWN_SEC)).isoformat(timespec="seconds") + "Z",
+    }
+
+
+def refresh_all_instruments_now():
+    """Rate-limited (5 min) on-demand full cycle trigger (non-blocking background refresh)."""
+    global _all_refresh_at
+    st = get_hourly_refresh_status(None)
+    if not st["can_refresh"]:
+        return {"ok": False, "status": "cooldown", **st}
+
+    now = utc_now_naive()
+    with _status_lock:
+        _all_refresh_at = now
+    trigger_immediate_refresh()
+    add_log("Refresh", "Ręczne odświeżenie wszystkich spółek — uruchomiono cykl (limit 5 min)", "OK", "ok")
+    return {
+        "ok": True,
+        "status": "scheduled",
+        "cooldown_total_sec": HOURLY_REFRESH_COOLDOWN_SEC,
+        "cooldown_remaining_sec": HOURLY_REFRESH_COOLDOWN_SEC,
+        "can_refresh": False,
+        "last_refresh_at": now.isoformat(timespec="seconds") + "Z",
+        "next_allowed_at": (now + timedelta(seconds=HOURLY_REFRESH_COOLDOWN_SEC)).isoformat(timespec="seconds") + "Z",
+    }
 
 
 def invalidate_backfill(instrument_id):

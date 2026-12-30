@@ -263,6 +263,60 @@ class InvestorPosition(Base):
     updated_at = Column(DateTime, nullable=False)
 
 
+class PatternScanRun(Base):
+    """Persisted metadata for each Cross-Market Candlestick Pattern Scanner run."""
+    __tablename__ = "pattern_scan_runs"
+
+    id = Column(Integer, primary_key=True)
+    ran_at = Column(DateTime, nullable=False)  # UTC naive
+    timeframe = Column(String(10), nullable=False)
+    trend_mode = Column(String(10), nullable=False, default="ema")
+    market_filter = Column(String(20), nullable=False, default="ALL")
+    symbol_filter = Column(String(50))
+    direction_filter = Column(String(20), nullable=False, default="all")
+    min_score = Column(Integer, nullable=False, default=0)
+    instruments_scanned = Column(Integer, nullable=False, default=0)
+    total_hits = Column(Integer, nullable=False, default=0)
+    bull_hits = Column(Integer, nullable=False, default=0)
+    bear_hits = Column(Integer, nullable=False, default=0)
+    engine = Column(String(40), nullable=False, default="cpp-20")
+    elapsed_us = Column(Integer, nullable=False, default=0)
+    enabled_modules_json = Column(Text)
+    triggered_by = Column(String(80))
+
+
+class PatternScanSignal(Base):
+    """Persisted individual candlestick pattern hit with investor-meaning summary."""
+    __tablename__ = "pattern_scan_signals"
+    __table_args__ = (
+        Index("ix_pat_sig_run", "run_id"),
+        Index("ix_pat_sig_inst", "instrument_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    run_id = Column(Integer, nullable=False)
+    instrument_id = Column(Integer, nullable=False)
+    symbol = Column(String(50), nullable=False)
+    market = Column(String(20))
+    pattern_code = Column(String(50), nullable=False)
+    label_pl = Column(String(100))
+    label_en = Column(String(100))
+    direction = Column(Integer, nullable=False, default=0)
+    bars = Column(Integer, nullable=False, default=1)
+    score = Column(Integer, nullable=False, default=0)
+    trend = Column(String(20))
+    trend_matched = Column(Integer, nullable=False, default=0)
+    vol_ratio = Column(Float)
+    body_ratio = Column(Float)
+    atr_ratio = Column(Float)
+    close_price = Column(Float)
+    candle_uid = Column(String(100))
+    bucket_start = Column(DateTime)
+    offset_from_end = Column(Integer, nullable=False, default=0)
+    investor_meaning_pl = Column(String(260))
+    investor_meaning_en = Column(String(260))
+
+
 DAX_ISINS = {
     "ADS.DE": "DE000A1EWWW0",   # adidas AG
     "AIR.DE": "NL0000235190",   # Airbus SE

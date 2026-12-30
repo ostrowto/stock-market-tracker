@@ -263,6 +263,54 @@
         <tr><td><strong>Filtry kalendarzowe</strong></td><td>Możesz zawęzić analizę do konkretnego dnia tygodnia (Pn–Pt) albo dni specjalnych: <code>rozliczeniowych (5/10/15/20/25/30)</code>, <code>końca miesiąca</code> i <code>OpEx (3. piątek)</code>.</td></tr>
       </tbody>
     </table>
+
+    <h3 id="hourly-algorithm" style="margin:18px 0 8px;font-size:1.05rem">⚙️ Algorytm pobierania danych, rozkładu godzinowego i odświeżania (limit 5 min)</h3>
+    <p>
+      Poniższy schemat pokazuje dokładnie, skąd pochodzą świece, dlaczego na darmowym feedzie <code>.DE</code> / XETRA występuje ~15-minutowe opóźnienie oraz jak działa przycisk ręcznego odświeżania z blokadą <strong>5 minut (300 s)</strong>:
+    </p>
+    <div style="overflow-x:auto;background:#fffaf0;border:1px solid #d7cbb4;border-radius:12px;padding:12px;margin:10px 0">
+      <svg viewBox="0 0 860 220" width="100%" style="max-width:860px;height:auto;display:block;margin:0 auto;font-family:Segoe UI,system-ui,sans-serif" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#6e614e"/>
+          </marker>
+        </defs>
+        <rect x="12" y="24" width="165" height="68" rx="10" fill="#f4ecdc" stroke="#9b6b43" stroke-width="1.5"/>
+        <text x="94" y="47" text-anchor="middle" font-size="11.5" font-weight="700" fill="#2b2319">1. Źródła zewnętrzne</text>
+        <text x="94" y="64" text-anchor="middle" font-size="10" fill="#524637">Yahoo Finance / DB XETR</text>
+        <text x="94" y="79" text-anchor="middle" font-size="9.5" fill="#8f5e00">(darmowe XETR: ~15 min opóźn.)</text>
+
+        <rect x="12" y="124" width="165" height="68" rx="10" fill="#f4ecdc" stroke="#2f7d42" stroke-width="1.5"/>
+        <text x="94" y="147" text-anchor="middle" font-size="11.5" font-weight="700" fill="#2b2319">1b. Odśwież ręcznie</text>
+        <text x="94" y="164" text-anchor="middle" font-size="10" fill="#524637">Przycisk: 1 spółka / wszystkie</text>
+        <text x="94" y="179" text-anchor="middle" font-size="9.5" fill="#2f7d42">Cooldown 300 s (5 min) · HTTP 429</text>
+
+        <rect x="225" y="70" width="165" height="76" rx="10" fill="#fffaf0" stroke="#6e614e" stroke-width="1.5"/>
+        <text x="307" y="95" text-anchor="middle" font-size="11.5" font-weight="700" fill="#2b2319">2. Kolektor (50s cykl)</text>
+        <text x="307" y="112" text-anchor="middle" font-size="10" fill="#524637">Normalizacja UTC → floor</text>
+        <text x="307" y="127" text-anchor="middle" font-size="9.5" fill="#524637">candle_uid (bez duplikatów)</text>
+
+        <rect x="438" y="70" width="165" height="76" rx="10" fill="#e4f2e6" stroke="#2f7d42" stroke-width="1.5"/>
+        <text x="520" y="95" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1f5c2d">3. Baza MySQL</text>
+        <text x="520" y="112" text-anchor="middle" font-size="10" fill="#2b2319">candles (1m/5m/15m/1h)</text>
+        <text x="520" y="127" text-anchor="middle" font-size="9.5" fill="#2b2319">Upsert + historia trwała</text>
+
+        <rect x="651" y="70" width="195" height="76" rx="10" fill="#fdf2de" stroke="#9b6b43" stroke-width="1.5"/>
+        <text x="748" y="93" text-anchor="middle" font-size="11.5" font-weight="700" fill="#2b2319">4. Rozkład godzinowy</text>
+        <text x="748" y="110" text-anchor="middle" font-size="10" fill="#524637">UTC → Europe/Warsaw (PL)</text>
+        <text x="748" y="125" text-anchor="middle" font-size="9.5" fill="#524637">Ścisły filtr: Dziś / Ost. sesja / 7d</text>
+        <text x="748" y="139" text-anchor="middle" font-size="9.5" fill="#8f5e00">▲/▼/—, net%, wol., % Share</text>
+
+        <line x1="177" y1="58" x2="223" y2="96" stroke="#6e614e" stroke-width="1.7" marker-end="url(#arr)"/>
+        <line x1="177" y1="158" x2="223" y2="120" stroke="#2f7d42" stroke-width="1.7" marker-end="url(#arr)"/>
+        <line x1="390" y1="108" x2="436" y2="108" stroke="#6e614e" stroke-width="1.7" marker-end="url(#arr)"/>
+        <line x1="603" y1="108" x2="649" y2="108" stroke="#6e614e" stroke-width="1.7" marker-end="url(#arr)"/>
+      </svg>
+    </div>
+    <div class="callout">
+      ⏱️ <strong>Dlaczego limit odświeżania wynosi 5 minut (300 s)?</strong><br>
+      Kolektor w tle i tak pobiera świece automatycznie (co ~50 s). Ręczne odświeżanie służy do wymuszenia natychmiastowego strzału (np. po dodaniu nowej spółki albo przed analizą), a limit <strong>5 minut</strong> chroni Twój adres IP przed blokadą (<em>rate-limiting</em>) ze strony Yahoo Finance i Deutsche Börse — zwłaszcza że darmowe notowania XETRA/DAX są opóźnione o ok. 15 minut, więc częstsze klikanie nie przyspieszy publikacji świecy przez giełdę.
+    </div>
   </section>
 
   <!-- 4. DEUTSCHE BÖRSE -->

@@ -626,9 +626,12 @@
           <button class="btn active" data-scope="rolling" data-days="7" data-i18n="det_d7">7 days</button>
           <button class="btn" data-scope="rolling" data-days="30" data-i18n="det_d30">30 days</button>
           <button class="btn" data-scope="all" data-days="0" data-i18n="det_dall">All</button>
+          <button class="btn primary" type="button" id="btn-hm-refresh" onclick="refreshHourlySingle()" title="Ręczne odświeżenie tej spółki (limit: raz na 5 minut)">↻ Odśwież</button>
+          <a class="btn" href="/docs#hourly-algorithm" target="_blank" rel="noopener" title="Zobacz algorytm pobierania i opóźnień giełdowych">Algorytm</a>
         </div>
       </div>
     </div>
+    <div id="hm-refresh-msg" style="display:none;font-size:.77rem;margin:6px 0;padding:5px 10px;border-radius:8px;background:#eef6ef;color:#1f5c2d;border:1px solid #a9cfa9"></div>
     <div class="insights-row" id="hm-insights"></div>
     <div style="background:var(--card);border:1px solid var(--line);border-radius:11px;overflow:hidden">
       <div class="hm-row" style="background:#eadcc1;font-weight:700">
@@ -1831,6 +1834,7 @@ async function loadHeatmap() {
     ins.strongest_down_hour ? `<span class="insight-chip down">▼ Najczęstsze spadki: ${ins.strongest_down_hour} PL (${ins.strongest_down_pct}%)</span>` : '',
     ins.peak_volume_hour ? `<span class="insight-chip">📊 Największy wolumen: ${ins.peak_volume_hour} PL (${fmtVol(ins.peak_volume)})</span>` : '',
   ].join('');
+  syncHourlyRefreshCooldown();
 
   const body = document.getElementById('hm-body');
   if (!data.hours || !data.hours.length) {
@@ -2171,6 +2175,66 @@ function updateCountdowns() {
 
 window.addEventListener('smt:lang', () => { renderTabs(); loadReport(); loadHeatmap(); });
 window.addEventListener('smt:refresh', () => { loadReport(); loadHeatmap(); });
+
+let _hmRefTimer = null;
+function _fmtHmCd(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+function _startHmCooldown(remSec) {
+  const btn = document.getElementById('btn-hm-refresh');
+  if (!btn) return;
+  clearInterval(_hmRefTimer);
+  let left = Math.max(0, Math.floor(remSec || 0));
+  const paint = () => {
+    if (left <= 0) {
+      btn.disabled = false;
+      btn.textContent = '↻ Odśwież';
+      clearInterval(_hmRefTimer);
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = `⏳ ${_fmtHmCd(left)}`;
+    left -= 1;
+  };
+  paint();
+  if (remSec > 0) _hmRefTimer = setInterval(paint, 1000);
+}
+async function syncHourlyRefreshCooldown() {
+  if (!currentId) return;
+  try {
+    const r = await fetch(`/api/instruments/${currentId}/hourly-refresh`);
+    if (r.ok) {
+      const d = await r.json();
+      _startHmCooldown(d.cooldown_remaining_sec || 0);
+    }
+  } catch (_) {}
+}
+async function refreshHourlySingle() {
+  if (!currentId) return;
+  const btn = document.getElementById('btn-hm-refresh');
+  const msg = document.getElementById('hm-refresh-msg');
+  if (btn) { btn.disabled = true; btn.textContent = '↻ Pobieram…'; }
+  try {
+    const res = await fetch(`/api/instruments/${currentId}/hourly-refresh`, { method: 'POST' });
+    const d = await res.json();
+    if (msg) {
+      msg.style.display = '';
+      msg.style.background = res.ok ? '#eef6ef' : '#fdf2de';
+      msg.style.color = res.ok ? '#1f5c2d' : '#7a5200';
+      msg.style.borderColor = res.ok ? '#a9cfa9' : '#e0c07a';
+      msg.textContent = d.message || (res.ok ? 'Odświeżono dane spółki.' : 'Limit 5 minut.');
+    }
+    _startHmCooldown(d.cooldown_remaining_sec || 300);
+    if (res.ok) {
+      setTimeout(() => { loadReport(); loadHeatmap(); }, 1000);
+    }
+  } catch (_) {
+    if (msg) { msg.style.display = ''; msg.textContent = 'Błąd połączenia przy odświeżaniu.'; }
+    if (btn) { btn.disabled = false; btn.textContent = '↻ Odśwież'; }
+  }
+}
 
 loadInstruments(); updateGoogleClock(); updateCountdowns();
 setInterval(updateCountdowns, 500);

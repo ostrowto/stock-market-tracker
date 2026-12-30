@@ -106,8 +106,13 @@
       <h1 id="hr-title">Hourly Distribution & Pattern Analysis (CET/CEST)</h1>
       <div class="sub" id="hr-sub">Cross-market end-of-day analysis across all exchanges and stocks — automatically discovers recurring bullish, bearish, net-return, and volume-spike hours.</div>
     </div>
-    <button class="btn primary" type="button" id="btn-run-eod" onclick="runEodNow()">Run EOD Analysis & Save Snapshot</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn" type="button" id="btn-hr-refresh-all" onclick="refreshAllHourly()" title="Ręczne odświeżenie wszystkich spółek w tle (limit: raz na 5 minut)">↻ Odśwież wszystkie (5 min)</button>
+      <a class="btn" href="/docs#hourly-algorithm" target="_blank" rel="noopener">Algorytm</a>
+      <button class="btn primary" type="button" id="btn-run-eod" onclick="runEodNow()">Run EOD Analysis & Save Snapshot</button>
+    </div>
   </div>
+  <div id="hr-refresh-msg" style="display:none;font-size:.8rem;margin-bottom:10px;padding:7px 12px;border-radius:9px;background:#eef6ef;color:#1f5c2d;border:1px solid #a9cfa9"></div>
 
   <!-- EOD Snapshot Status Strip -->
   <div class="eod-bar">
@@ -610,7 +615,66 @@ window.addEventListener('smt:lang', () => {
   applyTexts();
   if (lastData) { renderLeaderboard(); renderAggMarkets(); renderCompanies(); }
 });
+let _hrAllTimer = null;
+function _fmtCd(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+function _startAllCooldown(remSec) {
+  const btn = document.getElementById('btn-hr-refresh-all');
+  if (!btn) return;
+  clearInterval(_hrAllTimer);
+  let left = Math.max(0, Math.floor(remSec || 0));
+  const paint = () => {
+    if (left <= 0) {
+      btn.disabled = false;
+      btn.textContent = '↻ Odśwież wszystkie (5 min)';
+      clearInterval(_hrAllTimer);
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = `⏳ Odśwież za ${_fmtCd(left)}`;
+    left -= 1;
+  };
+  paint();
+  if (remSec > 0) _hrAllTimer = setInterval(paint, 1000);
+}
+async function syncAllRefreshStatus() {
+  try {
+    const r = await fetch('/api/hourly/refresh');
+    if (r.ok) {
+      const d = await r.json();
+      _startAllCooldown(d.cooldown_remaining_sec || 0);
+    }
+  } catch (e) {}
+}
+async function refreshAllHourly() {
+  const btn = document.getElementById('btn-hr-refresh-all');
+  const msg = document.getElementById('hr-refresh-msg');
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = '↻ Uruchamianie…';
+  try {
+    const res = await fetch('/api/hourly/refresh', { method: 'POST' });
+    const d = await res.json();
+    if (msg) {
+      msg.style.display = '';
+      msg.style.background = res.ok ? '#eef6ef' : '#fdf2de';
+      msg.style.color = res.ok ? '#1f5c2d' : '#7a5200';
+      msg.textContent = d.message || (res.ok ? 'Uruchomiono odświeżanie w tle.' : 'Limit 5 minut.');
+    }
+    _startAllCooldown(d.cooldown_remaining_sec || 300);
+    if (res.ok) setTimeout(loadDiscovery, 4500);
+  } catch (e) {
+    if (msg) { msg.style.display = ''; msg.textContent = 'Błąd połączenia z serwerem.'; }
+    btn.disabled = false;
+    btn.textContent = '↻ Odśwież wszystkie (5 min)';
+  }
+}
+
 loadDiscovery();
+syncAllRefreshStatus();
 </script>
 </body>
 </html>
