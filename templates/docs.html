@@ -109,6 +109,7 @@
     <a href="#deutsche-boerse">🇩🇪 Deutsche Börse</a>
     <a href="#signals">🧠 Sygnały A–D &amp; HEBEL</a>
     <a href="#candlestick-patterns">⚡ Formacje C++20 (v6.6)</a>
+    <a href="#stock-scanner">📷 Stock Scanner (Android)</a>
     <a href="#data-sources">⚙ Źródła &amp; Master/Slave</a>
     <a href="#database">🗄 MariaDB &amp; Stock Clock One</a>
     <a href="#disclaimer">⚠ Licencja &amp; Ograniczenia</a>
@@ -351,19 +352,96 @@
     <p><strong>Wszystkie etapy roadmapy <code>v6.6 → v6.11</code> zostały wdrożone jako niezależne moduły.</strong></p>
   </section>
 
-  <!-- 9. STOCK SCANNER ANDROID & HUB API -->
+  <!-- 9. STOCK SCANNER ANDROID & HUB API (FULL GUIDE) -->
   <section class="doc-sec" id="stock-scanner">
     <h2>📷 Aplikacja Android: Stock Scanner &amp; Hub API v1 (v6.12) <a class="sec-anchor" href="#stock-scanner">#stock-scanner</a></h2>
+
+    <div class="callout" style="margin-top:4px;margin-bottom:12px">
+      <strong>Powiązane projekty:</strong>
+      Aplikacja główna: <a href="https://github.com/ostrowto/stock-market-tracker" target="_blank" rel="noopener"><strong>ostrowto/stock-market-tracker</strong></a> ·
+      Aplikacja mobilna Android (CameraX + ML Kit OCR): <a href="https://github.com/ostrowto/stock-scanner" target="_blank" rel="noopener"><strong>ostrowto/stock-scanner</strong></a> ·
+      Podgląd i test API: <a href="/investor/scanner"><strong>/investor/scanner</strong></a> (wejście z panelu <a href="/investor">/investor</a>) ·
+      Plik źródłowy poradnika: <a href="https://github.com/ostrowto/stock-market-tracker/blob/master/docs/STOCK_SCANNER_GUIDE.md" target="_blank" rel="noopener">docs/STOCK_SCANNER_GUIDE.md</a>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>1. Po co jest ta aplikacja?</h3>
+        <p>
+          Ręczne przepisywanie pozycji giełdowych z telefonu brokera (ticker, ułamkowa liczba akcji, średnia cena, waluta) jest wolne i podatne na błędy.
+          <strong>Stock Scanner</strong> rozwiązuje ten problem jednym ruchem: <strong>otwierasz portfel na pierwszym telefonie, skanujesz ekran kamerą drugiego telefonu i w kilka sekund przenosisz pozycje do swojego profilu w Stock Market Tracker.</strong>
+        </p>
+        <p>
+          Każdy użytkownik systemu (sloty <code>1–10</code> chronione PIN-em) może szybko zbudować własną listę akcji i udziałów — bez podpinania haseł bankowych, bez kluczy API brokerów i bez żmudnego wpisywania ręcznego.
+        </p>
+      </div>
+      <div class="card">
+        <h3>2. Prywatność i bezpieczeństwo</h3>
+        <ul style="margin:6px 0 0 18px;padding:0">
+          <li><strong>OCR w 100% lokalny (on-device):</strong> aplikacja korzysta z <strong>CameraX</strong> i <strong>Google ML Kit Text Recognition v2 (Latin)</strong> bezpośrednio na urządzeniu. Żadne zdjęcia ani klatki z kamery <strong>nie trafiają do chmury ani na serwer</strong>.</li>
+          <li><strong>Wysyłka tylko gotowych danych:</strong> na serwer trafia wyłącznie JSON z zatwierdzonymi pozycjami (<code>symbol</code>, <code>broker</code>, <code>shares</code>, <code>avg_cost</code>, <code>currency</code>).</li>
+          <li><strong>Weryfikacja przed zapisem:</strong> ekrany telefonów miewają odblaski i morę, dlatego przed wysłaniem do bazy każdą pozycję widzisz i możesz poprawić w zakładce <strong>Pozycje</strong> (dostępny jest też podgląd surowego OCR).</li>
+          <li><strong>Tryb lokalny:</strong> skanowanie można przetestować całkowicie offline, bez logowania do serwera.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 style="margin:14px 0 6px;font-size:1rem">3. Obsługiwani brokerzy (architektura wtyczkowa)</h3>
+    <p>Dzięki architekturze <code>BrokerParser</code> + <code>BrokerRegistry</code> aplikacja obsługuje na start <strong>5 trybów</strong>. Dołożenie kolejnego brokera to tylko jeden mały plik parsera w Kotlinie i wpis w <code>BrokerRegistry</code> (backend obsługuje już <strong>34 brokerów</strong>).</p>
+    <table class="ref-tbl">
+      <thead><tr><th>Broker</th><th>Przykładowy format OCR</th><th>Zakres rozpoznawania</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Revolut</strong></td><td><code>0.54321 AAPL</code>, <code>1.25 szt. NVDA</code>, <code>$189.40</code></td><td>Ułamkowe akcje i waluty</td></tr>
+        <tr><td><strong>Trading 212</strong></td><td><code>AAPL</code> · <code>1.250000 shares</code> · <code>Avg $214.48</code></td><td>Układy <code>shares</code> / <code>udziałów</code> i średnia cena</td></tr>
+        <tr><td><strong>XTB (xStation)</strong></td><td><code>AAPL.US</code>, <code>CDR.PL</code>, <code>SAP.DE</code></td><td>Normalizacja sufiksów giełdowych, wolumen i cena otwarcia</td></tr>
+        <tr><td><strong>Saxo Bank</strong></td><td><code>AAPL:xnas</code>, <code>SAP:xetr</code>, <code>CDR:xwar</code>, <code>NOVOb:xcse</code></td><td>Format z kodem giełdy po dwukropku, <code>Qty</code>/<code>Liczba</code>/<code>Open</code>, waluty <code>USD/EUR/PLN/GBP/DKK/SEK/NOK/CHF</code></td></tr>
+        <tr><td><strong>Uniwersalny (fallback)</strong></td><td>DEGIRO, Trade Republic, eToro, IBKR, mBank, DM BOŚ</td><td>Ogólna heurystyka ticker / ilość / wartość dla pozostałych aplikacji</td></tr>
+      </tbody>
+    </table>
+
+    <h3 style="margin:14px 0 6px;font-size:1rem">4. Gotowość pod centralny serwer Hub API v1</h3>
     <p>
-      Dedykowana aplikacja mobilna <a href="https://github.com/ostrowto/stock-scanner" target="_blank" rel="noopener"><strong>ostrowto/stock-scanner</strong></a>
-      pozwala każdemu użytkownikowi (sloty <code>1–10</code> + PIN) zeskanować portfel kamerą z ekranu drugiego telefonu
-      (<strong>Revolut</strong>, <strong>Trading 212</strong>, <strong>XTB</strong>, <strong>Saxo Bank</strong> oraz tryb <strong>Uniwersalny</strong>).
-      Rozpoznawanie tekstu (CameraX + ML Kit OCR) działa w 100% lokalnie na telefonie — żadne zdjęcia nie są wysyłane do chmury.
+      Architektura zakłada, że jedna główna instancja <strong>Stock Market Tracker</strong> może docelowo działać jako <strong>publiczny centralny serwer</strong> karmiący danymi, formacjami C++20 i przyszłym strumieniem newsów wszystkie aplikacje klienckie.
+      W <strong>Stock Scannerze</strong> wystarczy zmienić jedno pole adresu serwera w zakładce <strong>Hub / Profil</strong> — np. z testowego LAN (<code>http://10.124.50.202:5050</code>) na przyszłą domenę <code>https://...</code>.
     </p>
-    <ul>
-      <li><strong>Podgląd i kontrakt Hub API v1:</strong> <a href="/investor/scanner">/investor/scanner</a> (dostępne także z panelu <a href="/investor">/investor</a>)</li>
-      <li><strong>Pełna instrukcja (PL) i jak uzyskać paczki / APK od autora:</strong> <a href="https://github.com/ostrowto/stock-market-tracker/blob/master/docs/STOCK_SCANNER_GUIDE.md" target="_blank" rel="noopener">docs/STOCK_SCANNER_GUIDE.md</a></li>
-    </ul>
+    <table class="ref-tbl">
+      <thead><tr><th>Metoda</th><th>Endpoint</th><th>Przeznaczenie</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET</code></td><td><code>/api/v1/hub/info</code></td><td>Autokonfiguracja klienta, wersja API i status <code>news_feed</code></td></tr>
+        <tr><td><code>GET</code></td><td><code>/api/v1/hub/brokers</code></td><td>Aktualna lista 34 brokerów</td></tr>
+        <tr><td><code>POST</code></td><td><code>/api/auth/login</code></td><td>Logowanie profilem (slot <code>1–10</code> + PIN)</td></tr>
+        <tr><td><code>POST</code></td><td><code>/api/investor/positions/batch</code></td><td>Zbiorczy zapis pozycji z dopasowaniem tickerów, sufiksów i ISIN</td></tr>
+      </tbody>
+    </table>
+
+    <h3 style="margin:14px 0 6px;font-size:1rem">5. Jak uruchomić krok po kroku?</h3>
+    <ol style="margin:4px 0 0 20px;padding:0">
+      <li><strong>Zainstaluj APK</strong> (Android 8.0 / API 26+; sprawdzone na Samsung Galaxy S20 FE, Android 13) i przyznaj uprawnienie do kamery.</li>
+      <li><strong>Połącz z serwerem (opcjonalnie):</strong> w zakładce <strong>Hub / Profil</strong> wpisz adres serwera i naciśnij <strong>Połącz / Odśwież</strong>.</li>
+      <li><strong>Zaloguj się:</strong> wybierz slot (<code>1–10</code>) i podaj PIN (4–12 cyfr) albo kliknij <strong>Przetestuj skaner kamerą (tryb lokalny)</strong>.</li>
+      <li><strong>Skanuj:</strong> w zakładce <strong>Skaner</strong> wybierz brokera, wyceluj w drugi telefon (pomaga latarka) i kliknij <strong>Skanuj</strong>. Możesz przewijać listę i doskanować kolejne ekrany — duplikaty (<code>ticker + broker</code>) łączą się automatycznie. Screenshot z galerii wczytasz przyciskiem <strong>Zrzut</strong>.</li>
+      <li><strong>Sprawdź i zapisz:</strong> w zakładce <strong>Pozycje</strong> popraw ewentualne liczby i kliknij <strong>Zapisz do portfela</strong>. Przy pierwszym zapisie zaakceptuj zastrzeżenie edukacyjne. Aplikacja pokaże, ile pozycji zapisano i których tickerów brakuje jeszcze w bazie.</li>
+    </ol>
+
+    <div class="grid2" style="margin-top:12px">
+      <div class="card">
+        <h3>6. Jak zdobyć gotowe paczki i APK?</h3>
+        <p>
+          Repozytoria GitHub <strong>nie zawierają</strong> prywatnych plików <code>.env</code>, haseł, baz danych ani gotowych binarek (<code>.exe</code> / <code>.apk</code>).
+        </p>
+        <p>
+          <strong>Aby otrzymać gotową paczkę testową serwera lub plik <code>StockScanner.apk</code>, napisz bezpośrednio do autora projektu (<code>ostrowto</code>).</strong>
+          Programiści mogą pobrać pełny kod źródłowy obu repozytoriów (licencja <strong>MIT</strong>) i zbudować aplikacje samodzielnie w Android Studio oraz przez <code>start.bat</code> / Docker.
+        </p>
+      </div>
+      <div class="card">
+        <h3>7. Zastrzeżenie</h3>
+        <p>
+          Oba projekty służą wyłącznie celom <strong>edukacyjnym i prywatnemu śledzeniu portfela</strong>.
+          Nie stanowią doradztwa inwestycyjnego ani oficjalnego produktu wymienionych brokerów (nazwy Revolut, Trading 212, XTB, Saxo Bank użyto wyłącznie informacyjnie).
+        </p>
+      </div>
+    </div>
   </section>
 
   <!-- 10. DISCLAIMER -->
