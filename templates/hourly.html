@@ -192,15 +192,15 @@
 <script>
 const TXT = {
   en: {
-    title: 'Hourly Distribution & Pattern Analysis (CET/CEST)',
-    sub: 'Cross-market end-of-day analysis across all exchanges and stocks — automatically discovers recurring bullish, bearish, net-return, and volume-spike hours.',
+    title: 'Hourly Distribution Analysis (Warsaw PL · Local Time)',
+    sub: 'Cross-market end-of-day analysis across all exchanges and stocks — Warsaw CET/CEST side by side with local exchange time.',
     run_eod: 'Run EOD Analysis & Save Snapshot',
     lb_title: 'Top Recurring Hourly Behaviors Across Markets',
     lb_sub: 'Click any row to jump to and expand that instrument\'s full hourly breakdown.',
-    mkt_title: 'Aggregate Hourly Distribution by Exchange (Europe/Warsaw)',
+    mkt_title: 'Aggregate Hourly Distribution by Exchange (Warsaw PL · Local Time)',
     mkt_sub: 'Combined candle direction and volume profile for every tracked exchange.',
     comp_title: 'Per-Company Hourly Breakdown',
-    comp_sub: 'Click any instrument to inspect its full stacked-bar distribution table.',
+    comp_sub: 'Click any instrument to inspect its full stacked-bar distribution table (PL + Local).',
     most_up: 'Most frequent gains',
     most_dn: 'Most frequent drops',
     peak_vol: 'Peak volume',
@@ -210,17 +210,18 @@ const TXT = {
     b_vol: 'Highest Volume Hours',
     b_net: 'Best Avg Net Return',
     th_vol: 'Volume',
+    th_local: 'Local Time',
   },
   pl: {
-    title: 'Analiza rozkładu godzinowego (czas warszawski PL)',
-    sub: 'Przekrojowa analiza końca dnia dla wszystkich giełd i spółek — automatycznie wykrywa powtarzalne godziny wzrostów, spadków, wyniku netto i skoków wolumenu.',
+    title: 'Analiza rozkładu godzinowego (czas warszawski PL · czas lokalny)',
+    sub: 'Przekrojowa analiza końca dnia dla wszystkich giełd i spółek — czas warszawski CET/CEST obok czasu lokalnego giełdy.',
     run_eod: 'Uruchom analizę EOD i zapisz snapshot',
     lb_title: 'Najsilniejsze powtarzalne zachowania godzinowe',
     lb_sub: 'Kliknij dowolny wiersz, aby przejść do pełnego rozkładu godzinowego tej spółki poniżej.',
-    mkt_title: 'Zagregowany rozkład godzinowy wg giełdy (Europe/Warsaw)',
+    mkt_title: 'Zagregowany rozkład godzinowy wg giełdy (czas PL · czas lokalny)',
     mkt_sub: 'Łączny profil kierunku świec i wolumenu dla każdego rynku.',
     comp_title: 'Rozkład godzinowy dla każdej spółki',
-    comp_sub: 'Kliknij dowolną spółkę, aby rozwinąć pełną tabelę paskową 00:00–23:00 PL.',
+    comp_sub: 'Kliknij dowolną spółkę, aby rozwinąć pełną tabelę paskową (PL + czas lokalny).',
     most_up: 'Najczęstsze wzrosty',
     most_dn: 'Najczęstsze spadki',
     peak_vol: 'Największy wolumen',
@@ -230,17 +231,18 @@ const TXT = {
     b_vol: 'Godziny szczytowego wolumenu',
     b_net: 'Najwyższa średnia stopa netto',
     th_vol: 'Wolumen',
+    th_local: 'Czas lokalny',
   },
   de: {
-    title: 'Stundenverteilung & Musteranalyse (MEZ/MESZ)',
-    sub: 'Marktübergreifende Tagesendanalyse über alle Börsen und Aktien — erkennt automatisch wiederkehrende Anstiegs-, Rückgangs-, Netto- und Volumenstunden.',
+    title: 'Stundenverteilung (Warschau PL · Ortszeit)',
+    sub: 'Marktübergreifende Tagesendanalyse — Warschauer Zeit neben der lokalen Börsenzeit.',
     run_eod: 'EOD-Analyse ausführen & speichern',
     lb_title: 'Stärkste wiederkehrende Stundenmuster',
     lb_sub: 'Klicken Sie auf eine Zeile, um die vollständige Stundenübersicht des Titels zu öffnen.',
-    mkt_title: 'Aggregierte Stundenverteilung je Börse (Europe/Warsaw)',
+    mkt_title: 'Aggregierte Stundenverteilung je Börse (Warschau PL · Ortszeit)',
     mkt_sub: 'Kombinierte Kerzenrichtung und Volumenprofil je Markt.',
     comp_title: 'Stundenverteilung je Unternehmen',
-    comp_sub: 'Klicken Sie auf einen Wert, um die Balkentabelle zu erweitern.',
+    comp_sub: 'Klicken Sie auf einen Wert, um die Balkentabelle zu erweitern (PL + Ortszeit).',
     most_up: 'Häufigste Anstiege',
     most_dn: 'Häufigste Rückgänge',
     peak_vol: 'Höchstes Volumen',
@@ -250,6 +252,7 @@ const TXT = {
     b_vol: 'Volumenstärkste Stunden',
     b_net: 'Höchste Ø-Nettorendite',
     th_vol: 'Volumen',
+    th_local: 'Ortszeit',
   }
 };
 
@@ -288,6 +291,32 @@ let selectedAggMarket = null;
 let lastData = null;
 let openIds = new Set();
 
+const MARKET_TZ = {
+  US: { tz: 'America/New_York', tag: 'NY' },
+  DE: { tz: 'Europe/Berlin', tag: 'DE' },
+  GPW: { tz: 'Europe/Warsaw', tag: 'PL' },
+  CRYPTO: { tz: 'UTC', tag: 'UTC' },
+  ASIA: { tz: 'Asia/Tokyo', tag: 'TYO' },
+  ME: { tz: 'Asia/Riyadh', tag: 'RUH' },
+};
+function formatLocalFromWarsaw(hourNum, marketCode) {
+  const cfg = MARKET_TZ[marketCode] || MARKET_TZ.GPW;
+  // Convert today's Warsaw HH:00 into target exchange timezone accurately (DST-safe)
+  const now = new Date();
+  const wParts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
+  }).formatToParts(now).map(p => [p.type, p.value]));
+  const probeUtc = Date.UTC(Number(wParts.year), Number(wParts.month) - 1, Number(wParts.day), hourNum, 0, 0);
+  // Adjust Warsaw offset once to land on exact Warsaw HH:00 UTC instant
+  const pWar = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', hourCycle: 'h23' }).format(new Date(probeUtc)));
+  let deltaH = hourNum - pWar;
+  if (deltaH > 12) deltaH -= 24;
+  if (deltaH < -12) deltaH += 24;
+  const exactUtc = new Date(probeUtc + deltaH * 3600000);
+  const localHH = new Intl.DateTimeFormat('en-GB', { timeZone: cfg.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(exactUtc);
+  return `${localHH} ${cfg.tag}`;
+}
+
 function renderInsightsPills(ins) {
   if (!ins) return '';
   return `
@@ -299,14 +328,14 @@ function renderInsightsPills(ins) {
     </div>`;
 }
 
-function renderHoursTable(hours) {
+function renderHoursTable(hours, marketCode) {
   if (!hours || !hours.length) return `<div style="color:var(--muted);padding:12px;font-size:.82rem">No candles for selected filter.</div>`;
   return `
     <div class="hm-wrap">
       <table class="hm-tbl">
         <thead>
           <tr>
-            <th>Hour</th><th>▲ / ▼ / —</th><th>▲ / ▼ · net</th><th>avg +Δ% / -Δ%</th><th>${tx('th_vol')}</th>
+            <th>Hour (PL)</th><th>${tx('th_local')}</th><th>▲ / ▼ / —</th><th>▲ / ▼ · net</th><th>avg +Δ% / -Δ%</th><th>${tx('th_vol')}</th>
           </tr>
         </thead>
         <tbody>
@@ -315,7 +344,8 @@ function renderHoursTable(hours) {
             return `
               <tr>
                 <td class="hm-hour">${r.label}</td>
-                <td style="width:52%">
+                <td style="color:var(--muted);font-size:.76rem;white-space:nowrap">${formatLocalFromWarsaw(r.hour, marketCode)}</td>
+                <td style="width:48%">
                   <div class="hm-bar" title="${r.up} up (${r.up_pct}%) · ${r.down} down (${r.down_pct}%) · ${r.flat} flat (${r.flat_pct}%) · ${r.candles} bars / ${r.days}d">
                     <span class="u" style="width:${r.up_pct}%"></span>
                     <span class="d" style="width:${r.down_pct}%"></span>
@@ -368,7 +398,7 @@ function renderAggMarkets() {
       ${esc(m.code)} (${m.symbols}) · ${m.total_bars.toLocaleString()}
     </button>`).join('');
   const active = mkts.find(m => m.code === selectedAggMarket);
-  view.innerHTML = renderInsightsPills(active.insights) + renderHoursTable(active.hours);
+  view.innerHTML = renderInsightsPills(active.insights) + renderHoursTable(active.hours, active.code);
 }
 
 function selectAggMarket(code) {
@@ -409,7 +439,7 @@ function renderCompanies() {
             ${renderInsightsPills(ins)}
             <a class="btn" style="padding:4px 10px;font-size:.74rem" href="/instrument/${it.id}">Full Chart →</a>
           </div>
-          ${renderHoursTable(it.hours)}
+          ${renderHoursTable(it.hours, it.market)}
         </div>
       </div>`;
   }).join('');

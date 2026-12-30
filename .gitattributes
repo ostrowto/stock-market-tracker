@@ -1,0 +1,9 @@
+# Ensure GitHub Linguist reports C++ headers and sources cleanly
+*.cpp linguist-language=C++
+*.hpp linguist-language=C++
+*.h linguist-language=C++
+*.cc linguist-language=C++
+CMakeLists.txt linguist-language=CMake
+
+# Treat generated docs screenshots as binary assets
+*.png binary

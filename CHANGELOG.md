@@ -7,6 +7,29 @@ Complete release history documenting the evolution of **Stock Market Tracker** f
 
 ---
 
+## [v6.2] — C++20 Quantitative Suite, Collapsible/Sticky `/home` Deck & Local Exchange Time
+
+### Added
+- **Expanded C++20 Quantitative Suite (`cpp/`)**
+  - [`cpp/hourly_stats.hpp`](cpp/hourly_stats.hpp): zero-dependency C++20 Structure-of-Arrays (`IntradaySeriesSoA`) hourly distribution analyzer, `compute_hourly_distribution()`, `HourlyInsights`, and hour formatting helpers.
+  - [`cpp/pattern_scanner.hpp`](cpp/pattern_scanner.hpp): C++20 technical indicator suite (Bollinger Bands, MACD, Stochastic `%K/%D`, VWAP, OBV, Z-Score, IBS, SMA 50/150/200 regime), risk metrics (`Sharpe`, `Sortino`, `Max Drawdown`, `Calmar`), Pearson correlation, and multi-bar candlestick pattern scanner (Three White Soldiers/Black Crows, Morning/Evening Star, Engulfing, Harami, Dragonfly/Gravestone Doji, Hammer, Shooting Star).
+  - [`cpp/hourly_analyzer_cli.cpp`](cpp/hourly_analyzer_cli.cpp): standalone C++20 CLI binary producing JSON hourly distributions, indicators, risk metrics, detected patterns, and microsecond timing (`elapsed_us`).
+  - Updated [`cpp/CMakeLists.txt`](cpp/CMakeLists.txt) and [`Dockerfile`](Dockerfile) to compile both `candle_engine` and `hourly_analyzer` with `g++ -O3 -std=c++20 -Wall -Wextra`.
+- **GitHub Linguist Detection (`.gitattributes`)**
+  - Added [`.gitattributes`](.gitattributes) explicitly tagging `*.cpp`, `*.hpp`, `*.h`, `*.cc` as `C++`, `CMakeLists.txt` as `CMake`, and `*.png` as binary so GitHub's Languages breakdown reflects the C++20 engine accurately.
+- **Collapsible & Sticky Control Deck on `/home` (`templates/home.html`, `static/i18n.js`)**
+  - Grouped the Data Flow strip, today's DB counter pill, Portfolio Mode banner, index strip, market/search filter bar, and layout/chart/sort bar inside a single `.smt-deck` container.
+  - Added **`▾ Hide / ▸ Show`** collapse trigger and **`📌 Sticky`** pin trigger (both persisted in `localStorage` via `smt_deck_collapsed` / `smt_deck_sticky`), letting stock cards scroll cleanly underneath when pinned or maximize screen space when collapsed.
+  - Disabled competing sticky positioning on the spotlight wrap while the deck is pinned so layers never overlap.
+  - Added EN/PL/DE translations (`deck_title`, `deck_sticky`, `deck_hide`, `deck_show`).
+
+### Changed
+- **Dual-Clock `Warsaw PL · Local Time` on `/hourly` (`templates/hourly.html`)**
+  - Updated EN/PL/DE page titles and subtitles to explicitly indicate both Warsaw time and local exchange time (`Warsaw PL · Local Time` / `czas warszawski PL · czas lokalny` / `Warschau PL · Ortszeit`).
+  - Added DST-safe `formatLocalFromWarsaw()` (`Intl.DateTimeFormat` with `MARKET_TZ` map) displaying a dedicated **Local Time** column (`NY`, `DE`, `PL`, `UTC`, `TYO`, `RUH`) directly beside `Hour (PL)` in both exchange aggregate and per-company tables.
+
+---
+
 ## [v6.1] — Hourly Pattern Discovery, EOD Analysis & Full Release Documentation
 
 ### Added

@@ -81,6 +81,42 @@
     .search-in { min-width:190px; }
     .seg-btn { padding:5px 9px; font-size:.78rem; }
 
+    /* Collapsible & Sticky Top Control Deck */
+    .smt-deck {
+      background:rgba(247,241,227,.95);
+      backdrop-filter:blur(6px);
+      border:1px solid var(--line);
+      border-radius:14px;
+      padding:6px 10px 8px;
+      margin-bottom:12px;
+      box-shadow:0 4px 16px rgba(63,53,40,.06);
+      transition:padding .16s ease;
+    }
+    .smt-deck.is-sticky {
+      position:sticky;
+      top:52px;
+      z-index:22;
+      box-shadow:0 8px 24px rgba(63,53,40,.13);
+    }
+    .smt-deck.collapsed { padding:5px 10px; }
+    .smt-deck-bar {
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+      font-size:.77rem; margin-bottom:7px;
+    }
+    .smt-deck.collapsed .smt-deck-bar { margin-bottom:0; }
+    .smt-deck-summary { color:var(--muted); display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:600; }
+    .smt-deck-summary strong { color:var(--ink); }
+    .smt-deck-actions { display:flex; align-items:center; gap:5px; }
+    .deck-btn {
+      border:1px solid var(--line); background:var(--card); color:var(--ink);
+      border-radius:8px; padding:3px 9px; font-size:.74rem; font-weight:700; cursor:pointer;
+    }
+    .deck-btn:hover { border-color:var(--accent); }
+    .deck-btn.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .smt-deck-body { transition:opacity .15s ease; }
+    .smt-deck.collapsed .smt-deck-body { display:none; }
+    .smt-deck-body .view-bar { margin-bottom:0; }
+
     /* Sticky Top Mover Spotlight Card */
     .spotlight-wrap {
       position:sticky;
@@ -88,6 +124,7 @@
       z-index:15;
       margin-bottom:13px;
     }
+    .smt-deck.is-sticky ~ .spotlight-wrap { position:relative; top:auto; }
     .spotlight {
       background:linear-gradient(135deg,#fffaf0 0%,#f5ebd6 100%);
       border:1.5px solid var(--accent);
@@ -208,6 +245,19 @@
     </div>
   </div>
 
+  <!-- Collapsible & Sticky Control Deck -->
+  <div class="smt-deck" id="smt-deck">
+    <div class="smt-deck-bar">
+      <div class="smt-deck-summary" id="smt-deck-summary">
+        <strong data-i18n="deck_title">Controls</strong>
+        <span id="deck-sum-text">—</span>
+      </div>
+      <div class="smt-deck-actions">
+        <button class="deck-btn" type="button" id="deck-sticky-btn" onclick="toggleDeckSticky()" title="Pin controls while scrolling">📌 <span data-i18n="deck_sticky">Sticky</span></button>
+        <button class="deck-btn" type="button" id="deck-collapse-btn" onclick="toggleDeckCollapse()">▾ <span data-i18n="deck_hide">Hide</span></button>
+      </div>
+    </div>
+    <div class="smt-deck-body" id="smt-deck-body">
   <!-- Compact Collapsible Data Flow Accordion -->
   <section class="ev-strip" id="ev-strip" aria-label="Data Flow">
     <div class="ev-head" onclick="toggleFlowAccordion()" role="button" tabindex="0">
@@ -287,6 +337,8 @@
       <button class="btn seg-btn pf-mode-btn" type="button" id="pf-mode-btn" onclick="togglePortfolioMode()">💼 <span data-i18n="pf_mode_lbl">Portfolio Mode</span></button>
     </div>
   </div>
+    </div>
+  </div>
 
   <!-- Sticky Top Mover Spotlight -->
   <div class="spotlight-wrap" id="spotlight-wrap" style="display:none"></div>
@@ -308,6 +360,8 @@ let currentCols = Number(localStorage.getItem('smt_cols') || 3);
 let currentChartStyle = localStorage.getItem('smt_chart_style') || 'bars';
 let currentSort = localStorage.getItem('smt_sort') || 'custom';
 let showSpotlight = (localStorage.getItem('smt_spotlight') ?? '1') === '1';
+let deckCollapsed = localStorage.getItem('smt_deck_collapsed') === '1';
+let deckSticky = localStorage.getItem('smt_deck_sticky') === '1';
 let portfolioMode = localStorage.getItem('smt_pf_mode') === '1';
 let portfolioData = null;
 let portfolioAuthNeeded = false;
@@ -595,6 +649,19 @@ function renderSpotlight(items) {
 }
 
 function syncControlButtons() {
+  const deck = document.getElementById('smt-deck');
+  if (deck) {
+    deck.classList.toggle('collapsed', deckCollapsed);
+    deck.classList.toggle('is-sticky', deckSticky);
+    const sb = document.getElementById('deck-sticky-btn');
+    const cb = document.getElementById('deck-collapse-btn');
+    if (sb) sb.classList.toggle('active', deckSticky);
+    if (cb) cb.innerHTML = deckCollapsed ? `▸ <span>${t('deck_show')}</span>` : `▾ <span>${t('deck_hide')}</span>`;
+  }
+  const sum = document.getElementById('deck-sum-text');
+  if (sum) {
+    sum.textContent = `${currentMarket} · ${currentMode} · ${currentCols} col · ${currentChartStyle}${portfolioMode ? ' · 💼' : ''}`;
+  }
   document.getElementById('m-session').classList.toggle('active', currentMode === 'session');
   document.getElementById('m-rolling').classList.toggle('active', currentMode === 'rolling');
   document.querySelectorAll('[data-cols]').forEach(b => b.classList.toggle('active', Number(b.dataset.cols) === currentCols));
@@ -866,6 +933,16 @@ function toggleSpotlight() {
   showSpotlight = !showSpotlight;
   localStorage.setItem('smt_spotlight', showSpotlight ? '1' : '0');
   renderOverview();
+}
+function toggleDeckCollapse() {
+  deckCollapsed = !deckCollapsed;
+  localStorage.setItem('smt_deck_collapsed', deckCollapsed ? '1' : '0');
+  syncControlButtons();
+}
+function toggleDeckSticky() {
+  deckSticky = !deckSticky;
+  localStorage.setItem('smt_deck_sticky', deckSticky ? '1' : '0');
+  syncControlButtons();
 }
 
 document.querySelectorAll('#mkt-filters button').forEach(btn => {
