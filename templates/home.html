@@ -439,6 +439,11 @@
   <div class="idx-strip" id="idx-strip"></div>
 
   <div class="filter-bar">
+    <div class="chip-row" id="view-scope-filters" style="margin-right:6px;">
+      <button class="btn active" type="button" data-view="mine" id="vs-mine" onclick="setViewScope('mine')">Twoje spółki</button>
+      <button class="btn" type="button" data-view="watched" id="vs-watched" onclick="setViewScope('watched')">Obserwowane</button>
+      <button class="btn" type="button" data-view="all" id="vs-all" onclick="setViewScope('all')">Wszystkie</button>
+    </div>
     <div class="chip-row" id="mkt-filters">
       <button class="btn active" type="button" data-mkt="ALL" data-i18n="market_all">All Markets</button>
       <button class="btn" type="button" data-mkt="US" data-i18n="market_us">USA (NYSE/NASDAQ)</button>
@@ -502,6 +507,8 @@
 </main>
 <script>
 let currentMode = localStorage.getItem('smt_mode') || 'session';
+let currentViewScope = localStorage.getItem('smt_view_scope') || 'mine';
+if (!['mine', 'watched', 'all'].includes(currentViewScope)) currentViewScope = 'mine';
 let currentMarket = 'ALL';
 let currentCols = Number(localStorage.getItem('smt_cols') || 3);
 let currentChartStyle = localStorage.getItem('smt_chart_style') || 'bars';
@@ -1194,6 +1201,7 @@ function syncControlButtons() {
   }
   document.getElementById('m-session').classList.toggle('active', currentMode === 'session');
   document.getElementById('m-rolling').classList.toggle('active', currentMode === 'rolling');
+  document.querySelectorAll('#view-scope-filters button').forEach(b => b.classList.toggle('active', b.dataset.view === currentViewScope));
   document.querySelectorAll('[data-cols]').forEach(b => b.classList.toggle('active', Number(b.dataset.cols) === currentCols));
   document.querySelectorAll('[data-cs]').forEach(b => b.classList.toggle('active', b.dataset.cs === currentChartStyle));
   document.getElementById('home-sort').value = currentSort;
@@ -1463,13 +1471,32 @@ async function togglePortfolioMode() {
   renderOverview();
 }
 
+function updateViewScopeLabels(counts) {
+  if (!counts) return;
+  const m = document.getElementById('vs-mine');
+  const w = document.getElementById('vs-watched');
+  const a = document.getElementById('vs-all');
+  if (m) m.textContent = `Twoje spółki (${counts.mine ?? 0})`;
+  if (w) w.textContent = `Obserwowane (${counts.watched ?? 0})`;
+  if (a) a.textContent = `Wszystkie (${counts.all ?? 0})`;
+}
+
 async function loadOverview() {
-  const res = await fetch('/api/overview?mode=' + currentMode);
+  const res = await fetch('/api/overview?mode=' + currentMode + '&view=' + currentViewScope);
   cachedData = await res.json();
+  updateViewScopeLabels(cachedData.view_counts);
   hydrateProfilePrefs(cachedData.active_profile || null);
   await loadPortfolioOverlay();
   renderOverview();
   loadTodayDbStats();
+}
+
+function setViewScope(v) {
+  if (!['mine', 'watched', 'all'].includes(v)) return;
+  currentViewScope = v;
+  localStorage.setItem('smt_view_scope', v);
+  syncControlButtons();
+  loadOverview();
 }
 
 function setMode(m) {

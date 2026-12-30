@@ -965,8 +965,11 @@ def api_overview():
     mode = request.args.get("mode", "session").lower()
     if mode not in ("session", "rolling"):
         mode = "session"
+    view = request.args.get("view", "mine").lower()
+    if view not in ("mine", "watched", "all"):
+        view = "mine"
     window_size = min(max(request.args.get("window", WINDOW_SIZE, type=int), 5), 240)
-    cache_key = (mode, window_size)
+    cache_key = (mode, window_size, view)
     now_ts = datetime.now(timezone.utc).timestamp()
 
     with _overview_cache_lock:
@@ -978,14 +981,14 @@ def api_overview():
                     _overview_refreshing.add(cache_key)
                     threading.Thread(
                         target=_refresh_overview_cache,
-                        args=(mode, window_size),
+                        args=(mode, window_size, view),
                         daemon=True,
                     ).start()
                 payload = dict(hit[1])
                 payload["collector"] = get_collector_status()
                 return jsonify(_overlay_profile_prefs_on_overview(payload))
 
-    payload = _build_overview_payload(mode, window_size)
+    payload = _build_overview_payload(mode, window_size, view=view)
     with _overview_cache_lock:
         _overview_cache[cache_key] = (datetime.now(timezone.utc).timestamp(), payload)
     return jsonify(_overlay_profile_prefs_on_overview(dict(payload)))
@@ -1019,10 +1022,10 @@ def _overlay_profile_prefs_on_overview(payload):
         db.close()
 
 
-def _refresh_overview_cache(mode, window_size):
-    cache_key = (mode, window_size)
+def _refresh_overview_cache(mode, window_size, view="mine"):
+    cache_key = (mode, window_size, view)
     try:
-        payload = _build_overview_payload(mode, window_size)
+        payload = _build_overview_payload(mode, window_size, view=view)
         with _overview_cache_lock:
             _overview_cache[cache_key] = (datetime.now(timezone.utc).timestamp(), payload)
     finally:
@@ -1030,15 +1033,26 @@ def _refresh_overview_cache(mode, window_size):
             _overview_refreshing.discard(cache_key)
 
 
-def _build_overview_payload(mode, window_size):
+def _build_overview_payload(mode, window_size, view="mine"):
     db = SessionLocal()
     try:
-        instruments = (
+        all_active = (
             db.query(Instrument)
-            .filter(Instrument.main_view == 1, Instrument.deleted_at.is_(None))
+            .filter(Instrument.deleted_at.is_(None))
             .order_by(Instrument.sort_order.asc(), Instrument.name.asc())
             .all()
         )
+        view_counts = {
+            "mine": sum(1 for i in all_active if int(i.main_view or 0) == 1),
+            "watched": sum(1 for i in all_active if int(i.main_view or 0) == 0),
+            "all": len(all_active),
+        }
+        if view == "watched":
+            instruments = [i for i in all_active if int(i.main_view or 0) == 0]
+        elif view == "all":
+            instruments = all_active
+        else:
+            instruments = [i for i in all_active if int(i.main_view or 0) == 1]
         inst_ids = [i.id for i in instruments]
         # Fast bulk load recent candles using raw SQL tuples (10x faster than full ORM objects)
         from types import SimpleNamespace
@@ -1047,8 +1061,12 @@ def _build_overview_payload(mode, window_size):
         if inst_ids:
             now_utc = utc_now_naive()
             id_csv = ",".join(str(int(x)) for x in inst_ids)
+            is_large_view = len(inst_ids) > 25
             for tf in TIMEFRAMES:
-                days_back = 20 if tf == "1h" else (10 if tf == "15m" else (5 if tf == "5m" else 2))
+                if is_large_view:
+                    days_back = 5 if tf == "1h" else (3 if tf == "15m" else (2 if tf == "5m" else 1))
+                else:
+                    days_back = 20 if tf == "1h" else (10 if tf == "15m" else (5 if tf == "5m" else 2))
                 cutoff = now_utc - timedelta(days=days_back)
                 bulk_rows = db.execute(
                     text(
@@ -1096,6 +1114,8 @@ def _build_overview_payload(mode, window_size):
         payload = {
             "collector": get_collector_status(),
             "mode": mode,
+            "view": view,
+            "view_counts": view_counts,
             "window_size": window_size,
             "benchmarks": benchmarks,
             "items": rows,

@@ -39,7 +39,7 @@ flowchart LR
 
 ## Schnellstart & Lizenz *(100 % eigenständig auf einem Laptop — ohne Handy, Orange Pi oder Synology!)*
 
-> Standardmäßig (`APP_ROLE=full`) läuft die Anwendung **komplett allein auf einem Windows-Laptop** mit lokaler MySQL/MariaDB-Datenbank. Handy-Apps (`Stock Clock One`, `Stock Scanner`), Orange Pi und Synology NAS sind rein optionale Erweiterungen — ohne `ORANGE_PI_URL` bleiben alle Multi-Device-Hinweise automatisch ausgeblendet.
+> Standardmäßig (`APP_ROLE=full`) läuft die Anwendung **komplett allein auf einem Windows-Laptop** mit lokaler MySQL/MariaDB-Datenbank. Handy-Apps (`Stock Clock One`, `Stock Scanner`), Orange Pi und Synology NAS sind rein optionale Erweiterungen — ohne `ORANGE_PI_URL` bleiben alle Multi-Device-Hinweise automatisch ausgeblendet. Im Haupt-Dashboard schaltest du mit **1 Klick** zwischen **Twoje spółki** (sichtbar), **Obserwowane** (Hintergrund-Sammlung) und **Wszystkie** (alle) um; `Stock Clock One` synchronisiert die Sichtbarkeit automatisch in beide Richtungen.
 
 ```bash
 cp .env.example .env && pip install -r requirements.txt && start.bat

@@ -1880,9 +1880,10 @@ def sync_sources_with_phone(
         if remove_from_phone:
             summary += f" • do usunięcia z tel.: {', '.join(remove_from_phone[:6])}"
 
+    synced_at_iso = now_utc.isoformat(timespec="seconds") + "Z"
     if has_changes or not silent_if_unchanged:
         sync_info = {
-            "synced_at": now_utc.isoformat(timespec="seconds") + "Z",
+            "synced_at": synced_at_iso,
             "device_id": device_id,
             "device_name": device_name,
             "profile_name": profile_name,
@@ -1917,7 +1918,7 @@ def sync_sources_with_phone(
         "ack_display_symbols": sorted(phone_display_changes.keys()),
         "pc_total": pc_total,
         "phone_total": phone_after,
-        "synced_at": sync_info["synced_at"],
+        "synced_at": synced_at_iso,
         "summary": summary,
     }
 

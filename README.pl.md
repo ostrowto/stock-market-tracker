@@ -71,6 +71,7 @@ Wszystkie moduły opcjonalne (MIT) są domyślnie wyłączone — możesz je wł
 > - **Nie potrzebujesz Orange Pi** — gdy nie ustawisz `ORANGE_PI_URL`, baner przełączania i przycisk wyłączania pozostają ukryte.
 > - **Nie potrzebujesz Synology NAS** — godzinny backup na DS213j jest wyłącznie opcją dla osób uruchamiających własny serwer 24/7.
 > - Aplikacje Android (`Stock Clock One`, `Stock Scanner`), Orange Pi i Synology to **opcjonalne dodatki**, które możesz podpiąć później, jeśli zechcesz.
+> - **Przełącznik widoków 1-klik na panelu głównym:** **Twoje spółki** (widoczne `main_view = 1`), **Obserwowane** (ukryte z panelu, nadal zbierane w tle) oraz **Wszystkie** (pełna lista z licznikami na żywo). Opcjonalny telefon `Stock Clock One` automatycznie synchronizuje widoczność 1:1 w obie strony (co 25 s i od razu po zmianie na telefonie; pigułka statusu znika po 5 s i wraca po dotknięciu ekranu).
 
 ```bash
 # Opcja 1: Sam laptop / Windows (bez żadnego dodatkowego sprzętu)

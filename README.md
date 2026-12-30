@@ -108,6 +108,7 @@ All conceptually inspired open-source modules (**MIT**) default to **OFF** and c
 > - **No Orange Pi required** — the handover banner and Power-Off button stay hidden automatically when `ORANGE_PI_URL` is empty.
 > - **No Synology NAS required** — hourly DS213j backup is strictly optional for 24/7 home-server setups.
 > - Phones (`Stock Clock One`, `Stock Scanner`), Orange Pi, and Synology are **optional add-ons** you can connect later if you ever want 24/7 unattended collection or camera OCR scanning.
+> - **1-click dashboard views:** switch anytime between **Twoje spółki** (visible `main_view = 1`), **Obserwowane** (collected silently in the background), and **Wszystkie** (all active assets with live counts). Optional `Stock Clock One` mirrors visibility automatically in both directions every 25 s (and immediately on phone toggles).
 
 ```bash
 # Option 1: Standalone Laptop / Windows (zero extra hardware)
