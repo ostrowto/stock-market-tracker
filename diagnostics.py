@@ -172,7 +172,7 @@ def _parse_iso_utc_naive(val):
 
 def _check_consistency(db, now_utc, since_24h, total_inst_count, phones):
     """Cross-state and candle integrity checks (OHLC, 24/7 1m gaps, rollups, empty tiles, power outages, phone drift)."""
-    # A. OHLC integrity (last 24h)
+    # A. OHLC integrity (last 24h) — allow tiny 32-bit SQL FLOAT rounding epsilon
     ohlc_anomalies = 0
     ohlc_samples = []
     try:
@@ -180,9 +180,15 @@ def _check_consistency(db, now_utc, since_24h, total_inst_count, phones):
             "bucket_start >= :s AND ("
             "close IS NULL OR close <= 0 "
             "OR (open IS NOT NULL AND open <= 0) "
-            "OR (high IS NOT NULL AND ((open IS NOT NULL AND high < open) OR (close IS NOT NULL AND high < close))) "
-            "OR (low IS NOT NULL AND ((open IS NOT NULL AND low > open) OR (close IS NOT NULL AND low > close))) "
-            "OR (high IS NOT NULL AND low IS NOT NULL AND high < low) "
+            "OR (high IS NOT NULL AND ("
+            "(open IS NOT NULL AND high < open - GREATEST(0.0002, ABS(open) * 0.000001)) "
+            "OR (close IS NOT NULL AND high < close - GREATEST(0.0002, ABS(close) * 0.000001))"
+            ")) "
+            "OR (low IS NOT NULL AND ("
+            "(open IS NOT NULL AND low > open + GREATEST(0.0002, ABS(open) * 0.000001)) "
+            "OR (close IS NOT NULL AND low > close + GREATEST(0.0002, ABS(close) * 0.000001))"
+            ")) "
+            "OR (high IS NOT NULL AND low IS NOT NULL AND high < low - GREATEST(0.0002, ABS(low) * 0.000001)) "
             "OR (volume IS NOT NULL AND volume < 0)"
             ")"
         )

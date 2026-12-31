@@ -1,11 +1,13 @@
 import json
 import os
 import threading
+import time
 import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from analytics import compute_direction
 from config import (
@@ -687,80 +689,118 @@ def ingest_quotes_from_phone(items):
 # Direct pull collectors (used when phone is NOT feeding that instrument)
 # ---------------------------------------------------------------------------
 
+def _is_transient_db_race(exc):
+    if not isinstance(exc, (IntegrityError, OperationalError)):
+        return False
+    orig = getattr(exc, "orig", None)
+    code = None
+    if orig is not None and getattr(orig, "args", None):
+        code = orig.args[0]
+    if code in (1062, 1205, 1213):
+        return True
+    msg = str(exc).lower()
+    return ("duplicate entry" in msg) or ("deadlock" in msg) or ("lock wait timeout" in msg)
+
+
 def _collect_yahoo(instrument, force_backfill=False):
-    db = SessionLocal()
-    try:
-        if force_backfill:
-            need_backfill = True
-        elif instrument.id in _backfilled_ids:
-            need_backfill = False
-        else:
-            cnt = db.query(Candle).filter(
+    # 1. Decide backfill vs live without holding DB locks across HTTP calls
+    if force_backfill:
+        need_backfill = True
+    elif instrument.id in _backfilled_ids:
+        need_backfill = False
+    else:
+        chk_db = SessionLocal()
+        try:
+            cnt = chk_db.query(Candle).filter(
                 Candle.instrument_id == instrument.id,
                 Candle.timeframe == "1m",
             ).count()
             need_backfill = cnt < 20
             if not need_backfill:
                 _backfilled_ids.add(instrument.id)
+        except Exception as exc:
+            add_log("Yahoo", f"{instrument.symbol}: {exc}", "ERROR")
+            return
+        finally:
+            chk_db.close()
 
-        tfs_to_fetch = ("1m", "5m", "15m", "1h") if need_backfill else ("1m",)
-        latest_price = None
-        currency = instrument.currency
-        total_upserted = 0
-        latest_1m_bucket = None
-
+    # 2. Fetch Yahoo candles outside any DB write transaction
+    tfs_to_fetch = ("1m", "5m", "15m", "1h") if need_backfill else ("1m",)
+    fetched = []
+    latest_price = None
+    currency = instrument.currency
+    exchange_from_api = None
+    try:
         for tf in tfs_to_fetch:
             rng = None if need_backfill else "1d"
             info, bars = fetch_yahoo_candles(instrument.symbol, timeframe=tf, range_override=rng)
             currency = info.get("currency") or currency
             latest_price = info.get("last_price") or latest_price
+            exchange_from_api = info.get("exchange") or exchange_from_api
+            cap = 1000 if (need_backfill and tf == "1m") else (300 if need_backfill else 20)
+            fetched.append((tf, bars[-cap:]))
+    except Exception as exc:
+        add_log("Yahoo", f"{instrument.symbol}: {exc}", "ERROR")
+        return
+
+    # 3. Persist with retry on transient phone-vs-pull races (1062 duplicate / 1213 deadlock / 1205 timeout)
+    max_attempts = 3
+    for attempt in range(1, max_attempts + 1):
+        db = SessionLocal()
+        try:
+            total_upserted = 0
+            latest_1m_bucket = None
 
             if currency and instrument.currency != currency:
                 tracked = db.query(Instrument).filter(Instrument.id == instrument.id).first()
                 if tracked:
                     tracked.currency = currency
-                    tracked.exchange = info.get("exchange") or tracked.exchange
+                    tracked.exchange = exchange_from_api or tracked.exchange
                     tracked.updated_at = utc_now_naive()
-                    instrument.currency = currency
 
-            # Keep up to 1000 1m bars on backfill (~2 full days) or 250 on higher TFs
-            cap = 1000 if (need_backfill and tf == "1m") else (300 if need_backfill else 20)
-            slice_bars = bars[-cap:]
-            for b in slice_bars:
-                upsert_candle(
-                    db,
-                    instrument,
-                    tf,
-                    b["bucket_start"],
-                    open_p=b["open"],
-                    high_p=b["high"],
-                    low_p=b["low"],
-                    close_p=b["close"],
-                    volume=b["volume"],
-                    cum_volume=b["cum_volume"],
-                    prev_close=b["prev_close"],
-                    day_low=b["day_low"],
-                    day_high=b["day_high"],
-                    session_tag=b["session_tag"],
-                    currency=b["currency"],
-                    merge_ohlc=False,
-                )
-                total_upserted += 1
-                if tf == "1m":
-                    latest_1m_bucket = b["bucket_start"]
+            for tf, slice_bars in fetched:
+                for b in slice_bars:
+                    upsert_candle(
+                        db,
+                        instrument,
+                        tf,
+                        b["bucket_start"],
+                        open_p=b["open"],
+                        high_p=b["high"],
+                        low_p=b["low"],
+                        close_p=b["close"],
+                        volume=b["volume"],
+                        cum_volume=b["cum_volume"],
+                        prev_close=b["prev_close"],
+                        day_low=b["day_low"],
+                        day_high=b["day_high"],
+                        session_tag=b["session_tag"],
+                        currency=b["currency"],
+                        merge_ohlc=False,
+                    )
+                    total_upserted += 1
+                    if tf == "1m":
+                        latest_1m_bucket = b["bucket_start"]
 
-        if not need_backfill and latest_1m_bucket is not None:
-            rollup_higher_timeframes(db, instrument, latest_1m_bucket)
+            if not need_backfill and latest_1m_bucket is not None:
+                rollup_higher_timeframes(db, instrument, latest_1m_bucket)
 
-        db.commit()
-        _backfilled_ids.add(instrument.id)
-        mode = "backfill" if need_backfill else "live"
-        add_log("Yahoo", f"{instrument.symbol}: {latest_price} {currency or ''} ({mode}, {total_upserted} świec)", "OK", "ok", info=mode)
-    except Exception as exc:
-        db.rollback()
-        add_log("Yahoo", f"{instrument.symbol}: {exc}", "ERROR")
-    finally:
-        db.close()
+            db.commit()
+            if currency and instrument.currency != currency:
+                instrument.currency = currency
+            _backfilled_ids.add(instrument.id)
+            mode = "backfill" if need_backfill else "live"
+            add_log("Yahoo", f"{instrument.symbol}: {latest_price} {currency or ''} ({mode}, {total_upserted} świec)", "OK", "ok", info=mode)
+            return
+        except Exception as exc:
+            db.rollback()
+            if attempt < max_attempts and _is_transient_db_race(exc):
+                time.sleep(0.2 * attempt)
+                continue
+            add_log("Yahoo", f"{instrument.symbol}: {exc}", "ERROR")
+            return
+        finally:
+            db.close()
 
 
 def _collect_deutsche_boerse(instrument):
