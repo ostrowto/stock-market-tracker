@@ -42,13 +42,13 @@ def _make_candle(idx, open_p, close_p, volume=100.0, start=None, session_tag="RE
 
 
 def test_default_public_watchlist():
-    assert len(DEFAULT_INSTRUMENTS) == 61
+    assert len(DEFAULT_INSTRUMENTS) == 60
     crypto = [i for i in DEFAULT_INSTRUMENTS if i["exchange"] == "CRYPTO"]
     us_eq_etf = [i for i in DEFAULT_INSTRUMENTS if i["currency"] == "USD" and i["exchange"] != "CRYPTO"]
     pl = [i for i in DEFAULT_INSTRUMENTS if i["currency"] == "PLN"]
     de = [i for i in DEFAULT_INSTRUMENTS if i["currency"] == "EUR"]
     global_asia_me = [i for i in DEFAULT_INSTRUMENTS if i["currency"] in ("JPY", "KRW", "SAR", "HKD")]
-    assert len(crypto) == 3 and len(us_eq_etf) == 24 and len(pl) == 10 and len(de) == 20 and len(global_asia_me) == 4
+    assert len(crypto) == 3 and len(us_eq_etf) == 24 and len(pl) == 9 and len(de) == 20 and len(global_asia_me) == 4
 
 
 def test_rolling_window_60_30_20_10():
@@ -150,10 +150,11 @@ def test_flask_routes_v3():
     tracker_app.app.config["TESTING"] = True
     client = tracker_app.app.test_client()
     for path in (
-        "/", "/home", "/details", "/stats", "/compare", "/sources",
+        "/", "/home", "/details", "/stats", "/compare", "/sources", "/cams", "/guide",
         "/static/shell.css", "/static/i18n.js", "/static/shell.js",
         "/favicon.ico", "/icon.svg", "/manifest.json", "/sw.js",
-        "/api/status", "/api/overview?mode=session", "/api/stats", "/api/compare", "/api/instruments",
+        "/api/status", "/api/overview?mode=session", "/api/stats", "/api/compare",
+        "/api/instruments", "/api/market-clock?scope=all",
     ):
         resp = client.get(path)
         assert resp.status_code in (200, 302), f"{path} returned {resp.status_code}"
