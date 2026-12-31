@@ -1887,7 +1887,7 @@ async function deleteSimOrderHome(ev, orderId) {
 }
 
 async function loadOverview() {
-  const res = await fetch('/api/overview?mode=' + currentMode + '&view=' + currentViewScope);
+  const res = await fetch('/api/overview?mode=' + currentMode + '&view=' + currentViewScope + '&_ts=' + Date.now(), { cache: 'no-store' });
   cachedData = await res.json();
   updateViewScopeLabels(cachedData.view_counts);
   hydrateProfilePrefs(cachedData.active_profile || null);

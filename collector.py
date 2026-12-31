@@ -5,6 +5,8 @@ import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import func
+
 from analytics import compute_direction
 from config import (
     BASE_DIR,
@@ -562,6 +564,19 @@ def ingest_quotes_from_phone(items):
                         Instrument.active == 1,
                     ).first()
                 if not inst:
+                    # Do NOT resurrect intentionally soft-deleted or paused instruments pushed from a stale phone list
+                    blocked = db.query(Instrument).filter(
+                        func.upper(Instrument.symbol) == symbol,
+                        Instrument.deleted_at.isnot(None),
+                    ).first()
+                    if blocked:
+                        continue
+                    paused = db.query(Instrument).filter(
+                        func.upper(Instrument.symbol) == symbol,
+                        Instrument.active == 0,
+                    ).first()
+                    if paused:
+                        continue
                     inst = Instrument(
                         name=f"{name} (Phone)",
                         symbol=symbol,

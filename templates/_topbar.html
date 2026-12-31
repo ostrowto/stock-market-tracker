@@ -161,17 +161,12 @@
           </div>
         </details>
 
-        <a class="smt-tab {% if active_page == 'cams' %}active{% endif %}" href="/cams">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
-          <span>Kamery</span>
-        </a>
-
         <a class="smt-tab {% if active_page == 'investor' %}active{% endif %}" href="/investor">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           <span data-i18n="nav_investor">Investor</span>
         </a>
 
-        <details class="smt-dd {% if active_page in ('sources','synology','guide','power_swap') %}is-active{% endif %}">
+        <details class="smt-dd {% if active_page in ('sources','synology','cams','guide','power_swap') %}is-active{% endif %}">
           <summary class="smt-tab">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>System ▾</span>
@@ -179,6 +174,7 @@
           <div class="smt-dd-menu">
             <a href="/sources" class="{% if active_page == 'sources' %}active{% endif %}">⚙️ <span data-i18n="nav_sources">Sources</span></a>
             <a href="/synology" class="{% if active_page == 'synology' %}active{% endif %}">🗄️ <span data-i18n="nav_synology">Synology</span></a>
+            <a href="/cams" class="{% if active_page == 'cams' %}active{% endif %}">📷 <span>Kamery giełd</span></a>
             <a href="/power-swap" class="{% if active_page == 'power_swap' %}active{% endif %}">🔋 <span>Zmiana źródła zasilania</span></a>
             <a href="/guide" class="{% if active_page == 'guide' %}active{% endif %}">📘 <span data-i18n="nav_guide">Guide</span></a>
             <a href="/docs" target="_blank" rel="noopener">📄 Dokumentacja ↗</a>
