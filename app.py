@@ -141,6 +141,7 @@ def _resolve_secret_key():
 app.secret_key = _resolve_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
 _FAVICON_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
@@ -532,10 +533,30 @@ def _compute_guard():
 
 @app.context_processor
 def _inject_role_context():
+    auth_slot = session.get("auth_slot")
+    auth_is_auth = False
+    auth_is_master = False
+    auth_name = ""
+    if auth_slot:
+        db = SessionLocal()
+        try:
+            prof = db.query(InvestorProfile).filter(InvestorProfile.slot_no == int(auth_slot)).first()
+            if prof:
+                auth_is_auth = True
+                auth_is_master = bool(prof.is_master)
+                auth_name = prof.display_name or f"Slot #{prof.slot_no}"
+        except Exception:
+            pass
+        finally:
+            db.close()
     return {
         "app_role": APP_ROLE,
         "compute_enabled": COMPUTE_ENABLED,
         "compute_disabled_msg": COMPUTE_DISABLED_MSG,
+        "auth_is_authenticated": auth_is_auth,
+        "auth_is_master": auth_is_master,
+        "auth_display_name": auth_name,
+        "auth_slot_no": int(auth_slot) if auth_is_auth and auth_slot else None,
     }
 
 
@@ -754,6 +775,32 @@ def _check_ingest_token():
     return provided == INGEST_TOKEN
 
 
+def _has_valid_ingest_token():
+    provided = (request.headers.get("X-Ingest-Token") or request.args.get("token") or "").strip()
+    return bool(INGEST_TOKEN) and bool(provided) and secrets.compare_digest(provided, INGEST_TOKEN)
+
+
+def _require_master(db):
+    auth_prof, act_prof = _get_auth_profiles(db)
+    if not auth_prof:
+        return None, None, (
+            jsonify(
+                error="Wymagane logowanie Master (#1). Zaloguj się PIN-em (sesja jest pamiętana 30 dni).",
+                login_required=True,
+            ),
+            401,
+        )
+    if not auth_prof.is_master:
+        return None, None, (
+            jsonify(
+                error="Brak uprawnień: ta operacja wymaga konta Master (Slot #1).",
+                master_required=True,
+            ),
+            403,
+        )
+    return auth_prof, act_prof, None
+
+
 @app.route("/api/ingest/handshake", methods=["POST"])
 def api_ingest_handshake():
     if not _check_ingest_token():
@@ -766,13 +813,20 @@ def api_ingest_handshake():
 
 @app.route("/api/ingest/switch", methods=["POST"])
 def api_ingest_switch():
+    who = "phone-token"
+    if not _has_valid_ingest_token():
+        db = SessionLocal()
+        try:
+            auth_prof, _, err = _require_master(db)
+            if err is not None:
+                return err
+            who = f"slot#{auth_prof.slot_no}"
+        finally:
+            db.close()
     payload = request.get_json(silent=True) or {}
     target = payload.get("target")
     device_id = payload.get("device_id")
     force = bool(payload.get("force", False))
-    who = "web"
-    if session.get("auth_slot"):
-        who = f"slot#{session.get('auth_slot')}"
     res = switch_active_source(target, device_id=device_id, force=force, triggered_by=who)
     if not res.get("ok"):
         return jsonify(res), int(res.get("status_code") or 409)
@@ -2096,9 +2150,9 @@ def api_delete_instrument(instrument_id):
     purge = request.args.get("purge", "").lower() in ("1", "true", "yes")
     db = SessionLocal()
     try:
-        auth_prof, _ = _get_auth_profiles(db)
-        if auth_prof and not auth_prof.is_master and purge:
-            return jsonify(error="Only Master (Slot #1) can permanently purge instruments and candle history."), 403
+        auth_prof, _, err = _require_master(db)
+        if err is not None:
+            return err
         inst = db.query(Instrument).filter(Instrument.id == instrument_id).first()
         if not inst:
             return jsonify(error="Instrument nie istnieje."), 404
@@ -3139,6 +3193,7 @@ def api_auth_me():
             ]
         return jsonify({
             "authenticated": bool(auth_prof),
+            "is_master": bool(auth_prof and auth_prof.is_master),
             "auth_profile": auth_prof.to_public_dict() if auth_prof else None,
             "active_profile": act_prof.to_public_dict() if act_prof else None,
             "profiles": all_profiles,
@@ -3187,11 +3242,16 @@ def api_auth_login():
             return jsonify(error="PIN is not configured for this profile yet. Ask Master (Slot #1) to set it."), 403
         if not verify_pin(pin, prof.pin_hash):
             return jsonify(error="Nieprawidłowy PIN." if raw_ident else "Invalid PIN."), 401
+        remember = bool(body.get("remember", True))
+        session.permanent = remember
         session["auth_slot"] = prof.slot_no
         session["active_slot"] = prof.slot_no
-        add_log("PROFILE", f"PIN login: #{prof.slot_no} {prof.display_name}{' (Master)' if prof.is_master else ''}", "OK", "ok")
+        add_log("PROFILE", f"PIN login: #{prof.slot_no} {prof.display_name}{' (Master)' if prof.is_master else ''}{' · 30d' if remember else ' · session'}", "OK", "ok")
         return jsonify(
             status="ok",
+            remember=remember,
+            remember_days=30 if remember else 0,
+            is_master=bool(prof.is_master),
             auth_profile=prof.to_public_dict(),
             active_profile=prof.to_public_dict(),
         )
@@ -4009,9 +4069,9 @@ def api_instrument_flags(instrument_id):
     body = request.get_json(silent=True) or {}
     db = SessionLocal()
     try:
-        auth_prof, act_prof = _get_auth_profiles(db)
-        # Allow quick 1-click ON/OFF toggling of individual Show/Collect switches in /sources
-        # while keeping destructive Purge and bulk starter operations Master-protected.
+        auth_prof, act_prof, err = _require_master(db)
+        if err is not None:
+            return err
         inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.deleted_at.is_(None)).first()
         if not inst:
             return jsonify(error="Instrument not found."), 404

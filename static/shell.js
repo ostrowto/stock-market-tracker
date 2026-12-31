@@ -492,6 +492,10 @@
         });
         const d = await res.json();
         if (!res.ok) {
+          if (res.status === 401 && d.login_required && window.SMT_SHELL?.openLoginModal) {
+            window.SMT_SHELL.openLoginModal('Zaloguj się jako Master (#1), aby przełączać źródło zbierania (Orange Pi / Komputer / Telefon).');
+            return;
+          }
           if (d.needs_confirmation && confirm(`${d.error}\n\nCzy mimo to przełączyć?`)) {
             return this.switchCollectorSource(target, deviceId, true);
           }
@@ -621,7 +625,137 @@
       this.openHelp(t(`help_${key}_t`), t(`help_${key}_b`));
     },
     refreshNow: pollTelemetry,
-    refreshDiag: loadLatestDiag
+    refreshDiag: loadLatestDiag,
+    getAuth() {
+      const wrap = document.querySelector('.smt-topbar-wrap');
+      return {
+        authenticated: wrap?.dataset.auth === '1',
+        is_master: wrap?.dataset.isMaster === '1',
+        name: wrap?.dataset.authName || '',
+        slot: wrap?.dataset.authSlot ? Number(wrap.dataset.authSlot) : null,
+      };
+    },
+    dismissLoginModal() {
+      try { sessionStorage.setItem('smt_login_dismissed', '1'); } catch (e) {}
+      const dlg = document.getElementById('smt-login-modal');
+      if (dlg && dlg.open) dlg.close();
+    },
+    async logout() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+        try { sessionStorage.setItem('smt_login_dismissed', '1'); } catch (e) {}
+        location.reload();
+      } catch (e) {
+        alert('Błąd wylogowania.');
+      }
+    },
+    openLoginModal(reasonText) {
+      let dlg = document.getElementById('smt-login-modal');
+      if (!dlg) {
+        dlg = document.createElement('dialog');
+        dlg.id = 'smt-login-modal';
+        dlg.className = 'smt-login-modal';
+        dlg.addEventListener('click', ev => {
+          if (ev.target === dlg) this.dismissLoginModal();
+        });
+        document.body.appendChild(dlg);
+      }
+      const auth = this.getAuth();
+      if (auth.authenticated) {
+        const cls = auth.is_master ? '' : 'user';
+        const roleLabel = auth.is_master
+          ? 'Master (Slot #1) — pełna kontrola nad spółkami, Orange Pi i telefonem'
+          : `Profil #${auth.slot || '?'} — tryb użytkownika (bez uprawnień Master)`;
+        dlg.innerHTML = `
+          <div class="slm-head">
+            <h3>${auth.is_master ? '🟢 Aktywna sesja Master' : '🟡 Aktywna sesja'}</h3>
+            <button type="button" class="slm-close" onclick="document.getElementById('smt-login-modal').close()">✕</button>
+          </div>
+          <div class="slm-body">
+            <div class="slm-session-card ${cls}">
+              <strong>${esc(auth.name || ('Slot #' + auth.slot))}</strong><br>
+              ${esc(roleLabel)}
+            </div>
+            <p class="slm-sub">Sesja jest zapamiętana w tej przeglądarce nawet po zamknięciu okna lub restarcie komputera (do 30 dni).</p>
+            <div class="slm-actions">
+              <a class="slm-btn" href="/investor">Panel inwestora</a>
+              <button type="button" class="slm-btn danger" onclick="SMT_SHELL.logout()">Wyloguj</button>
+            </div>
+          </div>`;
+      } else {
+        const reasonHtml = reasonText
+          ? `<div class="slm-reason">${esc(reasonText)}</div>`
+          : '';
+        dlg.innerHTML = `
+          <div class="slm-head">
+            <h3>🔐 Zaloguj się — Master / Profil</h3>
+            <button type="button" class="slm-close" onclick="SMT_SHELL.dismissLoginModal()">✕</button>
+          </div>
+          <form class="slm-body" id="slm-form">
+            ${reasonHtml}
+            <p class="slm-sub">Jako <strong>Master (#1)</strong> sterujesz spółkami (<code>Show / Collect / Purge</code>), źródłem zbierania (<strong>Orange Pi / Komputer / Telefon</strong>) oraz backupem.</p>
+            <div class="slm-field">
+              <label for="slm-ident">Nazwa profilu lub e-mail (puste = Master #1)</label>
+              <input id="slm-ident" type="text" autocomplete="username" placeholder="np. Master (domyślnie Slot #1)">
+            </div>
+            <div class="slm-field">
+              <label for="slm-pin">PIN</label>
+              <input id="slm-pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Wpisz PIN" required>
+            </div>
+            <label class="slm-remember">
+              <input id="slm-remember" type="checkbox" checked>
+              <span>Zapamiętaj logowanie na <strong>30 dni</strong> na tym komputerze</span>
+            </label>
+            <div class="slm-err" id="slm-err" style="display:none"></div>
+            <div class="slm-actions">
+              <button type="submit" class="slm-btn primary" id="slm-submit">Zaloguj</button>
+              <button type="button" class="slm-btn" onclick="SMT_SHELL.dismissLoginModal()">Tylko podgląd</button>
+            </div>
+          </form>`;
+        const form = dlg.querySelector('#slm-form');
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const btn = dlg.querySelector('#slm-submit');
+          const errEl = dlg.querySelector('#slm-err');
+          const ident = (dlg.querySelector('#slm-ident').value || '').trim();
+          const pin = (dlg.querySelector('#slm-pin').value || '').trim();
+          const remember = dlg.querySelector('#slm-remember').checked;
+          errEl.style.display = 'none';
+          btn.disabled = true;
+          btn.textContent = 'Loguję…';
+          try {
+            const payload = { pin, remember };
+            if (ident) payload.identifier = ident;
+            else payload.slot_no = 1;
+            const r = await fetch('/api/auth/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) {
+              errEl.textContent = d.error || 'Nie udało się zalogować.';
+              errEl.style.display = 'block';
+              btn.disabled = false;
+              btn.textContent = 'Zaloguj';
+              return;
+            }
+            try { sessionStorage.removeItem('smt_login_dismissed'); } catch (e) {}
+            location.reload();
+          } catch (e) {
+            errEl.textContent = 'Błąd połączenia z serwerem.';
+            errEl.style.display = 'block';
+            btn.disabled = false;
+            btn.textContent = 'Zaloguj';
+          }
+        });
+      }
+      if (!dlg.open) dlg.showModal();
+      setTimeout(() => {
+        const pinIn = dlg.querySelector('#slm-pin');
+        if (pinIn) pinIn.focus();
+      }, 40);
+    },
   };
 
   const FOOTER_TXT = {
@@ -682,5 +816,19 @@
     setInterval(pollTelemetry, 4000);
     setInterval(loadLatestDiag, 60000);
     setInterval(tickCountdown, 1000);
+
+    // Soft startup login prompt (once per tab session unless dismissed)
+    try {
+      const auth = window.SMT_SHELL.getAuth();
+      const path = window.location.pathname || '/';
+      const skip = path.startsWith('/investor') || path.startsWith('/legal') || path.startsWith('/docs');
+      if (!auth.authenticated && !skip && sessionStorage.getItem('smt_login_dismissed') !== '1') {
+        setTimeout(() => {
+          if (!window.SMT_SHELL.getAuth().authenticated) {
+            window.SMT_SHELL.openLoginModal('');
+          }
+        }, 420);
+      }
+    } catch (e) {}
   });
 })();

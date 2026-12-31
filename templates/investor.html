@@ -907,6 +907,10 @@ async function hoQuickSwitch(target) {
   });
   const d = await res.json();
   if (!res.ok) {
+    if (res.status === 401 && d.login_required && window.SMT_SHELL?.openLoginModal) {
+      window.SMT_SHELL.openLoginModal('Zaloguj się jako Master (#1), aby przełączać źródło zbierania.');
+      return;
+    }
     setMsg('ho-msg', d.error || 'Przełączenie niemożliwe.', false);
     return;
   }

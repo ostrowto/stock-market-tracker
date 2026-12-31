@@ -1,4 +1,4 @@
-<div class="smt-topbar-wrap" data-app-role="{{ app_role }}" data-compute-enabled="{{ '1' if compute_enabled else '0' }}">
+<div class="smt-topbar-wrap" data-app-role="{{ app_role }}" data-compute-enabled="{{ '1' if compute_enabled else '0' }}" data-auth="{{ '1' if auth_is_authenticated else '0' }}" data-is-master="{{ '1' if auth_is_master else '0' }}" data-auth-name="{{ auth_display_name }}" data-auth-slot="{{ auth_slot_no or '' }}">
   <div class="smt-livebar" id="smt-livebar">
     <span class="smt-led ready" id="smt-led"></span>
     <span class="smt-chip live" id="smt-state-chip" data-i18n="live_alive">LIVE</span>
@@ -56,17 +56,17 @@
       <div class="smt-flow-grid">
         <!-- Block 1: Interactive Source Switches -->
         <div class="sf-block sf-block-sources">
-          <div class="sf-block-lbl">1 · ŹRÓDŁO ZBIERANIA (kliknij, aby przełączyć)</div>
+          <div class="sf-block-lbl">1 · ŹRÓDŁO ZBIERANIA ({% if auth_is_master %}kliknij, aby przełączyć{% else %}🔒 wymaga Master{% endif %})</div>
           <div class="sf-switch-grid" role="group" aria-label="Aktywne źródło zbierania">
-            <button type="button" class="sf-sw" id="sf-sw-orange_pi" onclick="SMT_SHELL.switchCollectorSource('orange_pi')" title="Orange Pi 24/7">
+            <button type="button" class="sf-sw" id="sf-sw-orange_pi" onclick="SMT_SHELL.switchCollectorSource('orange_pi')" title="{% if auth_is_master %}Orange Pi 24/7{% else %}Wymaga logowania Master (#1){% endif %}">
               <span class="sf-sw-top">🍊 Orange Pi</span>
               <span class="sf-sw-sub" id="sf-sw-opi-sub">24/7 · LAN</span>
             </button>
-            <button type="button" class="sf-sw" id="sf-sw-pc" onclick="SMT_SHELL.switchCollectorSource('pc')" title="Komputer / laptop">
+            <button type="button" class="sf-sw" id="sf-sw-pc" onclick="SMT_SHELL.switchCollectorSource('pc')" title="{% if auth_is_master %}Komputer / laptop{% else %}Wymaga logowania Master (#1){% endif %}">
               <span class="sf-sw-top">💻 Komputer</span>
               <span class="sf-sw-sub" id="sf-sw-pc-sub">Tryb PC</span>
             </button>
-            <button type="button" class="sf-sw" id="sf-sw-phone" onclick="SMT_SHELL.switchCollectorSource('phone')" title="Telefon Stock Clock One">
+            <button type="button" class="sf-sw" id="sf-sw-phone" onclick="SMT_SHELL.switchCollectorSource('phone')" title="{% if auth_is_master %}Telefon Stock Clock One{% else %}Wymaga logowania Master (#1){% endif %}">
               <span class="sf-sw-top">📱 Telefon</span>
               <span class="sf-sw-sub" id="sf-sw-phone-sub">Brak telefonu</span>
             </button>
@@ -188,6 +188,9 @@
       <button type="button" class="smt-bar-btn" id="smt-modules-btn" onclick="window.SMT_MODULES && window.SMT_MODULES.openModal()" title="Optional MIT Modules" style="display:inline-flex;align-items:center;gap:4px;font-weight:700;padding:4px 8px;border-radius:999px;background:#f4ecdc;border:1px solid #d7cbb4;color:#2b2319;cursor:pointer;font-size:.76rem">
         <span>🧩</span>
         <span id="smt-mod-count" style="font-size:.66rem;background:#746753;color:#fff;padding:1px 5px;border-radius:999px">0/4</span>
+      </button>
+      <button type="button" class="smt-auth-pill {% if auth_is_master %}master{% elif auth_is_authenticated %}user{% else %}guest{% endif %}" id="smt-auth-pill" onclick="SMT_SHELL.openLoginModal()" title="{% if auth_is_master %}Zalogowano jako Master (#1) — kliknij, aby zarządzać sesją{% elif auth_is_authenticated %}Zalogowano jako {{ auth_display_name }} (#{{ auth_slot_no }}){% else %}Zaloguj się PIN-em (sesja 30 dni){% endif %}">
+        {% if auth_is_master %}● Master{% elif auth_is_authenticated %}● {{ auth_display_name }}{% else %}🔒 Zaloguj{% endif %}
       </button>
       <a class="help-icon" href="/docs" target="_blank" rel="noopener" style="text-decoration:none" title="Full Documentation (new tab)">i</a>
     </div>

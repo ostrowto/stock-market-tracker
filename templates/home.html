@@ -971,6 +971,10 @@ async function switchCollectorSource(target, deviceId, force) {
     });
     const d = await res.json();
     if (!res.ok) {
+      if (res.status === 401 && d.login_required && window.SMT_SHELL?.openLoginModal) {
+        window.SMT_SHELL.openLoginModal('Zaloguj się jako Master (#1), aby przełączać źródło zbierania.');
+        return;
+      }
       if (d.needs_confirmation && confirm(`${d.error}\n\nCzy mimo to przełączyć?`)) {
         return switchCollectorSource(target, deviceId, true);
       }
