@@ -675,13 +675,18 @@ def ingest_quotes_from_phone(items):
 def _collect_yahoo(instrument, force_backfill=False):
     db = SessionLocal()
     try:
-        need_backfill = force_backfill or (instrument.id not in _backfilled_ids)
-        if not need_backfill:
+        if force_backfill:
+            need_backfill = True
+        elif instrument.id in _backfilled_ids:
+            need_backfill = False
+        else:
             cnt = db.query(Candle).filter(
                 Candle.instrument_id == instrument.id,
                 Candle.timeframe == "1m",
             ).count()
-            need_backfill = cnt < 5
+            need_backfill = cnt < 20
+            if not need_backfill:
+                _backfilled_ids.add(instrument.id)
 
         tfs_to_fetch = ("1m", "5m", "15m", "1h") if need_backfill else ("1m",)
         latest_price = None
@@ -2106,7 +2111,25 @@ def get_collector_status():
         energy_mode = "server_pull"
 
     cpu_temp_c = None
-    for tp in ("/sys/class/thermal/thermal_zone0/temp", "/sys/class/thermal/thermal_zone1/temp"):
+    _thermal_candidates = []
+    try:
+        _tdir = "/sys/class/thermal"
+        if os.path.isdir(_tdir):
+            for _name in sorted(os.listdir(_tdir)):
+                if not _name.startswith("thermal_zone"):
+                    continue
+                _ztype = ""
+                _tp = os.path.join(_tdir, _name, "type")
+                if os.path.exists(_tp):
+                    _ztype = open(_tp, encoding="utf-8").read().strip().lower()
+                _temp_path = os.path.join(_tdir, _name, "temp")
+                if os.path.exists(_temp_path):
+                    _prio = 0 if "cpu" in _ztype else (1 if "soc" in _ztype else 2)
+                    _thermal_candidates.append((_prio, _temp_path))
+    except Exception:
+        pass
+    _thermal_candidates.sort(key=lambda x: x[0])
+    for _, tp in (_thermal_candidates or [(0, "/sys/class/thermal/thermal_zone0/temp"), (1, "/sys/class/thermal/thermal_zone1/temp")]):
         try:
             if os.path.exists(tp):
                 val = float(open(tp, encoding="utf-8").read().strip())
@@ -2178,6 +2201,17 @@ def get_collector_status():
     snap["energy_mode"] = energy_mode
     snap["ingest_pause_seconds"] = INGEST_PAUSE_SECONDS
     snap["synology_backup"] = get_synology_backup_status()
+    if COLLECTOR_NODE == "orange_pi":
+        snap["opi_online"] = True
+        if active_source == "orange_pi":
+            snap["opi_role"] = "collector_hub"
+            snap["opi_role_label"] = "Online · zbiera API + węzeł"
+        elif active_source == "phone":
+            snap["opi_role"] = "relay_hub"
+            snap["opi_role_label"] = "Online · węzeł (pośredniczy)"
+        else:
+            snap["opi_role"] = "relay_hub"
+            snap["opi_role_label"] = "Online · węzeł DB/backup"
     return snap
 
 

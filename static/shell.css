@@ -718,6 +718,24 @@ a.sf-block:hover, div.sf-block[role="button"]:hover {
 }
 .sf-phone-chip.hot { background: #fde6d4; border-color: #d47b34; color: #7a3405; }
 .sf-phone-chip.ok { background: #d6f1e1; border-color: #3a9159; color: #154e2b; }
+.sf-phone-chip.relay { background: #d8eef4; border-color: #1f7482; color: #0e404a; }
+.sf-sw.relay {
+  border-style: dashed;
+  border-color: #1b6c75;
+  background: #e5f3f6;
+  color: #11434d;
+}
+.sf-temp-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-weight: 800;
+  font-size: 0.7rem;
+}
+.sf-temp-ok { background: #d6f1e1; color: #154e2b; border: 1px solid #59a876; }
+.sf-temp-warn { background: #faecc8; color: #6e4b08; border: 1px solid #c99732; }
+.sf-temp-hot { background: #f8dad7; color: #7a1c15; border: 1px solid #c7473c; }
 
 .smt-flow-foot {
   display: flex;

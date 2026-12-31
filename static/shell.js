@@ -78,39 +78,51 @@
     if (modeEl) {
       if (mode === 'phone_feeding') {
         modeEl.className = 'smt-flow-mode ok';
-        modeEl.textContent = '📱 Telefon zasila · serwer czuwa';
+        modeEl.textContent = collectorNode === 'orange_pi'
+          ? '📱 Telefon zasila · 🍊 Orange Pi pośredniczy (węzeł)'
+          : '📱 Telefon zasila · serwer pośredniczy';
       } else if (mode === 'standby') {
         modeEl.className = 'smt-flow-mode warn';
-        modeEl.textContent = `⏸ Czuwanie · zbiera ${SRC_NAMES[activeSource] || activeSource}`;
+        modeEl.textContent = collectorNode === 'orange_pi'
+          ? `⇄ Węzeł pośredniczy · zbiera ${SRC_NAMES[activeSource] || activeSource}`
+          : `⏸ Pośredniczy · zbiera ${SRC_NAMES[activeSource] || activeSource}`;
       } else if (mode === 'hybrid') {
         modeEl.className = 'smt-flow-mode warn';
-        modeEl.textContent = '⇄ Hybryda (Telefon + API)';
+        modeEl.textContent = '⇄ Hybryda · Telefon + węzeł API';
       } else {
         modeEl.className = 'smt-flow-mode ok';
-        modeEl.textContent = activeSource === 'orange_pi' ? '🍊 Orange Pi 24/7' : '💻 Komputer pobiera API';
+        modeEl.textContent = activeSource === 'orange_pi' ? '🍊 Orange Pi: zbiera API + węzeł' : '💻 Komputer pobiera API';
       }
     }
+    const opiTempVal = (st.cpu_temp_c !== null && st.cpu_temp_c !== undefined) ? Number(st.cpu_temp_c) : null;
+    const opiTempCls = opiTempVal == null ? '' : (opiTempVal >= 67 ? 'sf-temp-hot' : (opiTempVal >= 60 ? 'sf-temp-warn' : 'sf-temp-ok'));
     const syncEl = document.getElementById('sf-sync-text');
     if (syncEl) {
       const parts = [];
-      if (st.cpu_temp_c !== null && st.cpu_temp_c !== undefined) parts.push(`🌡️ CPU: ${Number(st.cpu_temp_c).toFixed(1)}°C`);
-      if (st.last_sync_info && st.last_sync_info.summary) parts.push(`🔄 ${st.last_sync_info.summary}`);
-      syncEl.textContent = parts.join(' · ');
+      if (opiTempVal !== null) {
+        parts.push(`<span class="sf-temp-badge ${opiTempCls}">🌡️ OPI CPU: ${opiTempVal.toFixed(1)}°C</span>`);
+      }
+      if (st.last_sync_info && st.last_sync_info.summary) parts.push(`🔄 ${esc(st.last_sync_info.summary)}`);
+      syncEl.innerHTML = parts.join(' · ');
     }
 
     // 3-way interactive source switch buttons
     ['orange_pi', 'pc', 'phone'].forEach(k => {
       const b = document.getElementById(`sf-sw-${k}`);
       if (!b) return;
-      b.classList.remove('active', 'opi', 'pc', 'phone');
+      b.classList.remove('active', 'opi', 'pc', 'phone', 'relay');
       if (activeSource === k) {
         b.classList.add('active', k === 'orange_pi' ? 'opi' : k);
+      } else if (k === 'orange_pi' && collectorNode === 'orange_pi') {
+        b.classList.add('relay');
       }
     });
     const opiSub = document.getElementById('sf-sw-opi-sub');
     if (opiSub) {
-      const tmp = (collectorNode === 'orange_pi' && st.cpu_temp_c != null) ? `${Number(st.cpu_temp_c).toFixed(0)}°C` : '24/7';
-      opiSub.textContent = activeSource === 'orange_pi' ? `AKTYWNE · ${tmp}` : `${tmp} · czuwa`;
+      const tmp = (collectorNode === 'orange_pi' && opiTempVal != null) ? `${opiTempVal.toFixed(0)}°C` : '24/7';
+      opiSub.textContent = activeSource === 'orange_pi'
+        ? `ONLINE · ZBIERA · ${tmp}`
+        : (collectorNode === 'orange_pi' ? `ONLINE · WĘZEŁ · ${tmp}` : '24/7 · LAN');
     }
     const pcSub = document.getElementById('sf-sw-pc-sub');
     if (pcSub) {
@@ -127,19 +139,29 @@
       }
     }
 
-    // Phone status chips (model, IP, version, battery, temp)
+    // Node & Phone dual-status chips (power/online + process role)
     const pStrip = document.getElementById('sf-phone-strip');
     if (pStrip) {
+      const chips = [];
+      if (collectorNode === 'orange_pi') {
+        const roleTxt = activeSource === 'orange_pi'
+          ? 'zbiera API + węzeł'
+          : (activeSource === 'phone' ? 'pośredniczy (węzeł · DB · backup)' : 'węzeł DB / backup');
+        const chipCls = opiTempVal != null && opiTempVal >= 67 ? 'sf-phone-chip hot' : 'sf-phone-chip relay';
+        const tTxt = opiTempVal != null ? ` · ${opiTempVal.toFixed(1)}°C` : '';
+        chips.push(`<span class="${chipCls}" title="Orange Pi jest włączony 24/7 i pośredniczy w wymianie danych między telefonem, MariaDB i Synology">🍊 Orange Pi · 🟢 włączony · ${roleTxt}${tTxt}</span>`);
+      }
       if (phones.length) {
-        pStrip.innerHTML = phones.map(p => {
+        phones.forEach(p => {
           const hot = p.battery_temp_c != null && Number(p.battery_temp_c) >= 40;
           const cls = hot ? 'sf-phone-chip hot' : (p.collecting ? 'sf-phone-chip ok' : 'sf-phone-chip');
           const bt = fmtBat(p);
-          return `<span class="${cls}" title="Wersja v${esc(p.app_version || '?')} · ${esc(p.ip || 'LAN')}">📱 ${esc(p.device_name || 'Telefon')} ${bt ? '· ' + esc(bt) : ''} · ${p.collecting ? 'zbiera ✓' : 'gotowy'}</span>`;
-        }).join('');
+          chips.push(`<span class="${cls}" title="Wersja v${esc(p.app_version || '?')} · ${esc(p.ip || 'LAN')}">📱 ${esc(p.device_name || 'Telefon')} · 🟢 włączony ${bt ? '· ' + esc(bt) : ''} · ${p.collecting ? 'zbiera ✓' : 'gotowy'}</span>`);
+        });
       } else {
-        pStrip.innerHTML = `<span style="opacity:.78">Brak aktywnego telefonu — użyj przycisku QR poniżej, aby połączyć.</span>`;
+        chips.push(`<span style="opacity:.78">Brak aktywnego telefonu — użyj przycisku QR poniżej, aby połączyć.</span>`);
       }
+      pStrip.innerHTML = chips.join('');
     }
 
     // MariaDB block
