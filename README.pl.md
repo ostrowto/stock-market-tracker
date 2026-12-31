@@ -59,7 +59,52 @@ Wszystkie moduły opcjonalne (MIT) są domyślnie wyłączone — możesz je wł
 | **Windows (host PC)** | Windows · Python 3.13 · Waitress · MySQL 8 | Serwer, `smoke_test.py`, migracje DB, live Yahoo/DB XETR, limit 5 min i zapis skanów | ✅ OK | Jedyny proces `pythonw.exe` na `:5050` |
 | **Samsung Galaxy S20 FE** (`SM-G781B`) | Android 13 (API 33) | `stock-scanner` APK (`8321e66`) + Stock Clock One (LAN ingest) | ✅ OK | OCR kamerą, logowanie profilem, karty potwierdzenia |
 | **Nothing Phone (2a)** (`A142`) | Android (ADB `00060141T001506`) | `stock-scanner` APK (`e0b4ffa`) + `testDebugUnitTest` (14/14) | ✅ OK | Logowanie nazwą/e-mailem, synchronizacja zapisanych pozycji, przecinek i kropka |
+| **Orange Pi Zero 3** (`1 GB RAM`, Allwinner H618) | Armbian Ubuntu 26.04 · Docker · MariaDB | Kolektor 24/7, backup Synology DS213j, `/power-swap`, watchdog zasilania, auto-fallback i `CHECK TABLE` | ✅ OK | Odzyskano 387 stron InnoDB po 2× zanikach zasilania; `CHECK TABLE` OK na 5 kluczowych tabelach |
 | **GitHub Actions CI** | Ubuntu Latest · kontener `mysql:8.0` | `ci.yml` (`init_database`, `smoke_test.py`, sprawdzanie składni) | ✅ OK | Uruchamiane automatycznie przy push/PR do `master` |
+
+---
+
+## Automatyczne przełączanie awaryjne i samonaprawa *(bez otwartej przeglądarki)*
+
+Wyobraź sobie ten system jak **sztafetę**: jeśli jedno urządzenie przestaje działać, kolejne samo przejmuje pałeczkę — nawet wtedy, gdy laptop jest wyłączony i nikt nie patrzy w przeglądarkę.
+
+```mermaid
+flowchart TD
+  PHONE["📱 Telefon (Stock Clock One)\nGłówne źródło przez Wi-Fi /api/ingest"]
+  PC["💻 Laptop / PC\nPodgląd w przeglądarce lub opcjonalny węzeł"]
+  OPI["🟧 Orange Pi Zero 3 (serwer 24/7)\nMariaDB + Flask + Kolektor w tle"]
+  SYNO["🗄️ Synology DS213j (opcjonalny)\nGodzinna kopia SMB (:05)"]
+  API["🌐 Yahoo Finance · Deutsche Börse · TradingView"]
+
+  PHONE -->|"Wysyła notowania co cykl\n(pauzuje pull serwera na 180 s)"| OPI
+  API -->|"Awaryjne pobieranie po >180 s ciszy\n(działa nawet bez przeglądarki)"| OPI
+  PC -.->|"Opcjonalny aktywny węzeł\n(timeout 120 s)"| OPI
+  OPI -->|"Kopia .sql.gz co godzinę\n(lokalnie, jeśli NAS niedostępny)"| SYNO
+
+  PHONE -.->|"✖ Rozładowanie / Wi-Fi / awaria\n(>180 s ciszy)"| F1["⚡ Auto-przejęcie przez Orange Pi\nLog HANDOVER · brak utraty danych"]
+  F1 --> OPI
+  PC -.->|"✖ Wyłączenie laptopa / awaria\n(>120 s ciszy)"| F2["⚡ Auto-przejęcie przez Orange Pi\nLog HANDOVER · kontynuacja zapisu"]
+  F2 --> OPI
+  OPI -.->|"✖ Zanik prądu / restart\n(zmiana boot_id)"| F3["🛡️ Watchdog + odzyskiwanie InnoDB\nWpis 'outage' w power_swap_runs\nTelefon dosypuje OfflineIngestQueue"]
+  F3 --> OPI
+  PHONE -.->|"✔ Powrót telefonu do sieci\n(auto_switch=True)"| R1["🔄 Automatyczny powrót\nTelefon znów jest źródłem głównym"]
+  R1 --> PHONE
+```
+
+### Po ludzku: co się stanie, gdy padnie jeden element?
+
+| Co się stało | Co musisz zrobić | Co system zrobi sam |
+| --- | --- | --- |
+| **📱 Padł telefon (bateria, Wi-Fi, zawieszenie)** | **Nic.** | Po **3 minutach (`180 s`)** ciszy **Orange Pi** sam zaczyna pobierać notowania prosto z API, zapisuje dokładną godzinę przejęcia w logach (`HANDOVER`) i oddaje rolę telefonowi, gdy ten wróci do sieci. |
+| **💻 Wyłączyłeś laptopa albo się zawiesił** | **Nic** *(jeśli oglądasz Orange Pi)*. | Jeśli laptop był tylko ekranem, nic się nie zmienia. Jeśli zbierał dane jako aktywny węzeł, **Orange Pi** wykryje brak sygnału po **2 minutach (`120 s`)** i sam przejmie pobieranie. |
+| **🟧 Zabrakło prądu na Orange Pi** | **Przywrócić zasilanie.** | Telefon buforuje notowania lokalnie (`OfflineIngestQueue`) i dosypuje je po powrocie serwera. MariaDB InnoDB automatycznie odzyskuje zatwierdzone dane, a watchdog `boot_id` zapisuje zdarzenie jako **`outage`** w `/power-swap` i ostrzega w **`🩺 Sprawdź stan`** przez 24h. |
+| **🗄️ Synology NAS nie odpowiada** | **Nic.** | Zbieranie notowań idzie dalej bez przerwy. Kopie godzinowe zostają lokalnie na Orange Pi (`logs/backups/hourly/`), a diagnostyka zgłasza brak wysyłki na NAS. |
+
+### Jak to działa technicznie (`collector.py` i `diagnostics.py`)
+- **Kontrola timeoutów w pętli bez przeglądarki (`run_collection_cycle()`):** `_check_auto_fallback_to_pc()` i `_check_auto_fallback_from_pc()` wykonują się w **każdym cyklu kolektora**, nie tylko przy otwartym `/api/status`. Zmiana zapisuje się w `app_settings` (`collector_control`) i w logu `HANDOVER`.
+- **Niezależna siatka bezpieczeństwa per spółka (`_is_fed_by_phone()`):** pomija odpytywanie API wyłącznie dla symboli z `last_ingest_at < 180 s`. Nawet jeśli telefon wciąż wysyła heartbeat, ale nie odświeża jednej spółki, serwer pobierze ją sam.
+- **Odporność na wyścigi zapisu:** ingest telefonu zatwierdza każdą pozycję osobno z rollbackiem błędu; pull Yahoo pobiera dane HTTP **poza** otwartą transakcją bazy i ponawia zapis do 3 razy przy przejściowych błędach MySQL `1062` / `1213` / `1205`.
+- **Spójność świec i stanów (`diagnostics.py`):** sprawdza anomalie OHLC (z tolerancją 32-bit `FLOAT`), luki 1m na krypto 24/7, opóźnienie rollupów `1m→5m/15m/1h`, puste kafelki na `/home`, nieplanowane zaniki zasilania (`power_swap_runs`) oraz rozjazd listy `DB ↔ Telefon`.
 
 ---
 

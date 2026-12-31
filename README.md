@@ -74,7 +74,51 @@ All conceptually inspired open-source modules (**MIT**) default to **OFF** and c
 | **2× accidental USB-C cable unplugs (hard power cuts)** | Orange Pi booted cleanly; MariaDB InnoDB recovered **387 dirty pages** with zero EXT4 corruption; `CHECK TABLE` passed (`OK`) on `instruments`, `candles`, `logs`, `power_swap_runs`, `investor_profiles`. | Armbian `zram` volatile `journalctl` wiped prior boot history → added persistent `boot_id` watchdog (`logs/.power_state.json`) that logs unexpected cuts as `status='outage'` in `power_swap_runs` and `POWER_LOSS` in `logs`. |
 | **Post-outage offline phone flush race** | When `Stock Clock One` flushed buffered quotes during a collector cycle, MariaDB threw `Deadlock (1213)` → `PendingRollbackError` dropped the rest of the batch. | Switched `ingest_quotes_from_phone()` to per-item `db.commit()` with `db.rollback()` on exception so one retry never aborts the whole batch. |
 | **Tombstone resurrection guard** | Hard-deleting a ticker without a tombstone let a stale phone re-insert it as an empty tile on `/home`. | Enforced soft-delete tombstones (`deleted_at`) + paused/deleted guard in phone ingest. |
-| **Candle & inter-state consistency monitoring** | Power cuts leave silent gaps even when the server returns HTTP 200. | Added automated checks in `diagnostics.py` (`consistency` block, surfaced in **`🩺 Sprawdź stan`**): 24h **OHLC anomalies**, 24/7 **crypto 1m gaps**, `1m → 5m/15m/1h` **rollup lag**, **empty visible tiles** (`main_view=1`), **power outages (24h)** + heartbeat age, and **DB ↔ phone watchlist drift**. |
+| **Candle & inter-state consistency monitoring** | Power cuts leave silent gaps even when the server returns HTTP 200. | Added automated checks in `diagnostics.py` (`consistency` block, surfaced in **`🩺 Sprawdź stan`**): 24h **OHLC anomalies** (with 32-bit `FLOAT` epsilon), 24/7 **crypto 1m gaps**, `1m → 5m/15m/1h` **rollup lag**, **empty visible tiles** (`main_view=1`), **power outages (24h)** + heartbeat age, and **DB ↔ phone watchlist drift**. |
+| **Concurrent Yahoo pull vs phone ingest races** | Holding DB transactions open across Yahoo HTTP calls caused rare `1062`/`1213` `autoflush` errors (4 in 8h). | Moved `fetch_yahoo_candles()` outside DB transactions and added automatic 3-attempt retry on transient `1062`/`1213`/`1205` races in `collector.py`. |
+
+### Automatic Failover & Self-Healing *(Zero Browsers Required)*
+
+Think of the 24/7 setup like a **relay team**: if one device stops responding, the next healthy node picks up the baton automatically — even if your laptop and every browser tab are completely turned off.
+
+```mermaid
+flowchart TD
+  PHONE["📱 Phone (Stock Clock One)\nPrimary feeder via Wi-Fi /api/ingest"]
+  PC["💻 Laptop / PC\nBrowser monitor or optional compute node"]
+  OPI["🟧 Orange Pi Zero 3 (24/7 Hub)\nMariaDB + Flask + Headless Collector"]
+  SYNO["🗄️ Synology DS213j (Optional)\nHourly SMB Backup (:05)"]
+  API["🌐 Yahoo Finance · Deutsche Börse · TradingView"]
+
+  PHONE -->|"Push quotes every cycle\n(pauses server pull 180s/symbol)"| OPI
+  API -->|"Fallback pull if silent >180s\n(runs even with 0 browsers open)"| OPI
+  PC -.->|"Optional active node\n(120s heartbeat timeout)"| OPI
+  OPI -->|"Hourly .sql.gz backup\n(keeps local copy if NAS offline)"| SYNO
+
+  PHONE -.->|"✖ Battery / Wi-Fi / Crash\n(>180s silence)"| F1["⚡ Auto-Fallback to Orange Pi\nLogs HANDOVER · zero missed data"]
+  F1 --> OPI
+  PC -.->|"✖ Laptop off / Crash\n(>120s silence)"| F2["⚡ Auto-Fallback to Orange Pi\nLogs HANDOVER · resumes polling"]
+  F2 --> OPI
+  OPI -.->|"✖ Power Cut / Reboot\n(boot_id changed)"| F3["🛡️ Watchdog + InnoDB Recovery\nLogs 'outage' in power_swap_runs\nPhone flushes OfflineIngestQueue"]
+  F3 --> OPI
+  PHONE -.->|"✔ Phone returns online\n(auto_switch=True)"| R1["🔄 Seamless Handback\nPhone resumes as primary feeder"]
+  R1 --> PHONE
+```
+
+#### In Plain Language: What Happens If One Device Dies?
+
+| What goes wrong | What you have to do | What the system does automatically |
+| --- | --- | --- |
+| **📱 Phone dies, loses Wi-Fi, or runs out of battery** | **Nothing.** | After **3 minutes (`180 s`)** of silence, **Orange Pi** takes over fetching quotes directly from the market APIs, records the exact `HANDOVER` timestamp in logs, and switches back seamlessly when the phone comes online again. |
+| **💻 Laptop / PC is turned off or crashes** | **Nothing** *(if browsing Orange Pi)*. | If your laptop was only displaying the web page, nothing changes. If your laptop was actively collecting, **Orange Pi** detects the lost heartbeat after **2 minutes (`120 s`)** and takes over automatically. |
+| **🟧 Orange Pi loses power or restarts unexpectedly** | **Restore power.** | The phone buffers fresh quotes locally (`OfflineIngestQueue`) and replays them after reboot. MariaDB InnoDB automatically recovers committed data, and the `boot_id` watchdog logs the incident as an **`outage`** in `/power-swap` and warns you in **`🩺 Sprawdź stan`** for 24 hours. |
+| **🗄️ Synology NAS is offline or rebooting** | **Nothing.** | Live market collection is completely unaffected. Hourly backups stay safely on Orange Pi's local disk (`logs/backups/hourly/`) and diagnostics flags the missed NAS copy. |
+
+#### Technical Mechanism (`collector.py` & `diagnostics.py`)
+- **Headless timeout evaluation (`run_collection_cycle()`):** `_check_auto_fallback_to_pc()` and `_check_auto_fallback_from_pc()` execute inside **every collector loop** (not only when `/api/status` is polled by a browser). Transitions are persisted in `app_settings` (`collector_control`) and audited as `HANDOVER` log rows.
+- **Per-symbol safety net (`_is_fed_by_phone()`):** independently skips API polling only for symbols with `last_ingest_at < INGEST_PAUSE_SECONDS` (`180 s`). A stalled symbol falls back to server pull automatically even if the phone heartbeat is still alive.
+- **Race-tolerant concurrent writes:** phone ingest commits **per item** with rollback on error; Yahoo pull fetches HTTP data **outside** open DB transactions and retries up to 3 times on transient MySQL `1062` / `1213` / `1205` errors.
+- **Priority-aware auto-recovery:** when `auto_switch = True`, returning devices honor `source_priority` (`phone` / `orange_pi` / `pc`) without dropping ticks or creating duplicates (`candle_uid` unique index).
+- **Power-loss detection:** persistent `logs/.power_state.json` compares Linux `/proc/sys/kernel/random/boot_id` across restarts to distinguish planned `/power-swap` / `SIGTERM` shutdowns from hard power cuts.
 
 ---
 
