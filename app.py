@@ -4857,6 +4857,52 @@ def api_cams_dax():
         return jsonify(error=f"DAX Cam niedostępna: {exc}"), 502
 
 
+@app.route("/power-swap")
+def page_power_swap():
+    return render_template("power_swap.html", active_page="power_swap")
+
+
+@app.route("/api/system/power-shutdown", methods=["POST"])
+def api_system_power_shutdown():
+    """Master-only safe shutdown trigger for the Orange Pi power-source swap wizard.
+
+    Writes a short-lived flag file into the bind-mounted /app/logs directory so a
+    zero-privilege systemd path unit on the Orange Pi host cleanly stops containers
+    and runs `shutdown -h now` without granting the container privileged access.
+    """
+    db = SessionLocal()
+    try:
+        auth_prof, _, err = _require_master(db)
+        if err is not None:
+            return err
+        actor = f"#{auth_prof.slot_no} {auth_prof.display_name}"
+    finally:
+        db.close()
+
+    flag_path = BASE_DIR / "logs" / ".power_swap_shutdown_request"
+    watcher_marker = BASE_DIR / "logs" / ".power_swap_watcher_active"
+    payload = {
+        "ts": int(py_time.time()),
+        "actor": actor,
+        "nonce": secrets.token_hex(8),
+    }
+    try:
+        flag_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = flag_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        tmp.replace(flag_path)
+        add_log("POWER_SWAP", f"[{actor}] Uruchomiono bezpieczne wyłączenie Orange Pi do zmiany zasilania", "OK", "ok")
+        return jsonify(
+            ok=True,
+            host_watcher_installed=watcher_marker.exists(),
+            unplug_seconds=120,
+            boot_seconds=60,
+        )
+    except Exception as exc:
+        add_log("POWER_SWAP", f"Błąd zapisu żądania shutdown: {exc}", "ERROR", "err")
+        return jsonify(ok=False, error=str(exc)), 500
+
+
 if __name__ == "__main__":
     _ensure_safe_stdio()
     init_database(seed_defaults=True)

@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1b6c75">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Zmiana źródła zasilania — Stock Market Tracker</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    .ps-wrap { max-width: 820px; margin: 0 auto; }
+    .ps-hero { margin-bottom: 14px; }
+    .ps-hero h1 { margin: 0; font-size: clamp(1.4rem, 3vw, 1.95rem); color: #163740; }
+    .ps-sub { color: var(--muted); font-size: .9rem; margin-top: 4px; line-height: 1.5; }
+    .ps-card {
+      background: var(--soft); border: 1.5px solid var(--line); border-radius: 16px;
+      padding: 20px; margin-bottom: 14px; box-shadow: 0 6px 22px rgba(34, 48, 54, .08);
+    }
+    .ps-card.ready { border-color: #7ca7b3; background: #f2f8fa; }
+    .ps-card.shutdown { border-color: #c99732; background: #fdf6e3; }
+    .ps-card.unplug { border-color: #218051; background: #e8f6ee; }
+    .ps-card.boot { border-color: #25689e; background: #e9f2fa; }
+    .ps-card.success { border-color: #1f8a4c; background: #e3f7eb; }
+    .ps-card.fail { border-color: #b83227; background: #fdeaea; }
+    .ps-steps {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px;
+    }
+    @media (max-width: 640px) { .ps-steps { grid-template-columns: 1fr 1fr; } }
+    .ps-step-pill {
+      padding: 8px 10px; border-radius: 10px; font-size: .78rem; font-weight: 700;
+      text-align: center; background: #ede5d4; color: #5b4f3d; border: 1px solid #d5c7ad;
+    }
+    .ps-step-pill.cur { background: #1b6c75; color: #fff; border-color: #135057; box-shadow: 0 2px 8px rgba(27,108,117,.35); }
+    .ps-step-pill.done { background: #d6f1e1; color: #16522e; border-color: #5ca87a; }
+    .ps-pregrid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 9px; margin: 12px 0 14px;
+    }
+    .ps-kpi {
+      background: #fff; border: 1px solid #c3d5db; border-radius: 11px; padding: 10px 12px;
+    }
+    .ps-kpi .k { font-size: .7rem; font-weight: 800; color: #406773; text-transform: uppercase; letter-spacing: .03em; }
+    .ps-kpi .v { font-size: 1rem; font-weight: 900; color: #13323b; margin-top: 3px; }
+    .ps-kpi .s { font-size: .74rem; color: #537078; margin-top: 2px; }
+    .ps-list { margin: 8px 0 14px; padding-left: 20px; font-size: .9rem; line-height: 1.6; color: #2b383d; }
+    .ps-clock-box {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 18px 12px; margin: 12px 0; border-radius: 14px;
+      background: #142b33; color: #eef9fb; box-shadow: inset 0 2px 10px rgba(0,0,0,.28);
+    }
+    .ps-clock-num {
+      font: 900 clamp(2.8rem, 8vw, 4.4rem)/1 "Cascadia Mono", Consolas, monospace;
+      letter-spacing: -0.02em;
+    }
+    .ps-clock-lbl { font-size: .84rem; color: #a7cbd4; margin-top: 6px; font-weight: 600; text-align: center; }
+    .ps-progress {
+      width: 100%; max-width: 440px; height: 9px; border-radius: 999px;
+      background: rgba(255,255,255,.16); overflow: hidden; margin-top: 12px;
+    }
+    .ps-progress > div { height: 100%; background: #4cd98a; transition: width 0.5s linear; }
+    .ps-progress.warn > div { background: #f2be42; }
+    .ps-progress.blue > div { background: #59b0f6; }
+    .ps-btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+    .ps-btn {
+      border: 1.5px solid #cbbda2; background: #f4ecdc; color: #3f3528;
+      border-radius: 10px; padding: 11px 18px; font-size: .92rem; font-weight: 800;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 7px;
+    }
+    .ps-btn.primary { background: #1b6c75; border-color: #124d54; color: #fff; }
+    .ps-btn.primary:hover { background: #14545b; }
+    .ps-btn.danger { background: #9b2c23; border-color: #711b15; color: #fff; }
+    .ps-btn.danger:hover { background: #7d211a; }
+    .ps-btn.ok { background: #1f8a4c; border-color: #166637; color: #fff; }
+    .ps-note {
+      background: #faecc8; border-left: 4px solid #b8860b; border-radius: 8px;
+      padding: 10px 13px; font-size: .84rem; color: #543e00; line-height: 1.5; margin-top: 10px;
+    }
+    .ps-note.ok { background: #d8f3e3; border-color: #1f8a4c; color: #124d2b; }
+    .ps-note.err { background: #fbe1df; border-color: #b83227; color: #6e1812; }
+    .ps-log {
+      font: 12px/1.5 "Cascadia Mono", Consolas, monospace;
+      background: #1b2226; color: #d8e6ea; border-radius: 10px;
+      padding: 10px 12px; max-height: 170px; overflow-y: auto; margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page ps-wrap">
+  <div class="ps-hero">
+    <h1>🔋 Zmiana źródła zasilania (Orange Pi)</h1>
+    <div class="ps-sub">
+      Bezpieczna procedura przełączenia zasilania Orange Pi (np. na powerbank lub nowy zasilacz) bez ryzyka uszkodzenia karty SD i bazy MariaDB. Cały zegar działa lokalnie w tej karcie przeglądarki — <strong>nie zamykaj tej karty w trakcie operacji!</strong>
+    </div>
+  </div>
+
+  <div class="ps-steps" id="ps-steps">
+    <div class="ps-step-pill cur" data-step="0">1 · Instrukcja</div>
+    <div class="ps-step-pill" data-step="1">2 · Zamykanie bazy</div>
+    <div class="ps-step-pill" data-step="2">3 · Odepnij zasilanie</div>
+    <div class="ps-step-pill" data-step="3">4 · Start i test</div>
+  </div>
+
+  <section class="ps-card ready" id="ps-panel">
+    <!-- Rendered dynamically by JS -->
+  </section>
+
+  <div class="ps-log" id="ps-log" aria-live="polite"></div>
+</main>
+
+<script>
+(() => {
+  const UNPLUG_SECONDS = 120;
+  const BOOT_SECONDS = 60;
+  const SHUTDOWN_TIMEOUT_SEC = 75;
+
+  let phase = 'ready'; // ready | shutting_down | unplug | booting | success | failed
+  let timerId = null;
+  let pollId = null;
+  let secLeft = 0;
+  let secTotal = 1;
+  let failStreak = 0;
+  let pollAttempts = 0;
+  let preStatus = null;
+  const logLines = [];
+
+  function log(msg) {
+    const t = new Date().toLocaleTimeString('pl-PL');
+    logLines.push(`[${t}] ${msg}`);
+    if (logLines.length > 40) logLines.shift();
+    const el = document.getElementById('ps-log');
+    if (el) {
+      el.textContent = logLines.join('\n');
+      el.scrollTop = el.scrollHeight;
+    }
+  }
+
+  function clearTimers() {
+    if (timerId) { clearInterval(timerId); timerId = null; }
+    if (pollId) { clearInterval(pollId); pollId = null; }
+  }
+
+  function setStepPills(curIdx) {
+    document.querySelectorAll('#ps-steps .ps-step-pill').forEach(el => {
+      const idx = Number(el.dataset.step);
+      el.className = 'ps-step-pill' + (idx < curIdx ? ' done' : (idx === curIdx ? ' cur' : ''));
+    });
+  }
+
+  async function probeStatus(timeoutMs = 2400) {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(`/api/status?_ts=${Date.now()}`, { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(to);
+      if (!r.ok) return { ok: false, code: r.status };
+      const d = await r.json();
+      return { ok: true, data: d };
+    } catch (e) {
+      clearTimeout(to);
+      return { ok: false, err: e.name === 'AbortError' ? 'timeout' : 'offline' };
+    }
+  }
+
+  function renderClock(label, barCls = '') {
+    const pct = secTotal > 0 ? Math.max(0, Math.min(100, Math.round((secLeft / secTotal) * 100))) : 0;
+    return `
+      <div class="ps-clock-box">
+        <div class="ps-clock-num" id="ps-clock-num">${secLeft}s</div>
+        <div class="ps-clock-lbl" id="ps-clock-lbl">${label}</div>
+        <div class="ps-progress ${barCls}"><div id="ps-progress-bar" style="width:${pct}%"></div></div>
+      </div>`;
+  }
+
+  function updateClockDom(label) {
+    const n = document.getElementById('ps-clock-num');
+    const l = document.getElementById('ps-clock-lbl');
+    const b = document.getElementById('ps-progress-bar');
+    if (n) n.textContent = `${Math.max(0, secLeft)}s`;
+    if (l && label) l.textContent = label;
+    if (b) b.style.width = `${secTotal > 0 ? Math.max(0, Math.min(100, Math.round((secLeft / secTotal) * 100))) : 0}%`;
+  }
+
+  function renderReady() {
+    phase = 'ready';
+    clearTimers();
+    setStepPills(0);
+    const panel = document.getElementById('ps-panel');
+    panel.className = 'ps-card ready';
+    const isMaster = window.SMT_SHELL?.getAuth?.().is_master === true;
+    const p0 = preStatus && Array.isArray(preStatus.connected_phones) && preStatus.connected_phones[0];
+    const syno = preStatus && preStatus.synology_backup;
+    const temp = preStatus && preStatus.cpu_temp_c != null ? `${Number(preStatus.cpu_temp_c).toFixed(1)} °C` : '—';
+    const role = (preStatus && preStatus.opi_role_label) || (preStatus ? preStatus.active_source : 'Sprawdzam…');
+    const phoneTxt = p0 ? `${p0.device_name || 'Telefon'} (${p0.battery_pct ?? '?'}%${p0.is_charging ? '⚡' : ''})` : 'Brak telefonu';
+    const synoTxt = syno && syno.ok ? `OK (${syno.size_mb || '?'} MB)` : (syno ? (syno.state || '—') : 'Sprawdzam…');
+
+    panel.innerHTML = `
+      <h2 style="margin:0 0 6px;font-size:1.15rem">Instrukcja przed rozpoczęciem</h2>
+      <div class="ps-pregrid">
+        <div class="ps-kpi"><div class="k">Orange Pi</div><div class="v">${preStatus ? '🟢 Online' : '…'}</div><div class="s">${role} · ${temp}</div></div>
+        <div class="ps-kpi"><div class="k">Telefon (bufor offline)</div><div class="v">${p0 ? '🟢 Połączony' : '⚪ Offline'}</div><div class="s">${phoneTxt}</div></div>
+        <div class="ps-kpi"><div class="k">Synology DS213j</div><div class="v">${syno && syno.ok ? '✅ OK' : '🟠 Sprawdź'}</div><div class="s">${synoTxt}</div></div>
+      </div>
+      <ol class="ps-list">
+        <li>Przygotuj <strong>nowe źródło zasilania</strong> (np. ładowarka 5V/2A–3A → powerbank) oraz krótki, solidny kabel USB.</li>
+        <li><strong>Nie zamykaj tej karty przeglądarki</strong> — zegar i wykrywanie odpięcia/startu działają lokalnie na Twoim komputerze.</li>
+        <li>Telefon <code>Stock Clock One</code> podczas przerwy automatycznie <strong>buforuje notowania lokalnie</strong> (<code>OfflineIngestQueue</code>) i dosypie je po powrocie Orange Pi.</li>
+        <li>Po kliknięciu przycisku poniżej system <strong>bezpiecznie zatrzyma aplikację i MariaDB</strong>, wyłączy Orange Pi, potwierdzi wyłączenie i uruchomi zegar <strong>${UNPLUG_SECONDS} s</strong> na przepięcie kabla.</li>
+      </ol>
+      ${isMaster ? '' : `<div class="ps-note">🔒 Aby uruchomić procedurę wyłączenia Orange Pi, wymagane jest logowanie <strong>Master (#1)</strong>.</div>`}
+      <div class="ps-btn-row">
+        <button type="button" class="ps-btn danger" id="ps-start-btn">⏻ Rozpocznij zmianę zasilania</button>
+        <a class="ps-btn" href="/home">Anuluj</a>
+      </div>`;
+
+    document.getElementById('ps-start-btn').onclick = () => {
+      if (!window.SMT_SHELL?.getAuth?.().is_master) {
+        window.SMT_SHELL?.openLoginModal?.('Zaloguj się jako Master (#1), aby uruchomić procedurę zmiany zasilania Orange Pi.');
+        return;
+      }
+      if (!confirm('Czy na pewno bezpiecznie wyłączyć MariaDB i Orange Pi w celu zmiany zasilania?')) return;
+      startShutdown();
+    };
+  }
+
+  async function startShutdown() {
+    phase = 'shutting_down';
+    clearTimers();
+    setStepPills(1);
+    failStreak = 0;
+    secTotal = SHUTDOWN_TIMEOUT_SEC;
+    secLeft = SHUTDOWN_TIMEOUT_SEC;
+    const panel = document.getElementById('ps-panel');
+    panel.className = 'ps-card shutdown';
+    panel.innerHTML = `
+      <h2 style="margin:0 0 6px;font-size:1.15rem">⏳ Bezpieczne zamykanie aplikacji, MariaDB i Orange Pi…</h2>
+      <p style="margin:0;font-size:.9rem;color:#574520">Wysyłam polecenie czystego zamknięcia. Zaczekaj, aż system przestanie odpowiadać (potwierdzenie wyłączenia pojawi się automatycznie).</p>
+      ${renderClock('Czekam na wyłączenie Orange Pi i MariaDB…', 'warn')}
+      <div class="ps-note">Nic jeszcze nie odpinaj! Poczekaj na zielony komunikat <strong>„Teraz bezpiecznie odepnij zasilanie”</strong>.</div>`;
+
+    log('Wysyłam żądanie POST /api/system/power-shutdown…');
+    try {
+      const r = await fetch('/api/system/power-shutdown', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: true }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        log(`BŁĄD (${r.status}): ${d.error || 'nie udało się wysłać żądania'}`);
+        if (r.status === 401 && d.login_required && window.SMT_SHELL?.openLoginModal) {
+          window.SMT_SHELL.openLoginModal('Zaloguj się jako Master (#1), aby wyłączyć Orange Pi.');
+        }
+        renderReady();
+        return;
+      }
+      if (!d.host_watcher_installed) {
+        log('Uwaga: brak hostowego watchera — przechodzę w tryb ręcznego potwierdzenia.');
+        panel.insertAdjacentHTML('beforeend', `<div class="ps-note err">⚠️ Watcher hosta nie jest zainstalowany — wyłącz Orange Pi ręcznie (<code>sudo shutdown -h now</code>), a następnie kliknij poniżej.</div><div class="ps-btn-row"><button type="button" class="ps-btn ok" id="ps-manual-off">Potwierdzam, wyłączyłem →</button></div>`);
+        const mb = document.getElementById('ps-manual-off');
+        if (mb) mb.onclick = () => enterUnplugPhase();
+      } else {
+        log('Żądanie przyjęte — host zatrzymuje stock-market-tracker, MariaDB i wykonuje shutdown -h now.');
+      }
+    } catch (e) {
+      log(`Brak odpowiedzi na żądanie (${e.message}) — sprawdzam, czy serwer już się wyłącza…`);
+    }
+
+    timerId = setInterval(() => {
+      secLeft -= 1;
+      updateClockDom('Czekam na bezpieczne wyłączenie Orange Pi…');
+      if (secLeft <= 0) {
+        log('Upłynął czas oczekiwania na zanik odpowiedzi — przechodzę do kroku odpięcia.');
+        enterUnplugPhase();
+      }
+    }, 1000);
+
+    pollId = setInterval(async () => {
+      const res = await probeStatus(1800);
+      if (!res.ok) {
+        failStreak += 1;
+        log(`Brak odpowiedzi Orange Pi (${failStreak}/2)…`);
+        if (failStreak >= 2) {
+          log('✅ Potwierdzono: Orange Pi wyłączone (brak odpowiedzi HTTP).');
+          enterUnplugPhase();
+        }
+      } else {
+        failStreak = 0;
+      }
+    }, 2000);
+  }
+
+  function enterUnplugPhase() {
+    phase = 'unplug';
+    clearTimers();
+    setStepPills(2);
+    secTotal = UNPLUG_SECONDS;
+    secLeft = UNPLUG_SECONDS;
+    let sawReplugEarly = false;
+
+    const panel = document.getElementById('ps-panel');
+    panel.className = 'ps-card unplug';
+    panel.innerHTML = `
+      <h2 style="margin:0 0 6px;font-size:1.2rem;color:#125934">✅ Potwierdzono wyłączenie — teraz bezpiecznie odepnij zasilanie!</h2>
+      <p style="margin:0;font-size:.92rem;color:#1c4730">
+        Orange Pi i baza MariaDB zostały zamknięte (brak odpowiedzi serwera).<br>
+        <strong>1.</strong> Odepnij stare zasilanie i odczekaj ok. <strong>10 sekund</strong>, aż zgasną diody.<br>
+        <strong>2.</strong> Podepnij nowe zasilanie (ładowarka → powerbank → Orange Pi) i kliknij przycisk poniżej.
+      </p>
+      ${renderClock('Czas na bezpieczne odpięcie i przepięcie zasilania')}
+      <div class="ps-btn-row">
+        <button type="button" class="ps-btn ok" id="ps-plugged-btn">🔌 Podpiąłem nowe zasilanie — sprawdź start (${BOOT_SECONDS}s) →</button>
+      </div>`;
+
+    document.getElementById('ps-plugged-btn').onclick = () => enterBootPhase(BOOT_SECONDS);
+
+    timerId = setInterval(() => {
+      secLeft -= 1;
+      updateClockDom('Teraz bezpiecznie odepnij stare zasilanie i podepnij nowe…');
+      if (secLeft <= 0) {
+        log('Koniec 120 s odliczania na przepięcie — przechodzę do sprawdzania startu Orange Pi.');
+        enterBootPhase(BOOT_SECONDS);
+      }
+    }, 1000);
+
+    // If user already replugged quickly and Orange Pi booted up, celebrate immediately!
+    pollId = setInterval(async () => {
+      if (sawReplugEarly || secTotal - secLeft < 12) return;
+      const res = await probeStatus(1800);
+      if (res.ok) {
+        sawReplugEarly = true;
+        log('✅ Wykryto, że Orange Pi już wstało!');
+        enterSuccessPhase(res.data);
+      }
+    }, 3000);
+  }
+
+  function enterBootPhase(durationSec) {
+    phase = 'booting';
+    clearTimers();
+    setStepPills(3);
+    secTotal = durationSec;
+    secLeft = durationSec;
+    pollAttempts = 0;
+
+    const panel = document.getElementById('ps-panel');
+    panel.className = 'ps-card boot';
+    panel.innerHTML = `
+      <h2 style="margin:0 0 6px;font-size:1.18rem;color:#143f66">🔌 Podepnij zasilanie — czekam na start Orange Pi…</h2>
+      <p style="margin:0;font-size:.9rem;color:#244869">
+        Uruchamiam odliczanie <strong>${durationSec} s</strong>. Jak tylko Orange Pi, MariaDB i serwer WWW wstaną, automatycznie potwierdzę sukces.
+      </p>
+      ${renderClock('Nasłuchuję http://…:5050/api/status (próba #0)', 'blue')}
+      <div class="ps-btn-row">
+        <button type="button" class="ps-btn" id="ps-extend-btn">+30 s więcej czasu</button>
+      </div>`;
+
+    document.getElementById('ps-extend-btn').onclick = () => {
+      secLeft += 30;
+      secTotal += 30;
+      log('Dodano +30 s oczekiwania na start Orange Pi.');
+      updateClockDom(`Nasłuchuję /api/status (próba #${pollAttempts})`);
+    };
+
+    timerId = setInterval(() => {
+      secLeft -= 1;
+      updateClockDom(`Nasłuchuję /api/status (próba #${pollAttempts})`);
+      if (secLeft <= 0) {
+        log('❌ Orange Pi nie odpowiedziało w wyznaczonym czasie.');
+        enterFailedPhase();
+      }
+    }, 1000);
+
+    pollId = setInterval(async () => {
+      pollAttempts += 1;
+      const res = await probeStatus(2200);
+      if (res.ok) {
+        log(`✅ Próba #${pollAttempts}: Orange Pi odpowiada (200 OK)!`);
+        enterSuccessPhase(res.data);
+      } else if (pollAttempts % 3 === 1) {
+        log(`Próba #${pollAttempts}: czekam na start (${res.err || res.code})…`);
+      }
+    }, 2000);
+  }
+
+  function enterSuccessPhase(data) {
+    phase = 'success';
+    clearTimers();
+    setStepPills(4);
+    const p0 = Array.isArray(data.connected_phones) && data.connected_phones[0];
+    const temp = data.cpu_temp_c != null ? `${Number(data.cpu_temp_c).toFixed(1)} °C` : '—';
+    const panel = document.getElementById('ps-panel');
+    panel.className = 'ps-card success';
+    panel.innerHTML = `
+      <h2 style="margin:0 0 6px;font-size:1.25rem;color:#11572e">✅ Operacja zakończona sukcesem — Orange Pi wstało!</h2>
+      <p style="margin:0;font-size:.92rem;color:#194a2d">
+        Wykryto działające zasilanie, MariaDB oraz serwer WWW. Telefon <code>Stock Clock One</code> automatycznie dosypie ewentualny bufor offline.
+      </p>
+      <div class="ps-pregrid">
+        <div class="ps-kpi"><div class="k">Orange Pi</div><div class="v">🟢 Online</div><div class="s">${data.opi_role_label || data.active_source || '—'}</div></div>
+        <div class="ps-kpi"><div class="k">Temperatura CPU</div><div class="v">${temp}</div><div class="s">Cykl #${data.cycle_count ?? 0}</div></div>
+        <div class="ps-kpi"><div class="k">Telefon</div><div class="v">${p0 ? '🟢 Połączony' : '⏳ Łączy…'}</div><div class="s">${p0 ? `${p0.device_name || ''} · ${p0.battery_pct ?? '?'}%${p0.is_charging ? '⚡' : ''}` : 'Wznowi się w ciągu ~30 s'}</div></div>
+      </div>
+      <div class="ps-note ok">
+        Obserwuj przez pierwszą godzinę temperaturę powerbanka (dotknij obudowy). Jeśli robi się wyraźnie gorący lub resetuje zasilanie — wróć do zwykłego zasilacza 5V/3A.
+      </div>
+      <div class="ps-btn-row">
+        <a class="ps-btn ok" href="/home">← Wróć do panelu głównego</a>
+        <button type="button" class="ps-btn" onclick="location.reload()">Nowa procedura</button>
+      </div>`;
+  }
+
+  function enterFailedPhase() {
+    phase = 'failed';
+    clearTimers();
+    const panel = document.getElementById('ps-panel');
+    panel.className = 'ps-card fail';
+    panel.innerHTML = `
+      <h2 style="margin:0 0 6px;font-size:1.22rem;color:#821c15">⚠️ Orange Pi nie wstało — wróć do poprzedniego źródła zasilania!</h2>
+      <div class="ps-note err">
+        Brak odpowiedzi serwera po zakończeniu odliczania. Najczęstsze przyczyny: <strong>za słaby zasilacz/powerbank</strong>, zbyt cienki lub długi kabel USB, wyłączony port wyjściowy powerbanka albo brak zasilania w gniazdku.
+      </div>
+      <ol class="ps-list">
+        <li>Odepnij nowe zasilanie / powerbank.</li>
+        <li><strong>Wróć do poprzedniego, sprawdzonego zasilacza</strong> (wepnij prosto do Orange Pi).</li>
+        <li>Sprawdź, czy na Orange Pi świecą diody zasilania/sieci, a następnie kliknij poniżej.</li>
+      </ol>
+      <div class="ps-btn-row">
+        <button type="button" class="ps-btn primary" id="ps-retry-btn">↻ Sprawdź ponownie (+${BOOT_SECONDS}s)</button>
+        <a class="ps-btn" href="/home">Wróć do /home</a>
+      </div>`;
+    document.getElementById('ps-retry-btn').onclick = () => {
+      log('Ponawiam sprawdzanie startu Orange Pi (+60 s)…');
+      enterBootPhase(BOOT_SECONDS);
+    };
+  }
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    log('Procedura „Zmiana źródła zasilania” gotowa.');
+    const res = await probeStatus(3000);
+    if (res.ok) {
+      preStatus = res.data;
+      log(`Połączono z Orange Pi (${res.data.active_source}, CPU ${res.data.cpu_temp_c ?? '?'}°C).`);
+    } else {
+      log('Nie udało się odczytać początkowego /api/status.');
+    }
+    renderReady();
+  });
+})();
+</script>
+</body>
+</html>
