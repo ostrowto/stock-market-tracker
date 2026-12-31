@@ -502,7 +502,26 @@
         loadLatestDiag();
       }
     },
+    setSourceControlArmed(on) {
+      const chk = document.getElementById('sf-arm-chk');
+      if (on) {
+        const auth = this.getAuth();
+        if (!auth.is_master) {
+          if (chk) chk.checked = false;
+          sourceControlArmed = false;
+          applySourceControlArmed();
+          this.openLoginModal('Zaloguj się jako Master (#1), aby aktywować sterowanie gromadzeniem danych.');
+          return;
+        }
+      }
+      sourceControlArmed = Boolean(on);
+      if (chk) chk.checked = sourceControlArmed;
+      applySourceControlArmed();
+    },
     async switchCollectorSource(target, deviceId, force) {
+      if (!sourceControlArmed) {
+        return;
+      }
       if (typeof window.switchCollectorSource === 'function' && window.location.pathname === '/home') {
         return window.switchCollectorSource(target, deviceId, force);
       }
@@ -828,10 +847,25 @@
     });
   });
 
+  let sourceControlArmed = false;
+  function applySourceControlArmed() {
+    const wrap = document.getElementById('sf-arm-wrap');
+    const stEl = document.getElementById('sf-arm-state');
+    const grid = document.getElementById('sf-switch-grid');
+    if (wrap) wrap.classList.toggle('is-active', sourceControlArmed);
+    if (stEl) stEl.textContent = sourceControlArmed ? 'Active' : 'Inactive';
+    if (grid) grid.classList.toggle('is-locked', !sourceControlArmed);
+    ['orange_pi', 'pc', 'phone'].forEach(k => {
+      const b = document.getElementById(`sf-sw-${k}`);
+      if (b) b.disabled = !sourceControlArmed;
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     if (window.SMT_I18N) window.SMT_I18N.applyDom();
     renderFooter();
     applyFlowDrawerState();
+    applySourceControlArmed();
     window.addEventListener('smt:lang', renderFooter);
     pollTelemetry();
     loadLatestDiag();

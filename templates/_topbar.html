@@ -54,19 +54,26 @@
       </div>
 
       <div class="smt-flow-grid">
-        <!-- Block 1: Interactive Source Switches -->
+        <!-- Block 1: Interactive Source Switches (safety-locked by default) -->
         <div class="sf-block sf-block-sources">
-          <div class="sf-block-lbl">1 · ŹRÓDŁO ZBIERANIA ({% if auth_is_master %}kliknij, aby przełączyć{% else %}🔒 wymaga Master{% endif %})</div>
-          <div class="sf-switch-grid" role="group" aria-label="Aktywne źródło zbierania">
-            <button type="button" class="sf-sw" id="sf-sw-orange_pi" onclick="SMT_SHELL.switchCollectorSource('orange_pi')" title="{% if auth_is_master %}Orange Pi 24/7{% else %}Wymaga logowania Master (#1){% endif %}">
+          <div class="sf-block-head">
+            <div class="sf-block-lbl">1 · ŹRÓDŁO ZBIERANIA</div>
+            <label class="sf-arm-wrap" id="sf-arm-wrap" data-tip="Aktywuj sterowanie gromadzeniem danych" title="Aktywuj sterowanie gromadzeniem danych">
+              <input type="checkbox" id="sf-arm-chk" aria-label="Aktywuj sterowanie gromadzeniem danych" onchange="SMT_SHELL.setSourceControlArmed(this.checked)">
+              <span class="sf-arm-track"><span class="sf-arm-thumb"></span></span>
+              <span class="sf-arm-state" id="sf-arm-state">Inactive</span>
+            </label>
+          </div>
+          <div class="sf-switch-grid is-locked" id="sf-switch-grid" role="group" aria-label="Aktywne źródło zbierania">
+            <button type="button" class="sf-sw" id="sf-sw-orange_pi" disabled onclick="SMT_SHELL.switchCollectorSource('orange_pi')" title="Orange Pi 24/7 (najpierw aktywuj sterowanie)">
               <span class="sf-sw-top">🍊 Orange Pi</span>
               <span class="sf-sw-sub" id="sf-sw-opi-sub">24/7 · LAN</span>
             </button>
-            <button type="button" class="sf-sw" id="sf-sw-pc" onclick="SMT_SHELL.switchCollectorSource('pc')" title="{% if auth_is_master %}Komputer / laptop{% else %}Wymaga logowania Master (#1){% endif %}">
+            <button type="button" class="sf-sw" id="sf-sw-pc" disabled onclick="SMT_SHELL.switchCollectorSource('pc')" title="Komputer / laptop (najpierw aktywuj sterowanie)">
               <span class="sf-sw-top">💻 Komputer</span>
               <span class="sf-sw-sub" id="sf-sw-pc-sub">Tryb PC</span>
             </button>
-            <button type="button" class="sf-sw" id="sf-sw-phone" onclick="SMT_SHELL.switchCollectorSource('phone')" title="{% if auth_is_master %}Telefon Stock Clock One{% else %}Wymaga logowania Master (#1){% endif %}">
+            <button type="button" class="sf-sw" id="sf-sw-phone" disabled onclick="SMT_SHELL.switchCollectorSource('phone')" title="Telefon Stock Clock One (najpierw aktywuj sterowanie)">
               <span class="sf-sw-top">📱 Telefon</span>
               <span class="sf-sw-sub" id="sf-sw-phone-sub">Brak telefonu</span>
             </button>
