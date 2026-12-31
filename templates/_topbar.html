@@ -16,6 +16,7 @@
         <span class="spin-ico">↻</span> <span class="hide-sm" data-i18n="btn_refresh">Refresh</span>
       </button>
       <button class="smt-bar-btn" type="button" id="smt-logs-btn" onclick="SMT_SHELL.toggleDrawer()" data-i18n="btn_logs">Logs</button>
+      <button class="smt-bar-btn smt-flow-toggle" type="button" id="smt-flow-btn" onclick="SMT_SHELL.toggleFlowDrawer()" title="Przepływ danych, przełączniki źródeł i diagnostyka">⇄ <span class="hide-sm">Flow</span></button>
     </div>
   </div>
 
@@ -34,6 +35,83 @@
       </div>
     </div>
     <div class="smt-drawer-body" id="smt-drawer-body"></div>
+  </div>
+
+  <!-- Collapsible Global System & Data Flow Drawer (always opens BELOW Logs; both can stay open) -->
+  <div class="smt-flow-drawer" id="smt-flow-drawer" aria-label="System i przepływ danych">
+    <div class="smt-flow-inner">
+      <div class="smt-flow-head">
+        <div class="smt-flow-head-left">
+          <span class="smt-flow-title">⇄ Przepływ danych i sterowanie</span>
+          <span class="smt-flow-mode" id="sf-mode-badge">—</span>
+          <span class="smt-flow-sync" id="sf-sync-text"></span>
+        </div>
+        <div class="smt-flow-head-right">
+          <button type="button" class="sf-btn diag" id="sf-diag-run-btn" onclick="SMT_SHELL.runDiagnostics()" title="Uruchom pełną diagnostykę bazy, Synology, Orange Pi i telefonu">🩺 Sprawdź stan</button>
+          <button type="button" class="sf-btn pill" id="sf-diag-badge" onclick="SMT_SHELL.openDiagnosticsModal()" title="Otwórz ostatni raport diagnostyczny i historię">Raport: —</button>
+          <button type="button" class="sf-btn ghost" onclick="SMT_SHELL.toggleFlowDrawer()" title="Zwiń panel Flow">⌃ Zwiń</button>
+        </div>
+      </div>
+
+      <div class="smt-flow-grid">
+        <!-- Block 1: Interactive Source Switches -->
+        <div class="sf-block sf-block-sources">
+          <div class="sf-block-lbl">1 · ŹRÓDŁO ZBIERANIA (kliknij, aby przełączyć)</div>
+          <div class="sf-switch-grid" role="group" aria-label="Aktywne źródło zbierania">
+            <button type="button" class="sf-sw" id="sf-sw-orange_pi" onclick="SMT_SHELL.switchCollectorSource('orange_pi')" title="Orange Pi 24/7">
+              <span class="sf-sw-top">🍊 Orange Pi</span>
+              <span class="sf-sw-sub" id="sf-sw-opi-sub">24/7 · LAN</span>
+            </button>
+            <button type="button" class="sf-sw" id="sf-sw-pc" onclick="SMT_SHELL.switchCollectorSource('pc')" title="Komputer / laptop">
+              <span class="sf-sw-top">💻 Komputer</span>
+              <span class="sf-sw-sub" id="sf-sw-pc-sub">Tryb PC</span>
+            </button>
+            <button type="button" class="sf-sw" id="sf-sw-phone" onclick="SMT_SHELL.switchCollectorSource('phone')" title="Telefon Stock Clock One">
+              <span class="sf-sw-top">📱 Telefon</span>
+              <span class="sf-sw-sub" id="sf-sw-phone-sub">Brak telefonu</span>
+            </button>
+          </div>
+          <div class="sf-phone-strip" id="sf-phone-strip"></div>
+        </div>
+
+        <div class="sf-arrow" aria-hidden="true"><span>LAN / HTTP</span><strong>➜</strong></div>
+
+        <!-- Block 2: MariaDB Live -->
+        <a class="sf-block sf-block-db" href="/synology" title="Otwórz Synology / DB Hub">
+          <div class="sf-block-lbl">2 · MARIADB · LIVE</div>
+          <div class="sf-block-main" id="sf-db-main">—</div>
+          <div class="sf-block-sub" id="sf-db-sub">—</div>
+        </a>
+
+        <div class="sf-arrow" aria-hidden="true"><span>SMB co 1h</span><strong>➜</strong></div>
+
+        <!-- Block 3: Synology DS213j -->
+        <a class="sf-block sf-block-syno" id="sf-syno-card" href="/synology" title="Godzinna kopia Orange Pi → Synology DS213j">
+          <div class="sf-block-lbl">3 · SYNOLOGY DS213J</div>
+          <div class="sf-block-main" id="sf-syno-main">Sprawdzam…</div>
+          <div class="sf-block-sub" id="sf-syno-sub">Kopia co 1h</div>
+        </a>
+
+        <div class="sf-arrow" aria-hidden="true"><span>Auto 1×/dzień</span><strong>➜</strong></div>
+
+        <!-- Block 4: Diagnostics -->
+        <div class="sf-block sf-block-diag" id="sf-diag-card" onclick="SMT_SHELL.openDiagnosticsModal()" role="button" tabindex="0" title="Kliknij, aby zobaczyć pełny raport i różnice od ostatniego testu">
+          <div class="sf-block-lbl">4 · DIAGNOSTYKA</div>
+          <div class="sf-block-main" id="sf-diag-main">Brak testu</div>
+          <div class="sf-block-sub" id="sf-diag-sub">Kliknij „Sprawdź stan”</div>
+        </div>
+      </div>
+
+      <div class="smt-flow-foot">
+        <div class="sf-foot-left" id="sf-today-line">🗄️ Dziś w bazie: —</div>
+        <div class="sf-foot-right">
+          <button type="button" class="sf-btn" onclick="SMT_SHELL.openQrPairModal()">📷 Połącz telefon (QR)</button>
+          <button type="button" class="sf-btn danger" id="sf-shutdown-btn" onclick="SMT_SHELL.startPcShutdownProcedure()" style="display:none">⏻ Zakończ pracę</button>
+          <a class="sf-btn ghost" href="/investor#handover-panel">⚙ Auto-switch</a>
+          <a class="sf-btn ghost" href="/synology">Hub DB →</a>
+        </div>
+      </div>
+    </div>
   </div>
 
   <nav class="smt-nav">

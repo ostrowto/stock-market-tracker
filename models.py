@@ -363,6 +363,24 @@ class SimOrder(Base):
     updated_at = Column(DateTime, nullable=False)
 
 
+class DiagnosticRun(Base):
+    """Persisted system health check snapshots with diff vs previous run."""
+    __tablename__ = "diagnostic_runs"
+    __table_args__ = (
+        Index("ix_diag_runs_ran_at", "ran_at"),
+        Index("ix_diag_runs_trigger", "trigger_type"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    ran_at = Column(DateTime, nullable=False)           # UTC naive
+    trigger_type = Column(String(24), nullable=False)   # manual / auto_daily / script
+    node = Column(String(24), nullable=False, default="pc")
+    overall_status = Column(String(12), nullable=False, default="OK")  # OK / WARN / ERROR
+    summary_text = Column(String(360))
+    snapshot_json = Column(Text, nullable=False, default="{}")
+    diff_json = Column(Text, nullable=False, default="{}")
+
+
 DAX_ISINS = {
     "ADS.DE": "DE000A1EWWW0",   # adidas AG
     "AIR.DE": "NL0000235190",   # Airbus SE

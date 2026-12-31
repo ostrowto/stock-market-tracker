@@ -1151,6 +1151,22 @@ def handle_phone_handshake(payload, client_ip=""):
     profile_slot = payload.get("profile_slot")
     profile_name = str(payload.get("profile_name") or "").strip()[:60]
     ip = str(payload.get("ip") or client_ip or "").strip()[:50]
+    bat_pct = payload.get("battery_pct")
+    if bat_pct is not None:
+        try:
+            bat_pct = max(0, min(100, int(bat_pct)))
+        except Exception:
+            bat_pct = None
+    is_charging = payload.get("is_charging")
+    if is_charging is not None:
+        is_charging = bool(is_charging)
+    power_source = str(payload.get("power_source") or "").strip()[:16] or None
+    bat_temp_c = payload.get("battery_temp_c")
+    if bat_temp_c is not None:
+        try:
+            bat_temp_c = round(float(bat_temp_c), 1)
+        except Exception:
+            bat_temp_c = None
 
     version_ok = proto.split(".")[0] == PROTOCOL_VERSION.split(".")[0]
     log_msg = None
@@ -1180,6 +1196,7 @@ def handle_phone_handshake(payload, client_ip=""):
                 log_msg = f"Telefon {dev_name} ({ip or 'LAN'}) rozłączył PC/NAS"
         else:
             was_known = dev_id in _connected_phones
+            prev_info = _connected_phones.get(dev_id) or {}
             info = {
                 "device_id": dev_id,
                 "device_name": dev_name,
@@ -1196,9 +1213,15 @@ def handle_phone_handshake(payload, client_ip=""):
                 "watchlist_count": watchlist_count,
                 "profile_slot": profile_slot,
                 "profile_name": profile_name,
+                "battery_pct": bat_pct if bat_pct is not None else prev_info.get("battery_pct"),
+                "is_charging": is_charging if is_charging is not None else prev_info.get("is_charging"),
+                "power_source": power_source or prev_info.get("power_source"),
+                "battery_temp_c": bat_temp_c if bat_temp_c is not None else prev_info.get("battery_temp_c"),
                 "last_seen_at": now_utc.isoformat(timespec="seconds") + "Z",
                 "_last_seen_dt": now_utc,
             }
+            if prev_info.get("sync_summary"):
+                info["sync_summary"] = prev_info["sync_summary"]
             _connected_phones[dev_id] = info
             phone_ready = _phone_is_collecting(info)
 

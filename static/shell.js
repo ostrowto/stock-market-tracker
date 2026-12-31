@@ -6,6 +6,12 @@
   let nextCycleMs = null;
   let lastLogIdSeen = null;
   let drawerOpen = false;
+  let flowDrawerOpen = localStorage.getItem('smt_flow_drawer_open') === '1';
+  let lastStatus = null;
+  let lastDiag = null;
+  let diagRunning = false;
+
+  const SRC_NAMES = { orange_pi: 'Orange Pi', pc: 'Komputer', phone: 'Telefon' };
 
   function t(k, fb) { return window.SMT_I18N ? window.SMT_I18N.t(k, fb) : (fb || k); }
   function esc(s) {
@@ -15,6 +21,21 @@
     if (!iso) return '--:--:--';
     try { return new Date(iso).toLocaleTimeString(window.SMT_I18N.getLocale(), { hour12: false }); }
     catch (e) { return iso.slice(11, 19); }
+  }
+  function fmtDateTime(iso) {
+    if (!iso) return '—';
+    try { return new Date(iso).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+    catch (e) { return iso.slice(0, 16).replace('T', ' '); }
+  }
+  function fmtNum(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n.toLocaleString('pl-PL') : '—';
+  }
+  function fmtBat(p) {
+    if (!p || p.battery_pct === null || p.battery_pct === undefined) return '';
+    const chg = p.is_charging ? '⚡' : '';
+    const tmp = (p.battery_temp_c !== null && p.battery_temp_c !== undefined) ? ` ${Number(p.battery_temp_c).toFixed(1)}°C` : '';
+    return `🔋${p.battery_pct}%${chg}${tmp}`;
   }
 
   function renderDrawerLogs() {
@@ -42,6 +63,178 @@
       </div>`).join('');
   }
 
+  function renderFlowDrawer(st) {
+    if (!st) return;
+    const activeSource = st.active_source || (st.phone_active ? 'phone' : (st.collector_node || 'pc'));
+    const collectorNode = st.collector_node || 'pc';
+    const mode = st.energy_mode || (st.phone_active ? 'phone_feeding' : 'server_pull');
+    const phones = Array.isArray(st.connected_phones) ? st.connected_phones : [];
+    const syno = st.synology_backup || {};
+    const today = st.today_stats || {};
+    const storage = st.storage || {};
+
+    // Mode pill + sync summary
+    const modeEl = document.getElementById('sf-mode-badge');
+    if (modeEl) {
+      if (mode === 'phone_feeding') {
+        modeEl.className = 'smt-flow-mode ok';
+        modeEl.textContent = '📱 Telefon zasila · serwer czuwa';
+      } else if (mode === 'standby') {
+        modeEl.className = 'smt-flow-mode warn';
+        modeEl.textContent = `⏸ Czuwanie · zbiera ${SRC_NAMES[activeSource] || activeSource}`;
+      } else if (mode === 'hybrid') {
+        modeEl.className = 'smt-flow-mode warn';
+        modeEl.textContent = '⇄ Hybryda (Telefon + API)';
+      } else {
+        modeEl.className = 'smt-flow-mode ok';
+        modeEl.textContent = activeSource === 'orange_pi' ? '🍊 Orange Pi 24/7' : '💻 Komputer pobiera API';
+      }
+    }
+    const syncEl = document.getElementById('sf-sync-text');
+    if (syncEl) {
+      const parts = [];
+      if (st.cpu_temp_c !== null && st.cpu_temp_c !== undefined) parts.push(`🌡️ CPU: ${Number(st.cpu_temp_c).toFixed(1)}°C`);
+      if (st.last_sync_info && st.last_sync_info.summary) parts.push(`🔄 ${st.last_sync_info.summary}`);
+      syncEl.textContent = parts.join(' · ');
+    }
+
+    // 3-way interactive source switch buttons
+    ['orange_pi', 'pc', 'phone'].forEach(k => {
+      const b = document.getElementById(`sf-sw-${k}`);
+      if (!b) return;
+      b.classList.remove('active', 'opi', 'pc', 'phone');
+      if (activeSource === k) {
+        b.classList.add('active', k === 'orange_pi' ? 'opi' : k);
+      }
+    });
+    const opiSub = document.getElementById('sf-sw-opi-sub');
+    if (opiSub) {
+      const tmp = (collectorNode === 'orange_pi' && st.cpu_temp_c != null) ? `${Number(st.cpu_temp_c).toFixed(0)}°C` : '24/7';
+      opiSub.textContent = activeSource === 'orange_pi' ? `AKTYWNE · ${tmp}` : `${tmp} · czuwa`;
+    }
+    const pcSub = document.getElementById('sf-sw-pc-sub');
+    if (pcSub) {
+      pcSub.textContent = activeSource === 'pc' ? 'AKTYWNE' : 'Przełącz na PC';
+    }
+    const phSub = document.getElementById('sf-sw-phone-sub');
+    if (phSub) {
+      if (phones.length) {
+        const p0 = phones[0];
+        const bt = fmtBat(p0);
+        phSub.textContent = bt ? bt : `${p0.collecting ? 'wysyła' : 'online'}`;
+      } else {
+        phSub.textContent = 'Brak połączenia';
+      }
+    }
+
+    // Phone status chips (model, IP, version, battery, temp)
+    const pStrip = document.getElementById('sf-phone-strip');
+    if (pStrip) {
+      if (phones.length) {
+        pStrip.innerHTML = phones.map(p => {
+          const hot = p.battery_temp_c != null && Number(p.battery_temp_c) >= 40;
+          const cls = hot ? 'sf-phone-chip hot' : (p.collecting ? 'sf-phone-chip ok' : 'sf-phone-chip');
+          const bt = fmtBat(p);
+          return `<span class="${cls}" title="Wersja v${esc(p.app_version || '?')} · ${esc(p.ip || 'LAN')}">📱 ${esc(p.device_name || 'Telefon')} ${bt ? '· ' + esc(bt) : ''} · ${p.collecting ? 'zbiera ✓' : 'gotowy'}</span>`;
+        }).join('');
+      } else {
+        pStrip.innerHTML = `<span style="opacity:.78">Brak aktywnego telefonu — użyj przycisku QR poniżej, aby połączyć.</span>`;
+      }
+    }
+
+    // MariaDB block
+    const dbMain = document.getElementById('sf-db-main');
+    const dbSub = document.getElementById('sf-db-sub');
+    const candlesToday = today.candles_today != null ? today.candles_today : today.total_today;
+    if (dbMain) {
+      dbMain.textContent = candlesToday != null ? `+${fmtNum(candlesToday)} świec dziś` : `${st.active_instruments || 0} sym aktywnych`;
+    }
+    if (dbSub) {
+      const tel = today.from_phone_today != null ? `Tel: ${fmtNum(today.from_phone_today)} · API: ${fmtNum(today.from_pull_today || 0)}` : `Cykl #${st.cycle_count || 0}`;
+      const free = storage.disk_free_gb != null ? ` · ${Number(storage.disk_free_gb).toFixed(0)} GB wolne` : '';
+      dbSub.textContent = tel + free;
+    }
+
+    // Synology block
+    const synoCard = document.getElementById('sf-syno-card');
+    const synoMain = document.getElementById('sf-syno-main');
+    const synoSub = document.getElementById('sf-syno-sub');
+    const sst = syno.state || 'unconfigured';
+    const sCls = sst === 'ok' ? 'ok' : (sst === 'error' ? 'err' : 'warn');
+    if (synoCard) synoCard.className = `sf-block sf-block-syno ${sCls}`;
+    if (synoMain) {
+      if (sst === 'ok' && syno.last_ok_at) {
+        const hhmm = new Date(syno.last_ok_at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+        synoMain.textContent = `✅ OK · ${hhmm}`;
+      } else if (sst === 'error') {
+        synoMain.textContent = '❌ Błąd kopii';
+      } else if (sst === 'warn') {
+        synoMain.textContent = `🟠 Opóźniona`;
+      } else {
+        synoMain.textContent = '🟠 Czeka na SMB';
+      }
+    }
+    if (synoSub) {
+      synoSub.textContent = syno.size_mb ? `${syno.size_mb} MB · co 1h` : (syno.message ? String(syno.message).slice(0, 38) : 'Kopia godzinna');
+    }
+
+    // Bottom today line + dynamic shutdown button
+    const tLine = document.getElementById('sf-today-line');
+    if (tLine) {
+      const tfsObj = today.timeframes_today || today.by_tf;
+      const tfParts = tfsObj
+        ? ['1m', '5m', '15m', '1h'].filter(k => tfsObj[k] != null).map(k => `${k}: ${tfsObj[k]}`).join(' · ')
+        : '';
+      const freeTxt = storage.disk_free_gb != null
+        ? ` | 💾 ${Number(storage.disk_free_gb).toFixed(0)} GB wolne${storage.runway_label ? ' · ' + storage.runway_label : ''}`
+        : '';
+      const archTxt = today.candles_total != null ? ` | Archive: <strong>${fmtNum(today.candles_total)}</strong>` : '';
+      tLine.innerHTML = `🗄️ <strong>Dziś w bazie:</strong> +${fmtNum(candlesToday || 0)} świec${tfParts ? ` (${esc(tfParts)})` : ''} | Tel: <strong>${fmtNum(today.from_phone_today || 0)}</strong> · API: <strong>${fmtNum(today.from_pull_today || 0)}</strong>${archTxt}${esc(freeTxt)}`;
+    }
+    const sdBtn = document.getElementById('sf-shutdown-btn');
+    if (sdBtn) {
+      const hTarget = st.handover_target || (st.orange_pi_url ? 'orange_pi' : 'local');
+      const hLabel = st.handover_target_label || (hTarget === 'phone' ? 'Telefon' : 'Orange Pi');
+      sdBtn.dataset.target = hTarget;
+      sdBtn.dataset.label = hLabel;
+      sdBtn.textContent = hTarget === 'local' ? '⏻ Zamknij serwer laptopa' : `⏻ Zakończ pracę → ${hLabel}`;
+      sdBtn.style.display = (collectorNode === 'pc' && (st.orange_pi_url || hTarget === 'phone')) ? '' : 'none';
+    }
+  }
+
+  function renderDiagSummary(run) {
+    lastDiag = run || null;
+    const badge = document.getElementById('sf-diag-badge');
+    const card = document.getElementById('sf-diag-card');
+    const main = document.getElementById('sf-diag-main');
+    const sub = document.getElementById('sf-diag-sub');
+    if (!run) {
+      if (badge) { badge.className = 'sf-btn pill'; badge.textContent = 'Raport: brak'; }
+      if (card) card.className = 'sf-block sf-block-diag';
+      if (main) main.textContent = 'Brak testu';
+      if (sub) sub.textContent = 'Kliknij „Sprawdź stan”';
+      return;
+    }
+    const st = String(run.overall_status || 'OK').toUpperCase();
+    const cls = st === 'ERROR' ? 'err' : (st === 'WARN' ? 'warn' : 'ok');
+    const icon = st === 'ERROR' ? '❌' : (st === 'WARN' ? '🟠' : '✅');
+    if (badge) {
+      badge.className = `sf-btn pill ${cls}`;
+      badge.textContent = `${icon} ${st} · ${fmtDateTime(run.ran_at)}`;
+    }
+    if (card) card.className = `sf-block sf-block-diag ${cls}`;
+    if (main) main.textContent = `${icon} ${st} · ${fmtDateTime(run.ran_at)}`;
+    const notes = (run.diff && Array.isArray(run.diff.notes) && run.diff.notes[0]) ? run.diff.notes[0] : (run.summary_text || '');
+    if (sub) sub.textContent = notes.slice(0, 56);
+  }
+
+  async function loadLatestDiag() {
+    try {
+      const d = await fetch('/api/diagnostics/latest').then(r => r.json());
+      if (d && d.ok) renderDiagSummary(d.run);
+    } catch (e) {}
+  }
+
   function flashBar() {
     const bar = document.getElementById('smt-livebar');
     if (!bar) return;
@@ -55,6 +248,8 @@
         fetch('/api/status').then(r => r.json()),
         fetch('/api/logs?limit=80').then(r => r.json()),
       ]);
+      lastStatus = st;
+      renderFlowDrawer(st);
 
       const bar = document.getElementById('smt-livebar');
       const led = document.getElementById('smt-led');
@@ -75,8 +270,10 @@
       if (cycleChip) cycleChip.textContent = `${t('live_cycle')} #${st.cycle_count || 0}`;
       if (phoneChip) {
         const ic = st.ingest_count || 0;
-        phoneChip.style.display = ic > 0 ? 'inline-block' : 'none';
-        phoneChip.textContent = `📱 ${t('live_phone')}: ${ic}`;
+        const p0 = Array.isArray(st.connected_phones) && st.connected_phones[0];
+        const bt = p0 && p0.battery_pct != null ? ` · ${p0.battery_pct}%${p0.is_charging ? '⚡' : ''}` : '';
+        phoneChip.style.display = (ic > 0 || p0) ? 'inline-block' : 'none';
+        phoneChip.textContent = `📱 ${t('live_phone')}: ${ic}${bt}`;
       }
       nextCycleMs = st.next_cycle_at ? new Date(st.next_cycle_at).getTime() : null;
 
@@ -114,6 +311,158 @@
     el.textContent = `${t('live_next')} ${s}s`;
   }
 
+  function applyFlowDrawerState() {
+    const fd = document.getElementById('smt-flow-drawer');
+    const fb = document.getElementById('smt-flow-btn');
+    if (fd) fd.classList.toggle('open', flowDrawerOpen);
+    if (fb) fb.classList.toggle('active', flowDrawerOpen);
+  }
+
+  function ensureDiagModal() {
+    let dlg = document.getElementById('smt-diag-modal');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'smt-diag-modal';
+      dlg.className = 'smt-diag-modal';
+      dlg.innerHTML = `
+        <div class="sdm-head">
+          <h3 id="sdm-title">🩺 Raport diagnostyczny systemu</h3>
+          <button type="button" class="sf-btn" onclick="document.getElementById('smt-diag-modal').close()">✕ Zamknij</button>
+        </div>
+        <div class="sdm-body" id="sdm-body">Ładowanie…</div>
+        <div class="sdm-foot">
+          <button type="button" class="sf-btn diag" id="sdm-rerun-btn" onclick="SMT_SHELL.runDiagnostics(true)">🔄 Uruchom ponownie</button>
+          <button type="button" class="sf-btn" onclick="document.getElementById('smt-diag-modal').close()">Zamknij</button>
+        </div>`;
+      dlg.addEventListener('click', ev => { if (ev.target === dlg) dlg.close(); });
+      document.body.appendChild(dlg);
+    }
+    return dlg;
+  }
+
+  function renderDiagModalContent(run, history) {
+    const body = document.getElementById('sdm-body');
+    const title = document.getElementById('sdm-title');
+    if (!body) return;
+    if (!run) {
+      body.innerHTML = `<div class="sdm-sec">Brak zapisanych testów diagnostycznych. Kliknij <strong>Uruchom ponownie</strong>, aby wykonać pierwszy skan i zapisać punkt bazowy w bazie MariaDB.</div>`;
+      return;
+    }
+    const snap = run.snapshot || {};
+    const db = snap.db || {};
+    const btc = snap.btc || {};
+    const syno = snap.synology || {};
+    const opi = snap.orange_pi || {};
+    const phones = Array.isArray(snap.phones) ? snap.phones : [];
+    const inc = snap.incidents || {};
+    const diff = run.diff || {};
+    const st = String(run.overall_status || 'OK').toUpperCase();
+    if (title) {
+      title.innerHTML = `🩺 Raport diagnostyczny <span class="sdm-badge ${esc(st)}">${esc(st)}</span> · ${esc(fmtDateTime(run.ran_at))}`;
+    }
+
+    const phoneHtml = phones.length
+      ? phones.map(p => `<li><strong>${esc(p.device_name || 'Telefon')}</strong> (${esc(p.ip || 'LAN')}, v${esc(p.app_version || '?')}) — ${p.collecting ? 'zbiera ✓' : 'czuwa'} ${fmtBat(p) ? '· ' + esc(fmtBat(p)) : ''}${p.power_source ? ' (' + esc(p.power_source) + ')' : ''}</li>`).join('')
+      : '<li>Brak aktywnie podłączonego telefonu.</li>';
+
+    const diffNotes = Array.isArray(diff.notes) && diff.notes.length
+      ? diff.notes.map(n => `<li>${esc(n)}</li>`).join('')
+      : '<li>Brak istotnych zmian od ostatniego testu.</li>';
+
+    const warnErrList = [
+      ...(Array.isArray(inc.errors) ? inc.errors.map(e => `<li style="color:#a1261c"><strong>BŁĄD:</strong> ${esc(e)}</li>`) : []),
+      ...(Array.isArray(inc.warnings) ? inc.warnings.map(w => `<li style="color:#8a5d07"><strong>UWAGA:</strong> ${esc(w)}</li>`) : []),
+    ].join('');
+
+    const groupsHtml = Array.isArray(inc.top_groups) && inc.top_groups.length
+      ? `<table class="sdm-table"><thead><tr><th>Źródło</th><th>Komunikat</th><th style="text-align:right">Liczba (24h)</th></tr></thead><tbody>` +
+        inc.top_groups.map(g => `<tr><td><strong>${esc(g.source)}</strong></td><td>${esc(g.message)}</td><td style="text-align:right"><strong>${g.count}</strong></td></tr>`).join('') +
+        `</tbody></table>`
+      : `<div style="color:#16522e;font-weight:700">Brak błędów w logach z ostatnich 24h ✓</div>`;
+
+    const histHtml = Array.isArray(history) && history.length
+      ? `<table class="sdm-table"><thead><tr><th>Data</th><th>Tryb</th><th>Status</th><th>Podsumowanie</th></tr></thead><tbody>` +
+        history.map(h => `<tr><td>${esc(fmtDateTime(h.ran_at))}</td><td>${esc(h.trigger_type)}</td><td><span class="sdm-badge ${esc(h.overall_status)}">${esc(h.overall_status)}</span></td><td>${esc(h.summary_text)}</td></tr>`).join('') +
+        `</tbody></table>`
+      : '';
+
+    const dirStats = syno.hourly_dir_stats;
+    const dirInfo = dirStats && dirStats.count != null
+      ? `${dirStats.count} plików · ${dirStats.total_mb} MB`
+      : (syno.size_mb ? `${syno.size_mb} MB` : '—');
+
+    body.innerHTML = `
+      <div class="sdm-grid">
+        <div class="sdm-kpi">
+          <div class="k">MariaDB</div>
+          <div class="v">${fmtNum(db.total_candles || 0)} świec</div>
+          <div class="s">Rozmiar: ${db.size_mb || 0} MB · Wolne: ${db.disk_free_gb ?? '—'} GB</div>
+        </div>
+        <div class="sdm-kpi">
+          <div class="k">BTC-USD (1m · 24/7)</div>
+          <div class="v">${btc.latest_price != null ? fmtNum(btc.latest_price) + ' USD' : '—'}</div>
+          <div class="s">12h: ${btc.last_12h_1m ?? 0} świec · wiek: ${btc.age_seconds != null ? Math.floor(btc.age_seconds / 60) + ' min' : '—'}</div>
+        </div>
+        <div class="sdm-kpi">
+          <div class="k">Synology DS213j</div>
+          <div class="v">${syno.ok ? '✅ OK' : esc(syno.state || '—')}</div>
+          <div class="s">${esc(dirInfo)}${syno.last_ok_at ? ' · ' + fmtTime(syno.last_ok_at) : ''}</div>
+        </div>
+        <div class="sdm-kpi">
+          <div class="k">Orange Pi Zero 3</div>
+          <div class="v">${opi.cpu_temp_c != null ? Number(opi.cpu_temp_c).toFixed(1) + ' °C' : (opi.reachable ? 'Online' : 'Offline')}</div>
+          <div class="s">${opi.ram_used_mb != null ? `RAM: ${opi.ram_used_mb}/${opi.ram_total_mb} MB` : `Cykl #${opi.cycle_count ?? '—'}`}${opi.uptime_hours != null ? ` · up ${opi.uptime_hours}h` : ''}</div>
+        </div>
+      </div>
+
+      <div class="sdm-sec">
+        <h4>📈 Zmiany od ostatniego testu${diff.previous_ran_at ? ' (' + esc(fmtDateTime(diff.previous_ran_at)) + ')' : ''}</h4>
+        <ul class="sdm-list">${diffNotes}</ul>
+      </div>
+
+      ${warnErrList ? `<div class="sdm-sec"><h4>⚠️ Wykryte uwagi / błędy</h4><ul class="sdm-list">${warnErrList}</ul></div>` : ''}
+
+      <div class="sdm-sec">
+        <h4>📱 Telefon(y) Stock Clock One &amp; synchronizacja</h4>
+        <ul class="sdm-list">
+          ${phoneHtml}
+          ${snap.instruments && snap.instruments.sync_summary ? `<li>🔄 ${esc(snap.instruments.sync_summary)}</li>` : ''}
+        </ul>
+      </div>
+
+      <div class="sdm-sec">
+        <h4>🧾 Incydenty z ostatnich 24h (łącznie: ${inc.total_errors_24h || 0})</h4>
+        ${groupsHtml}
+      </div>
+
+      ${histHtml ? `<div class="sdm-sec"><h4>🕒 Historia diagnostyki (ostatnie uruchomienia)</h4>${histHtml}</div>` : ''}
+    `;
+  }
+
+  function ensureGlobalQrModal() {
+    let m = document.getElementById('qr-pair-modal');
+    if (m) return m;
+    m = document.createElement('div');
+    m.id = 'qr-pair-modal';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(20,38,44,.58);display:none;align-items:center;justify-content:center;z-index:9999;padding:16px;';
+    m.onclick = ev => { if (ev.target === m) window.SMT_SHELL.closeQrPairModal(); };
+    m.innerHTML = `
+      <div style="background:#f3fafc;border:2px solid #2b6f7a;border-radius:18px;max-width:410px;width:100%;padding:18px 20px;box-shadow:0 16px 48px rgba(0,0,0,.28);text-align:center;color:#143038">
+        <h3 style="margin:0 0 6px;font-size:1.05rem">📷 Połącz Stock Clock One (kod QR)</h3>
+        <div style="font-size:.78rem;color:#355d68;margin-bottom:10px">Zeskanuj kod w aplikacji <strong>PC/NAS → Skanuj QR</strong> albo aparatem telefonu.</div>
+        <div style="background:#fff;border:1px solid #9bc0ca;border-radius:12px;padding:12px;display:inline-block">
+          <img id="qr-pair-img" src="" alt="QR Pair Code" style="width:220px;height:220px;display:block">
+        </div>
+        <div id="qr-pair-url" style="margin-top:10px;font-family:monospace;font-size:.82rem;font-weight:700;background:#deedf1;padding:6px 10px;border-radius:8px;word-break:break-all">—</div>
+        <div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
+          <button type="button" class="sf-btn diag" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('qr-pair-url').textContent)">Kopiuj adres</button>
+          <button type="button" class="sf-btn" onclick="SMT_SHELL.closeQrPairModal()">Zamknij</button>
+        </div>
+      </div>`;
+    document.body.appendChild(m);
+    return m;
+  }
+
   window.SMT_SHELL = {
     toggleDrawer() {
       drawerOpen = !drawerOpen;
@@ -121,6 +470,110 @@
       const btn = document.getElementById('smt-logs-btn');
       if (d) d.classList.toggle('open', drawerOpen);
       if (btn) btn.textContent = drawerOpen ? `⌃ ${t('btn_hide')}` : `⌄ ${t('btn_logs')}`;
+    },
+    toggleFlowDrawer() {
+      flowDrawerOpen = !flowDrawerOpen;
+      localStorage.setItem('smt_flow_drawer_open', flowDrawerOpen ? '1' : '0');
+      applyFlowDrawerState();
+      if (flowDrawerOpen) {
+        if (lastStatus) renderFlowDrawer(lastStatus);
+        loadLatestDiag();
+      }
+    },
+    async switchCollectorSource(target, deviceId, force) {
+      if (typeof window.switchCollectorSource === 'function' && window.location.pathname === '/home') {
+        return window.switchCollectorSource(target, deviceId, force);
+      }
+      try {
+        const res = await fetch('/api/ingest/switch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target, device_id: deviceId || undefined, force: Boolean(force) }),
+        });
+        const d = await res.json();
+        if (!res.ok) {
+          if (d.needs_confirmation && confirm(`${d.error}\n\nCzy mimo to przełączyć?`)) {
+            return this.switchCollectorSource(target, deviceId, true);
+          }
+          alert(d.error || 'Nie udało się przełączyć źródła.');
+          return;
+        }
+        if (d.collector) {
+          lastStatus = Object.assign({}, lastStatus || {}, d.collector);
+          renderFlowDrawer(lastStatus);
+        }
+        pollTelemetry();
+      } catch (e) {
+        alert('Błąd połączenia z serwerem.');
+      }
+    },
+    async runDiagnostics(keepModalOpen) {
+      if (diagRunning) return;
+      diagRunning = true;
+      const btn = document.getElementById('sf-diag-run-btn');
+      const rBtn = document.getElementById('sdm-rerun-btn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Diagnozuję…'; }
+      if (rBtn) { rBtn.disabled = true; rBtn.textContent = '⏳ Skanuję…'; }
+      try {
+        const res = await fetch('/api/diagnostics/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trigger_type: 'manual' }),
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok) {
+          alert('Błąd diagnostyki: ' + ((d && d.error) || res.status));
+          return;
+        }
+        renderDiagSummary(d.run);
+        if (keepModalOpen || true) {
+          await this.openDiagnosticsModal(d.run);
+        }
+        pollTelemetry();
+      } catch (e) {
+        alert('Błąd połączenia podczas diagnostyki.');
+      } finally {
+        diagRunning = false;
+        if (btn) { btn.disabled = false; btn.textContent = '🩺 Sprawdź stan'; }
+        if (rBtn) { rBtn.disabled = false; rBtn.textContent = '🔄 Uruchom ponownie'; }
+      }
+    },
+    async openDiagnosticsModal(preloadedRun) {
+      const dlg = ensureDiagModal();
+      if (!dlg.open) dlg.showModal();
+      const body = document.getElementById('sdm-body');
+      if (body && !preloadedRun) body.textContent = 'Ładowanie raportu…';
+      try {
+        const [latRes, histRes] = await Promise.all([
+          preloadedRun ? Promise.resolve({ run: preloadedRun }) : fetch('/api/diagnostics/latest').then(r => r.json()),
+          fetch('/api/diagnostics/history?limit=10').then(r => r.json()),
+        ]);
+        const run = preloadedRun || (latRes && latRes.run) || null;
+        if (run) renderDiagSummary(run);
+        renderDiagModalContent(run, (histRes && histRes.runs) || []);
+      } catch (e) {
+        if (body) body.textContent = 'Nie udało się pobrać raportu diagnostycznego.';
+      }
+    },
+    closeQrPairModal() {
+      if (typeof window.closeQrPairModal === 'function') return window.closeQrPairModal();
+      const m = document.getElementById('qr-pair-modal');
+      if (m) m.style.display = 'none';
+    },
+    openQrPairModal() {
+      if (typeof window.openQrPairModal === 'function') return window.openQrPairModal();
+      const m = ensureGlobalQrModal();
+      m.style.display = 'flex';
+      fetch('/api/pair/info').then(r => r.json()).then(d => {
+        const img = document.getElementById('qr-pair-img');
+        const urlEl = document.getElementById('qr-pair-url');
+        if (urlEl) urlEl.textContent = d.server_url || window.location.origin;
+        if (img) img.src = `/api/pair/qr.png?ts=${Date.now()}`;
+      }).catch(() => {});
+    },
+    startPcShutdownProcedure() {
+      if (typeof window.startPcShutdownProcedure === 'function') return window.startPcShutdownProcedure();
+      window.location.href = '/home';
     },
     setLogFilter(f, btnEl) {
       logFilter = f;
@@ -167,7 +620,8 @@
     showHelpKey(key) {
       this.openHelp(t(`help_${key}_t`), t(`help_${key}_b`));
     },
-    refreshNow: pollTelemetry
+    refreshNow: pollTelemetry,
+    refreshDiag: loadLatestDiag
   };
 
   const FOOTER_TXT = {
@@ -215,9 +669,12 @@
   document.addEventListener('DOMContentLoaded', () => {
     if (window.SMT_I18N) window.SMT_I18N.applyDom();
     renderFooter();
+    applyFlowDrawerState();
     window.addEventListener('smt:lang', renderFooter);
     pollTelemetry();
+    loadLatestDiag();
     setInterval(pollTelemetry, 4000);
+    setInterval(loadLatestDiag, 60000);
     setInterval(tickCountdown, 1000);
   });
 })();

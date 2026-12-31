@@ -76,12 +76,19 @@ from pattern_monitor import scan_market_patterns_batch, scan_patterns_backtest, 
 from pattern_alerts import build_pattern_eod_digest, check_new_pattern_alerts, get_pattern_monitor_status
 from zigzag_scanner import scan_zigzag_formations
 from emailer import send_portfolio_summary_email, smtp_status
+from diagnostics import (
+    get_diagnostic_history,
+    get_latest_diagnostic,
+    run_health_check,
+    should_run_auto_daily,
+)
 from models import (
     DAX_ISINS,
     DEFAULT_INSTRUMENTS,
     GLOBAL_BROKERS,
     AppSetting,
     Candle,
+    DiagnosticRun,
     Instrument,
     InvestorPosition,
     InvestorProfile,
@@ -4194,6 +4201,24 @@ def _pattern_monitor_loop():
             pass
 
 
+def _daily_diag_loop():
+    """Run health diagnostics automatically once per day within 10 minutes of startup."""
+    py_time.sleep(180)
+    while True:
+        try:
+            if should_run_auto_daily():
+                res = run_health_check(trigger_type="auto_daily", collector_status_fn=get_collector_status)
+                st = (res or {}).get("overall_status") or "OK"
+                summary = (res or {}).get("summary_text") or "Auto-diagnostyka wykonana"
+                add_log("DIAGNOSTICS", f"Auto-diagnostyka dzienna: {summary}", st if st in ("OK", "ERROR") else "OK", "ok" if st == "OK" else ("err" if st == "ERROR" else "warn"))
+        except Exception as exc:
+            try:
+                add_log("DIAGNOSTICS", f"Błąd auto-diagnostyki: {exc}", "ERROR", "err")
+            except Exception:
+                pass
+        py_time.sleep(3600)
+
+
 def start_background_collector():
     t = threading.Thread(target=collector_loop, name="stock-collector", daemon=True)
     t.start()
@@ -4201,6 +4226,8 @@ def start_background_collector():
     eod.start()
     pm = threading.Thread(target=_pattern_monitor_loop, name="pattern-monitor", daemon=True)
     pm.start()
+    dg = threading.Thread(target=_daily_diag_loop, name="daily-diagnostics", daemon=True)
+    dg.start()
     if COLLECTOR_NODE == "pc" and ORANGE_PI_URL:
         hb = threading.Thread(target=pc_heartbeat_loop, name="pc-heartbeat", daemon=True)
         hb.start()
@@ -4684,6 +4711,37 @@ def api_sim_backtest():
         })
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# System Health Diagnostics API
+# ---------------------------------------------------------------------------
+@app.route("/api/diagnostics/run", methods=["POST"])
+def api_diagnostics_run():
+    body = request.get_json(silent=True) or {}
+    trigger = str(body.get("trigger_type") or "manual").strip()[:32]
+    try:
+        res = run_health_check(trigger_type=trigger, collector_status_fn=get_collector_status)
+        st = (res or {}).get("overall_status") or "OK"
+        add_log("DIAGNOSTICS", f"Diagnostyka ({trigger}): {(res or {}).get('summary_text') or st}", "ERROR" if st == "ERROR" else "OK", "err" if st == "ERROR" else ("warn" if st == "WARN" else "ok"))
+        return jsonify(ok=True, run=res)
+    except Exception as exc:
+        add_log("DIAGNOSTICS", f"Błąd diagnostyki: {exc}", "ERROR", "err")
+        return jsonify(ok=False, error=str(exc)), 500
+
+
+@app.route("/api/diagnostics/latest")
+def api_diagnostics_latest():
+    return jsonify(ok=True, run=get_latest_diagnostic())
+
+
+@app.route("/api/diagnostics/history")
+def api_diagnostics_history():
+    try:
+        limit = max(1, min(50, int(request.args.get("limit") or 15)))
+    except Exception:
+        limit = 15
+    return jsonify(ok=True, runs=get_diagnostic_history(limit=limit))
 
 
 if __name__ == "__main__":

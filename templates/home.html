@@ -173,31 +173,33 @@
     .search-in { min-width:190px; }
     .seg-btn { padding:5px 9px; font-size:.78rem; }
 
-    /* Collapsible & Sticky Top Control Deck */
+    /* Collapsible & Sticky Top Control Deck (Warm Cream / Amber Palette to contrast with cool teal Flow drawer) */
     .smt-deck {
-      background:rgba(247,241,227,.95);
+      background:linear-gradient(180deg, #fcf4e1 0%, #f3e3bf 100%);
       backdrop-filter:blur(6px);
-      border:1px solid var(--line);
+      border:1.5px solid #caa46a;
       border-radius:14px;
       padding:6px 10px 8px;
       margin-bottom:12px;
-      box-shadow:0 4px 16px rgba(63,53,40,.06);
+      box-shadow:0 4px 16px rgba(122,82,48,.1);
       transition:padding .16s ease;
     }
     .smt-deck.is-sticky {
       position:sticky;
       top:52px;
       z-index:22;
-      box-shadow:0 8px 24px rgba(63,53,40,.13);
+      box-shadow:0 8px 24px rgba(122,82,48,.18);
     }
     .smt-deck.collapsed { padding:5px 10px; }
     .smt-deck-bar {
       display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
       font-size:.77rem; margin-bottom:7px;
+      padding-bottom:4px;
+      border-bottom:1px dashed rgba(155,107,67,.3);
     }
-    .smt-deck.collapsed .smt-deck-bar { margin-bottom:0; }
-    .smt-deck-summary { color:var(--muted); display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:600; }
-    .smt-deck-summary strong { color:var(--ink); }
+    .smt-deck.collapsed .smt-deck-bar { margin-bottom:0; padding-bottom:0; border-bottom:0; }
+    .smt-deck-summary { color:#6c4d28; display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:600; }
+    .smt-deck-summary strong { color:#4a2f0f; }
     .smt-deck-actions { display:flex; align-items:center; gap:5px; }
     .deck-btn {
       border:1px solid var(--line); background:var(--card); color:var(--ink);
@@ -388,65 +390,6 @@
     </div>
   </div>
 
-  <!-- Panel 1: System & Data Flow (App / Hardware / DB) -->
-  <div class="smt-deck smt-sys-deck" id="smt-sys-deck">
-    <div class="smt-deck-bar">
-      <div class="smt-deck-summary">
-        <strong>System i przepływ danych</strong>
-        <span id="sys-sum-text">—</span>
-        <span id="deck-prof-badge" style="display:none;background:#e8f3ea;color:#2f7d42;border:1px solid rgba(47,125,66,.35);border-radius:999px;padding:1px 8px;font-size:.71rem;font-weight:700"></span>
-      </div>
-      <div class="smt-deck-actions">
-        <button class="deck-btn" type="button" id="sys-collapse-btn" onclick="toggleSysDeckCollapse()">▾ <span data-i18n="deck_hide">Hide</span></button>
-      </div>
-    </div>
-    <div class="smt-deck-body" id="smt-sys-deck-body">
-  <!-- Compact Collapsible Data Flow Accordion -->
-  <section class="ev-strip" id="ev-strip" aria-label="Data Flow">
-    <div class="ev-head" onclick="toggleFlowAccordion()" role="button" tabindex="0">
-      <div class="ev-head-left">
-        <span class="ev-title">
-          <span>⇄</span>
-          <span data-i18n="ev_title">Data Flow</span>
-        </span>
-        <span class="ev-badge pull" id="ev-mode-badge">Server polling</span>
-        <span class="ev-mini" id="ev-mini-text">—</span>
-      </div>
-      <div class="ev-head-right">
-        <a class="ev-syn-link" href="/synology" onclick="event.stopPropagation()" data-i18n="ev_synology_link">Synology / DB Hub →</a>
-        <span class="ev-chev" aria-hidden="true">▾</span>
-      </div>
-    </div>
-    <div class="ev-body" id="ev-body">
-      <div class="ev-switch-row">
-        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
-          <span class="ev-sw-lbl">Zbiera dane:</span>
-          <div class="ev-src-switch" role="group" aria-label="Aktywne źródło zbierania danych">
-            <button type="button" class="ev-sw-btn" id="ev-sw-orange_pi" onclick="switchCollectorSource('orange_pi')" title="Orange Pi 24/7 (priorytet domyślny)">🍊 Orange Pi</button>
-            <button type="button" class="ev-sw-btn" id="ev-sw-pc" onclick="switchCollectorSource('pc')" title="Komputer / laptop (pozwala Orange Pi odpocząć)">💻 Komputer</button>
-            <button type="button" class="ev-sw-btn" id="ev-sw-phone" onclick="switchCollectorSource('phone')" title="Telefon Stock Clock One">📱 Telefon</button>
-          </div>
-        </div>
-        <a class="ev-syno-pill warn" id="ev-syno-pill" href="/synology" title="Status godzinnej kopii Orange Pi → Synology DS213j">🗄️ DS213j: sprawdzam…</a>
-      </div>
-      <svg class="ev-svg" id="ev-svg" viewBox="0 0 760 66" preserveAspectRatio="xMidYMid meet"></svg>
-      <div class="ev-meta">
-        <span id="ev-meta-text">—</span>
-        <span data-i18n="ev_collapse_hint">Click header to collapse</span>
-      </div>
-      <div class="ev-controls" id="ev-controls">
-        <div class="ev-ctrl-btns" id="ev-phone-info"></div>
-        <div class="ev-ctrl-btns">
-          <button type="button" class="ev-ctrl-btn primary" id="ev-btn-phone" onclick="switchCollectorSource('phone')" style="display:none">📱 Przełącz na telefon</button>
-          <button type="button" class="ev-ctrl-btn warn" id="ev-btn-pc" onclick="switchCollectorSource('pc')" style="display:none">💻 Przełącz na PC</button>
-          <button type="button" class="ev-ctrl-btn" id="ev-btn-shutdown" onclick="startPcShutdownProcedure()" style="display:none;background:#8e221b;border-color:#8e221b;color:#fff" title="Bezpiecznie przekaż lub potwierdź aktywne zbieranie na dostępnym urządzeniu przed wyłączeniem laptopa">⏻ Zakończ pracę</button>
-          <button type="button" class="ev-ctrl-btn" onclick="openQrPairModal()">📷 Połącz telefon (QR)</button>
-          <a class="ev-ctrl-btn" href="/investor#handover-panel" style="text-decoration:none">⚙ Auto-switch</a>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- Safe Handover Prompt Banner (appears when a logged-in phone enables PC/NAS) -->
   <section class="handover-banner" id="handover-banner" role="alert">
     <div>
@@ -472,19 +415,13 @@
     </div>
   </section>
 
-  <a class="db-today-pill" id="db-today-pill" href="/synology" style="margin-bottom:0">
-    <span>🗄️ <strong data-i18n="today_db_lbl">Saved Today</strong>:</span>
-    <span id="db-today-text">—</span>
-  </a>
-    </div>
-  </div>
-
   <!-- Panel 2: Markets & View Filters (Exchanges / Layout / Simulation) -->
   <div class="smt-deck" id="smt-deck">
     <div class="smt-deck-bar">
       <div class="smt-deck-summary" id="smt-deck-summary">
         <strong>Filtry giełdowe i widok</strong>
         <span id="deck-sum-text">—</span>
+        <span id="deck-prof-badge" style="display:none;background:#e8f3ea;color:#2f7d42;border:1px solid rgba(47,125,66,.35);border-radius:999px;padding:1px 8px;font-size:.71rem;font-weight:700"></span>
       </div>
       <div class="smt-deck-actions">
         <button class="deck-btn" type="button" id="deck-sticky-btn" onclick="toggleDeckSticky()" title="Pin controls while scrolling">📌 <span data-i18n="deck_sticky">Sticky</span></button>
@@ -716,13 +653,44 @@ function escFlow(t) {
 }
 
 function renderEvFlow(collector) {
+  const c = collector || {};
+  const activeSource = c.active_source || (c.phone_active ? 'phone' : (c.collector_node || 'pc'));
   const strip = document.getElementById('ev-strip');
+  if (!strip) {
+    // Global Flow drawer now owns the block diagram; keep home handover banners live.
+    const pchb = document.getElementById('pc-handover-banner');
+    if (pchb) {
+      const ppc = c.pending_pc_switch || null;
+      if (ppc && activeSource === 'orange_pi' && !c.pc_shutting_down) {
+        const pt = document.getElementById('pchb-title');
+        if (pt) pt.textContent = `💻 Wykryto laptop ${ppc.hostname || 'Komputer'} (${ppc.ip || 'LAN'}) — przejąć zbieranie na laptop?`;
+        pchb.classList.add('open');
+      } else {
+        pchb.classList.remove('open');
+      }
+    }
+    const hb = document.getElementById('handover-banner');
+    if (hb) {
+      const pending = c.pending_switch || null;
+      if (pending && activeSource !== 'phone') {
+        const pName = `${pending.device_name || 'Stock Clock One'}${pending.ip ? ' (' + pending.ip + ')' : ''}`;
+        const ht = document.getElementById('hb-title');
+        const hs = document.getElementById('hb-sub');
+        if (ht) ht.textContent = `📱 Telefon ${pName} włączył tryb PC/NAS — przełączyć zbieranie danych?`;
+        if (hs) hs.textContent = `${pending.collecting ? '✅ Telefon potwierdził świeże dane.' : '⏳ Czeka na świeże notowania.'} • Obserwowane: ${pending.monitored_count || 0}/${pending.watchlist_count || 0}`;
+        hb.dataset.deviceId = pending.device_id || '';
+        hb.dataset.collecting = pending.collecting ? '1' : '0';
+        hb.classList.add('open');
+      } else {
+        hb.classList.remove('open');
+      }
+    }
+    return;
+  }
   if (localStorage.getItem('smt_flow_open') === '1') {
     strip.classList.add('open');
   }
-  const c = collector || {};
   const mode = c.energy_mode || (c.phone_active ? 'phone_feeding' : 'server_pull');
-  const activeSource = c.active_source || (c.phone_active ? 'phone' : (c.collector_node || 'pc'));
   const collectorNode = c.collector_node || 'pc';
   const syno = c.synology_backup || {};
   const phones = Array.isArray(c.connected_phones) ? c.connected_phones : [];
@@ -1539,7 +1507,8 @@ async function loadTodayDbStats() {
     const s = await res.json();
     window._lastTodayStats = s;
     const tfs = s.timeframes_today || {};
-    document.getElementById('db-today-text').innerHTML =
+    const dbEl = document.getElementById('db-today-text');
+    if (dbEl) dbEl.innerHTML =
       `<strong>+${Number(s.candles_today || 0).toLocaleString()}</strong> ${t('today_db_candles')} ` +
       `(1m: ${tfs['1m'] || 0} · 5m: ${tfs['5m'] || 0} · 15m: ${tfs['15m'] || 0} · 1h: ${tfs['1h'] || 0})` +
       ` <span class="db-today-sep">|</span> ${t('today_db_phone')}: <strong>${s.from_phone_today || 0}</strong> · ${t('today_db_pull')}: <strong>${s.from_pull_today || 0}</strong>` +
@@ -1966,7 +1935,7 @@ async function startPcShutdownProcedure() {
   const timer = document.getElementById('sd-timer');
   const details = document.getElementById('sd-details');
   const exitBtn = document.getElementById('sd-exit-btn');
-  const btnEl = document.getElementById('ev-btn-shutdown');
+  const btnEl = document.getElementById('sf-shutdown-btn') || document.getElementById('ev-btn-shutdown');
   const chosenTarget = (btnEl && btnEl.dataset.target) || 'auto';
   const chosenLabel = (btnEl && btnEl.dataset.label) || (chosenTarget === 'phone' ? 'Telefon' : 'Orange Pi');
   const isPhone = chosenTarget === 'phone';
