@@ -996,6 +996,10 @@ def run_collection_cycle():
             collector_status["next_cycle_at"] = (now_utc + timedelta(seconds=REFRESH_SECONDS)).isoformat(timespec="seconds") + "Z"
         return
 
+    # Check phone / PC timeouts even when no browser is polling /api/status
+    _check_auto_fallback_to_pc()
+    _check_auto_fallback_from_pc()
+
     with _status_lock:
         _load_control_state_locked(force=True)
         active_src = _control_state.get("active_source", COLLECTOR_NODE)
