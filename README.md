@@ -127,6 +127,24 @@ python tests/smoke_test.py
 
 ---
 
+## How to Close Safely — Your System Still Works
+
+When running a multi-device 24/7 setup (**Orange Pi + Phone + optional Synology NAS**), check whether you are viewing the **Orange Pi** server or running a **local PC** instance (visible in the **`⇄ Flow`** drawer):
+
+| Device | Role in 24/7 Setup | What Happens When You Turn Off Your PC? |
+| --- | --- | --- |
+| **Laptop / PC** | Browser monitor (or temporary server only when `start.bat` is running) | If browsing `http://<orange-pi>:5050`, turn off your PC normally — no clicks needed. |
+| **Phone (`Stock Clock One`)** | Pushes live quotes over Wi-Fi (`/api/ingest`) | Keeps collecting 24/7. *(If plugged into PC USB, move it to a wall charger first.)* |
+| **Orange Pi** | **Always-on relay node** (receives phone data, writes MariaDB, serves UI, runs backups) | Keeps running 24/7; with `auto_switch` enabled, automatically takes over polling if the phone goes offline. |
+| **Synology NAS** | Hourly SMB backup (every hour at `:05`) | Keeps running unchanged. |
+
+### Simple Rule
+- **Browsing Orange Pi (`http://<orange-pi>:5050`) with `Phone` or `Orange Pi` active:** your PC is only a display. **Close the browser and shut down the PC — nothing to click.**
+- **Running locally on your laptop (`http://127.0.0.1:5050`) with `PC` active:** before shutting down, open **`⇄ Flow`** and click **`⏻ End Work / Zakończ pracę`** so collection hands off cleanly to your phone or Orange Pi.
+- **Accidental-click protection:** the source switch panel starts in **`Inactive`** (locked) mode on every page load. Flip the safety switch to **`Active`** (requires **`Master #1`** login, remembered for 30 days) before changing the active source.
+
+---
+
 ## Educational Disclaimer, License & Credits
 
 Strictly for **educational, research, and personal software engineering purposes** — **not financial advice**. Upstream market data depends on public portals (`Yahoo Finance`, `TradingView`, `Deutsche Börse / Xetra`, `onvista`) — see `/legal` inside the app for summaries and official links.

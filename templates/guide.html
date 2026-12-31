@@ -79,6 +79,7 @@
     <h1 data-i18n="guide_title">User Guide & How Everything Works</h1>
     <div class="sub" data-i18n="guide_sub">Pełne wyjaśnienie paska na żywo, panelu Flow, diagnostyki, Stock Clock z kalendarzem giełd, kamer giełdowych, menu oraz modułów ilościowych (A–D).</div>
     <nav class="toc" aria-label="Spis treści poradnika">
+      <a href="#safe-close">⏻ How to close safely</a>
       <a href="#cycle">🟢 Cycle #N</a>
       <a href="#flow">⇄ Panel Flow i kolory</a>
       <a href="#diagnostics">🩺 Diagnostyka i testy</a>
@@ -91,6 +92,51 @@
       <a href="#stock-scanner">📱 Stock Scanner</a>
     </nav>
   </div>
+
+  <!-- HOW TO CLOSE SAFELY — YOUR SYSTEM STILL WORKS -->
+  <section class="panel" id="safe-close">
+    <h2>⏻ <span>How to Close Safely — Your System Still Works (Jak bezpiecznie wyłączyć komputer)</span></h2>
+    <p>Zanim wyłączysz laptopa/PC, sprawdź tylko, <strong>czy serwer działa teraz na komputerze czy na Orange Pi</strong> (widoczne w pasku górnym i w panelu <code>⇄ Flow</code>).</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Urządzenie</th>
+          <th>Rola w układzie 24/7</th>
+          <th>Co dzieje się po wyłączeniu komputera?</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Laptop / PC</strong></td>
+          <td>Przeglądarka (monitor) — lub tymczasowy serwer tylko gdy uruchomisz <code>start.bat</code></td>
+          <td>Gdy korzystasz ze strony z Orange Pi (<code>http://&lt;orange-pi&gt;:5050</code>), wyłączasz komputer normalnie bez klikania.</td>
+        </tr>
+        <tr>
+          <td><strong>Telefon (Stock Clock One)</strong></td>
+          <td>Wysyła notowania po Wi-Fi (<code>/api/ingest</code>)</td>
+          <td>Działa dalej 24/7. <strong>Uwaga:</strong> jeśli telefon ładuje się z USB komputera, przepnij go do ładowarki ściennej!</td>
+        </tr>
+        <tr>
+          <td><strong>Orange Pi</strong></td>
+          <td><strong>Włączony węzeł (pośredniczy)</strong>: przyjmuje dane z telefonu, zapisuje do MariaDB, serwuje panel WWW i robi backup</td>
+          <td>Działa dalej 24/7; z włączonym <code>auto_switch</code> sam przejmie zbieranie, gdyby telefon zniknął z sieci.</td>
+        </tr>
+        <tr>
+          <td><strong>Synology DS213j</strong></td>
+          <td>Godzinna kopia zapasowa SMB (co 1 h o <code>:05</code>)</td>
+          <td>Działa dalej bez zmian.</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      <strong>Prosta zasada na co dzień (Simple Rule):</strong>
+      <ul style="margin:6px 0 0;padding-left:18px">
+        <li><strong>Gdy otwierasz adres Orange Pi (<code>http://&lt;orange-pi&gt;:5050</code>)</strong> i w <code>⇄ Flow</code> aktywny jest <strong><code>Telefon</code></strong> lub <strong><code>Orange Pi</code></strong> → komputer jest tylko monitorem. <strong>Po prostu zamykasz przeglądarkę i wyłączasz PC — w nic nie klikasz.</strong></li>
+        <li><strong>Gdy uruchomiłeś lokalną aplikację na laptopie (<code>127.0.0.1:5050</code>)</strong> i w <code>⇄ Flow</code> aktywne źródło to <strong><code>Komputer</code></strong> → przed wyłączeniem PC kliknij czerwony przycisk <strong><code>⏻ Zakończ pracę</code></strong> w panelu <code>⇄ Flow</code>, aby bezpiecznie przekazać zbieranie na telefon lub Orange Pi.</li>
+        <li><strong>Zabezpieczenie przed przypadkowym kliknięciem:</strong> przełącznik w bloku <em>1 · Źródło zbierania</em> domyślnie startuje w stanie <strong><code>Inactive</code></strong> (zablokowany). Dopiero po włączeniu na <strong><code>Active</code></strong> (wymaga sesji <code>Master #1</code>) przyciski źródeł reagują na kliknięcie.</li>
+      </ul>
+    </div>
+  </section>
 
   <!-- CYCLE #N & LIVE TOP BAR -->
   <section class="panel" id="cycle">
