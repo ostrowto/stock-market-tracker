@@ -25,6 +25,7 @@ from analytics import (
 from collector import (
     add_log,
     collector_loop,
+    detect_power_loss_on_startup,
     dismiss_pc_switch_prompt,
     dismiss_switch_prompt,
     get_collector_status,
@@ -35,6 +36,7 @@ from collector import (
     ingest_quotes_from_phone,
     initiate_pc_shutdown_handover,
     invalidate_backfill,
+    mark_clean_power_shutdown,
     pc_heartbeat_loop,
     refresh_all_instruments_now,
     refresh_single_instrument_now,
@@ -5015,8 +5017,24 @@ def api_system_power_swap_complete(run_id):
 
 
 if __name__ == "__main__":
+    import signal as _signal
     _ensure_safe_stdio()
     init_database(seed_defaults=True)
+    detect_power_loss_on_startup()
+
+    def _on_clean_stop(signum, _frame):
+        try:
+            mark_clean_power_shutdown(reason=f"signal-{signum}")
+        finally:
+            raise SystemExit(0)
+
+    for _sig in (getattr(_signal, "SIGTERM", None), getattr(_signal, "SIGINT", None)):
+        if _sig is not None:
+            try:
+                _signal.signal(_sig, _on_clean_stop)
+            except Exception:
+                pass
+
     start_background_collector()
     try:
         from waitress import serve

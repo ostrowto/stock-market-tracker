@@ -149,6 +149,7 @@
     .ps-pill.success { background: #d5f2e0; color: #135b30; }
     .ps-pill.failed { background: #fbdcd9; color: #851e16; }
     .ps-pill.started { background: #faecc6; color: #6c4d00; }
+    .ps-pill.outage { background: #ffdfdc; color: #8c160e; border: 1px solid #d96b63; }
     .ps-pill.note { background: #dfeaf3; color: #1f4d70; }
   </style>
 </head>
@@ -350,6 +351,7 @@
   function statusLabel(st) {
     if (st === 'success') return '✅ Sukces';
     if (st === 'failed') return '⚠️ Błąd / powrót';
+    if (st === 'outage') return '⚡ Awaria zasilania';
     if (st === 'started') return '⏳ W toku';
     return 'ℹ Notatka';
   }
@@ -383,7 +385,7 @@
 
         const stTd = document.createElement('td');
         const pill = document.createElement('span');
-        const stVal = ['success', 'failed', 'started', 'note'].includes(row.status) ? row.status : 'note';
+        const stVal = ['success', 'failed', 'outage', 'started', 'note'].includes(row.status) ? row.status : 'note';
         pill.className = `ps-pill ${stVal}`;
         pill.textContent = statusLabel(stVal);
         stTd.appendChild(pill);
@@ -392,7 +394,10 @@
         const tb = row.cpu_temp_before_c != null ? `${Number(row.cpu_temp_before_c).toFixed(1)}°C` : '—';
         const ta = row.cpu_temp_after_c != null ? `${Number(row.cpu_temp_after_c).toFixed(1)}°C` : '—';
         tr.appendChild(td(`${tb} → ${ta}`));
-        tr.appendChild(td(row.boot_seconds != null ? `${row.boot_seconds} s` : '—'));
+        const durTxt = row.boot_seconds != null
+          ? (stVal === 'outage' ? `przerwa ~${row.boot_seconds} s` : `${row.boot_seconds} s`)
+          : '—';
+        tr.appendChild(td(durTxt));
         tr.appendChild(td(row.notes || '—'));
         tr.appendChild(td(row.actor || '—'));
         tbody.appendChild(tr);

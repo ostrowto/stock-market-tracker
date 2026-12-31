@@ -24,7 +24,7 @@ from market_data import (
     fetch_tradingview_batch,
     fetch_yahoo_candles,
 )
-from models import AppSetting, Candle, Instrument, Log, SessionLocal, apply_retention_policy
+from models import AppSetting, Candle, Instrument, Log, PowerSwapRun, SessionLocal, apply_retention_policy
 from time_reference import cached_google_utc, get_google_reference
 
 PROTOCOL_VERSION = "1.0"
@@ -664,11 +664,11 @@ def ingest_quotes_from_phone(items):
                         )
 
                 rollup_higher_timeframes(db, inst, bucket, ingest_origin="stockclockone")
+                db.commit()
                 accepted += 1
             except Exception as exc:
+                db.rollback()
                 errors.append(str(exc))
-
-        db.commit()
     except Exception:
         db.rollback()
         raise
@@ -2230,10 +2230,176 @@ def get_collector_status():
     return snap
 
 
+_POWER_STATE_PATH = BASE_DIR / "logs" / ".power_state.json"
+_POWER_HB_LOCK = threading.Lock()
+_last_power_hb_ts = 0.0
+
+
+def _read_boot_id():
+    try:
+        with open("/proc/sys/kernel/random/boot_id", "r", encoding="utf-8") as fh:
+            return fh.read().strip()
+    except Exception:
+        return ""
+
+
+def _read_host_cpu_temp_c():
+    for z_idx in (2, 0, 1, 3):
+        p = f"/sys/class/thermal/thermal_zone{z_idx}/temp"
+        try:
+            with open(p, "r", encoding="utf-8") as fh:
+                v = float(fh.read().strip())
+                if v > 1000:
+                    v /= 1000.0
+                if 5.0 <= v <= 125.0:
+                    return round(v, 1)
+        except Exception:
+            continue
+    return None
+
+
+def _load_power_state():
+    try:
+        if _POWER_STATE_PATH.exists():
+            data = json.loads(_POWER_STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _write_power_state(state):
+    try:
+        _POWER_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _POWER_STATE_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_POWER_STATE_PATH)
+    except Exception:
+        pass
+
+
+def touch_power_heartbeat(force=False):
+    global _last_power_hb_ts
+    boot_id = _read_boot_id()
+    if not boot_id:
+        return
+    now_mono = datetime.now(timezone.utc).timestamp()
+    with _POWER_HB_LOCK:
+        if not force and (now_mono - _last_power_hb_ts) < 60.0:
+            return
+        _last_power_hb_ts = now_mono
+        st = _load_power_state()
+        st["boot_id"] = boot_id
+        st["last_alive_utc"] = utc_now_naive().isoformat(timespec="seconds") + "Z"
+        _write_power_state(st)
+
+
+def mark_clean_power_shutdown(reason="signal"):
+    boot_id = _read_boot_id()
+    if not boot_id:
+        return
+    with _POWER_HB_LOCK:
+        st = _load_power_state()
+        st["boot_id"] = boot_id
+        st["clean_shutdown_boot_id"] = boot_id
+        st["clean_shutdown_reason"] = reason
+        st["last_alive_utc"] = utc_now_naive().isoformat(timespec="seconds") + "Z"
+        _write_power_state(st)
+
+
+def detect_power_loss_on_startup():
+    """Detect unexpected host reboot / power cut by comparing Linux boot_id with persisted heartbeat."""
+    cur_boot_id = _read_boot_id()
+    if not cur_boot_id:
+        return None
+    now_utc = utc_now_naive()
+    prev = _load_power_state()
+    prev_boot_id = str(prev.get("boot_id") or "").strip()
+    outage_row_id = None
+
+    if prev_boot_id and prev_boot_id != cur_boot_id:
+        is_clean = str(prev.get("clean_shutdown_boot_id") or "").strip() == prev_boot_id
+        prev_alive = None
+        raw_alive = str(prev.get("last_alive_utc") or "").strip().rstrip("Z")
+        if raw_alive:
+            try:
+                prev_alive = datetime.fromisoformat(raw_alive)
+            except Exception:
+                prev_alive = None
+
+        planned_swap = False
+        db = SessionLocal()
+        try:
+            if prev_alive:
+                win_start = prev_alive - timedelta(minutes=15)
+                win_end = now_utc + timedelta(minutes=2)
+                planned = (
+                    db.query(PowerSwapRun)
+                    .filter(
+                        PowerSwapRun.status.in_(("started", "success")),
+                        PowerSwapRun.started_at >= win_start,
+                        PowerSwapRun.started_at <= win_end,
+                    )
+                    .first()
+                )
+                planned_swap = bool(planned)
+
+            if not is_clean and not planned_swap:
+                nonce = f"outage-{prev_boot_id.replace('-', '')[:12]}"
+                existing = db.query(PowerSwapRun).filter(PowerSwapRun.nonce == nonce).first()
+                if not existing:
+                    downtime_sec = None
+                    if prev_alive:
+                        downtime_sec = max(0, int((now_utc - prev_alive).total_seconds()))
+                    cpu_temp = _read_host_cpu_temp_c()
+                    last_txt = prev_alive.isoformat(timespec="seconds") + "Z" if prev_alive else "nieznany"
+                    dur_txt = f"{downtime_sec} s" if downtime_sec is not None else "nieznana"
+                    note = (
+                        f"AWARIA ZASILANIA: wykryto nagłe odcięcie prądu (zmiana boot_id bez czystego zamknięcia). "
+                        f"Ostatni ślad pracy: {last_txt}, szacowana przerwa: {dur_txt}."
+                    )
+                    row = PowerSwapRun(
+                        nonce=nonce,
+                        actor="AUTO-WATCHDOG",
+                        started_at=prev_alive or now_utc,
+                        recovered_at=now_utc,
+                        status="outage",
+                        cpu_temp_after_c=cpu_temp,
+                        boot_seconds=downtime_sec,
+                        notes=note,
+                    )
+                    db.add(row)
+                    db.commit()
+                    outage_row_id = row.id
+                    add_log(
+                        "POWER_LOSS",
+                        f"⚡ AWARIA ZASILANIA! Wykryto nagły zanik prądu (przerwa ~{dur_txt}, ostatni ślad: {last_txt}). "
+                        f"Zapisano w power_swap_runs #{row.id}.",
+                        "ERROR",
+                        "err",
+                    )
+        except Exception as exc:
+            db.rollback()
+            add_log("POWER_LOSS", f"Błąd detektora awarii zasilania: {exc}", "ERROR", "err")
+        finally:
+            db.close()
+
+    with _POWER_HB_LOCK:
+        _write_power_state({
+            "boot_id": cur_boot_id,
+            "last_alive_utc": now_utc.isoformat(timespec="seconds") + "Z",
+            "clean_shutdown_boot_id": None,
+            "clean_shutdown_reason": None,
+        })
+    return outage_row_id
+
+
 def collector_loop():
     add_log("System", f"Start kolektora (tryb={COLLECTOR_MODE}, cykl={REFRESH_SECONDS}s)", "OK")
     while True:
         try:
+            touch_power_heartbeat()
             run_collection_cycle()
         except Exception as exc:
             with _status_lock:
