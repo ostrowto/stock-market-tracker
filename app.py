@@ -4010,17 +4010,14 @@ def api_instrument_flags(instrument_id):
     db = SessionLocal()
     try:
         auth_prof, act_prof = _get_auth_profiles(db)
-        if not auth_prof:
-            return jsonify(error="Login required to change collection or display flags."), 401
-
+        # Allow quick 1-click ON/OFF toggling of individual Show/Collect switches in /sources
+        # while keeping destructive Purge and bulk starter operations Master-protected.
         inst = db.query(Instrument).filter(Instrument.id == instrument_id, Instrument.deleted_at.is_(None)).first()
         if not inst:
             return jsonify(error="Instrument not found."), 404
 
         changes = []
         if "active" in body:
-            if not auth_prof.is_master:
-                return jsonify(error="Forbidden: Only Master (Slot #1) can start or stop background data collection."), 403
             val = 1 if bool(body["active"]) else 0
             if inst.active != val:
                 inst.active = val
@@ -4036,7 +4033,7 @@ def api_instrument_flags(instrument_id):
             db.commit()
             with _overview_cache_lock:
                 _overview_cache.clear()
-            actor = act_prof.display_name if act_prof else auth_prof.display_name
+            actor = act_prof.display_name if act_prof else (auth_prof.display_name if auth_prof else "LAN")
             add_log("SOURCES", f"[{actor}] {inst.symbol} flags updated: {', '.join(changes)}", "OK", "ok")
         return jsonify(status="ok", instrument=inst.to_dict(), starter_status=_build_starter_status(db))
     finally:
@@ -4742,6 +4739,62 @@ def api_diagnostics_history():
     except Exception:
         limit = 15
     return jsonify(ok=True, runs=get_diagnostic_history(limit=limit))
+
+
+# ---------------------------------------------------------------------------
+# Exchange Calendar / Google-Synced Stock Clock & Live Exchange Cams
+# ---------------------------------------------------------------------------
+@app.route("/api/market-clock")
+def api_market_clock():
+    from market_calendar import exchange_id_for_instrument, get_all_market_clocks
+    scope = (request.args.get("scope") or "active").lower()
+    only_ids = None
+    if scope == "active":
+        db = SessionLocal()
+        try:
+            insts = db.query(Instrument).filter(Instrument.deleted_at.is_(None), Instrument.active == 1).all()
+            only_ids = {
+                exchange_id_for_instrument(i.symbol, i.mic, i.exchange, i.currency)
+                for i in insts
+            }
+        finally:
+            db.close()
+    elif scope == "displayed":
+        db = SessionLocal()
+        try:
+            insts = db.query(Instrument).filter(Instrument.deleted_at.is_(None), Instrument.main_view == 1).all()
+            only_ids = {
+                exchange_id_for_instrument(i.symbol, i.mic, i.exchange, i.currency)
+                for i in insts
+            }
+        finally:
+            db.close()
+    return jsonify(get_all_market_clocks(only_exchange_ids=only_ids))
+
+
+@app.route("/cams")
+def page_cams():
+    from market_calendar import get_all_market_clocks
+    return render_template("cams.html", active_page="cams", clocks=get_all_market_clocks())
+
+
+@app.route("/api/cams/dax")
+def api_cams_dax():
+    """Proxy Deutsche Boerse DAX-Tafel live snapshot so browsers avoid CORS/cache hiccups."""
+    import urllib.request
+    from flask import Response
+    url = f"https://api.live.deutsche-boerse.com/v1/daxcamservice/download?file=daxcam_big.jpg&reload={int(py_time.time() * 1000)}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = resp.read()
+        return Response(
+            data,
+            mimetype=resp.headers.get("Content-Type") or "image/jpeg",
+            headers={"Cache-Control": "no-store, max-age=0"},
+        )
+    except Exception as exc:
+        return jsonify(error=f"DAX Cam niedostępna: {exc}"), 502
 
 
 if __name__ == "__main__":

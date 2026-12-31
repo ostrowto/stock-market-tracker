@@ -375,6 +375,60 @@
 
     .foot { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:.74rem; color:var(--muted); border-top:1px dashed var(--line); padding-top:8px; }
     .empty { background:var(--soft); border:1px solid var(--line); border-radius:14px; padding:28px; text-align:center; color:var(--muted); grid-column:1/-1; }
+
+    /* Live Google-Synced Stock Clock Panel (above Market Filters) */
+    .sc-panel {
+      background:linear-gradient(135deg,#1d2633 0%,#263244 100%);
+      color:#edf3fa;
+      border:1.5px solid #445873;
+      border-radius:14px;
+      padding:8px 12px 10px;
+      margin-bottom:11px;
+      box-shadow:0 4px 16px rgba(20,30,44,.16);
+    }
+    .sc-panel.collapsed { padding:6px 12px; }
+    .sc-head {
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+      font-size:.76rem; margin-bottom:8px;
+    }
+    .sc-panel.collapsed .sc-head { margin-bottom:0; }
+    .sc-head-left, .sc-head-right { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+    .sc-title { font-weight:900; font-size:.82rem; color:#fff; letter-spacing:.01em; }
+    .sc-sync {
+      font-size:.69rem; font-weight:700; padding:2px 8px; border-radius:999px;
+      background:rgba(91,224,124,.15); color:#8ff2a8; border:1px solid rgba(91,224,124,.35);
+    }
+    .sc-sync.local { background:rgba(244,193,82,.15); color:#f7d582; border-color:rgba(244,193,82,.35); }
+    .sc-btn {
+      border:1px solid #597294; background:rgba(255,255,255,.08); color:#e9f1fa;
+      border-radius:7px; padding:2px 8px; font-size:.71rem; font-weight:700; cursor:pointer; text-decoration:none;
+    }
+    .sc-btn:hover { background:rgba(255,255,255,.16); border-color:#8cb4e6; }
+    .sc-grid {
+      display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:7px;
+    }
+    .sc-panel.collapsed .sc-grid { display:none; }
+    .sc-card {
+      background:rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.13);
+      border-radius:10px;
+      padding:7px 9px;
+      display:flex; flex-direction:column; gap:2px;
+      transition:border-color .14s ease, background .14s ease;
+    }
+    .sc-card.OPEN { border-color:rgba(91,224,124,.55); background:rgba(47,125,66,.22); }
+    .sc-card.PRE, .sc-card.POST { border-color:rgba(114,213,255,.45); background:rgba(36,92,130,.24); }
+    .sc-card.HOLIDAY { border-color:rgba(242,116,105,.5); background:rgba(155,50,42,.22); }
+    .sc-card.BREAK { border-color:rgba(244,193,82,.45); background:rgba(145,105,22,.22); }
+    .sc-top { display:flex; align-items:center; justify-content:space-between; gap:4px; font-size:.71rem; font-weight:800; color:#dce8f5; }
+    .sc-time { font:800 1.02rem/1.15 "Cascadia Mono", Consolas, ui-monospace, monospace; color:#fff; letter-spacing:.02em; }
+    .sc-st { font-size:.63rem; font-weight:800; text-transform:uppercase; letter-spacing:.03em; }
+    .sc-card.OPEN .sc-st { color:#7ef09c; }
+    .sc-card.PRE .sc-st, .sc-card.POST .sc-st { color:#7ad6ff; }
+    .sc-card.HOLIDAY .sc-st { color:#ff9d94; }
+    .sc-card.BREAK .sc-st { color:#ffd678; }
+    .sc-card.CLOSED .sc-st { color:#9fb0c4; }
+    .sc-sub { font-size:.64rem; color:#adc0d6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   </style>
 </head>
 <body>
@@ -412,6 +466,24 @@
       <button type="button" class="ev-ctrl-btn warn" onclick="acceptPcHandover(false)">✓ Przełącz teraz</button>
       <button type="button" class="ev-ctrl-btn primary" onclick="acceptPcHandover(true)" title="Ustaw laptop jako priorytet gdy jest włączony (z auto-powrotem na Orange Pi po wyłączeniu)">★ Priorytet: Laptop</button>
       <button type="button" class="ev-ctrl-btn" onclick="dismissPcHandover()">Zostań na Orange Pi</button>
+    </div>
+  </section>
+
+  <!-- Live Google-Synced Stock Clock Panel (separate from Market Filters) -->
+  <section class="sc-panel" id="sc-panel" aria-label="Stock Clock — zegary giełd">
+    <div class="sc-head">
+      <div class="sc-head-left">
+        <span class="sc-title">🕒 Stock Clock</span>
+        <span class="sc-sync" id="sc-sync-badge">Google sync…</span>
+        <span style="color:#b9cce0;font-size:.72rem" id="sc-sum-mini">Zegary śledzonych giełd</span>
+      </div>
+      <div class="sc-head-right">
+        <a class="sc-btn" href="/cams">📷 Kamery giełd</a>
+        <button class="sc-btn" type="button" id="sc-toggle-btn" onclick="toggleStockClock()">▾ Zwiń</button>
+      </div>
+    </div>
+    <div class="sc-grid" id="sc-grid">
+      <div style="color:#b9cce0;font-size:.76rem">Ładowanie zegarów giełd…</div>
     </div>
   </section>
 
@@ -2026,10 +2098,86 @@ async function exitLaptopServer() {
   }
 }
 
+let _scData = null;
+let _scOffsetSec = 0;
+let _scCollapsed = localStorage.getItem('smt_sc_collapsed') === '1';
+
+function applyStockClockCollapsed() {
+  const p = document.getElementById('sc-panel');
+  const b = document.getElementById('sc-toggle-btn');
+  if (p) p.classList.toggle('collapsed', _scCollapsed);
+  if (b) b.textContent = _scCollapsed ? '▸ Pokaż zegary' : '▾ Zwiń';
+}
+
+function toggleStockClock() {
+  _scCollapsed = !_scCollapsed;
+  localStorage.setItem('smt_sc_collapsed', _scCollapsed ? '1' : '0');
+  applyStockClockCollapsed();
+}
+
+function fmtTzTime(utcDate, tzName) {
+  try {
+    return new Intl.DateTimeFormat('pl-PL', {
+      timeZone: tzName,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(utcDate);
+  } catch (e) {
+    return utcDate.toISOString().slice(11, 19);
+  }
+}
+
+function tickStockClock() {
+  if (!_scData || !Array.isArray(_scData.exchanges)) return;
+  const syncedNow = new Date(Date.now() - (_scOffsetSec * 1000));
+  _scData.exchanges.forEach(ex => {
+    const el = document.getElementById(`sc-time-${ex.id}`);
+    if (el) el.textContent = fmtTzTime(syncedNow, ex.tz_name);
+  });
+}
+
+async function loadStockClock() {
+  try {
+    const d = await fetch('/api/market-clock?scope=active').then(r => r.json());
+    _scData = d;
+    _scOffsetSec = Number(d.google_offset_seconds || 0);
+    const syncEl = document.getElementById('sc-sync-badge');
+    if (syncEl) {
+      if (d.google_synced) {
+        syncEl.className = 'sc-sync';
+        syncEl.textContent = `Google ✓ (${_scOffsetSec >= 0 ? '+' : ''}${_scOffsetSec.toFixed(2)}s)`;
+      } else {
+        syncEl.className = 'sc-sync local';
+        syncEl.textContent = 'Czas lokalny';
+      }
+    }
+    const grid = document.getElementById('sc-grid');
+    const mini = document.getElementById('sc-sum-mini');
+    const exs = Array.isArray(d.exchanges) ? d.exchanges : [];
+    const openCnt = exs.filter(e => e.state === 'OPEN' || e.state === 'PRE' || e.state === 'POST').length;
+    if (mini) mini.textContent = `${openCnt}/${exs.length} otwartych · zamknięte/święta nie są odpytywane`;
+    if (grid) {
+      grid.innerHTML = exs.map(ex => `
+        <div class="sc-card ${ex.state}" title="${ex.label} · ${ex.hours_label} · ${ex.next_event}">
+          <div class="sc-top"><span>${ex.flag} ${ex.short}</span><span class="sc-st">${ex.state_label}</span></div>
+          <div class="sc-time" id="sc-time-${ex.id}">${ex.local_time}</div>
+          <div class="sc-sub">${ex.next_event} · ${ex.hours_label}</div>
+        </div>`).join('');
+    }
+    tickStockClock();
+  } catch (e) {}
+}
+
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
+applyStockClockCollapsed();
 syncControlButtons();
 loadOverview();
+loadStockClock();
 setInterval(loadOverview, 15000);
+setInterval(loadStockClock, 60000);
+setInterval(tickStockClock, 1000);
 </script>
 
 <!-- Graceful Power-Off Handover Confirmation Modal -->

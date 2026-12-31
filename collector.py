@@ -964,11 +964,18 @@ def run_collection_cycle():
     finally:
         db.close()
 
+    from market_calendar import should_poll_instrument
+
     tv_list = []
     skipped_phone = 0
+    skipped_closed = 0
     for inst in instruments:
         if _is_fed_by_phone(inst):
             skipped_phone += 1
+            continue
+        poll_ok, _ex_st = should_poll_instrument(inst)
+        if not poll_ok:
+            skipped_closed += 1
             continue
         if inst.source == "yahoo":
             _collect_yahoo(inst)
@@ -982,7 +989,12 @@ def run_collection_cycle():
 
     now_utc = utc_now_naive()
     next_utc = now_utc + timedelta(seconds=REFRESH_SECONDS)
-    msg = f"Aktywne ({len(instruments)} źródeł" + (f", {skipped_phone} z telefonu" if skipped_phone else "") + ")"
+    extras = []
+    if skipped_phone:
+        extras.append(f"{skipped_phone} z telefonu")
+    if skipped_closed:
+        extras.append(f"{skipped_closed} zamknięte/święto")
+    msg = f"Aktywne ({len(instruments)} źródeł" + (", " + ", ".join(extras) if extras else "") + ")"
     with _status_lock:
         collector_status["state"] = "ready"
         collector_status["message"] = msg

@@ -39,6 +39,37 @@
     table { width:100%; border-collapse:collapse; font-size:.84rem; margin-top:8px; }
     th, td { text-align:left; padding:7px 9px; border-bottom:1px solid #e4d8be; }
     th { background:#eadcc1; }
+    .toc { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+    .toc a {
+      text-decoration:none; font-size:.8rem; font-weight:600; color:#3f3528;
+      background:#f4ecdc; border:1px solid #d7cbb4; border-radius:999px; padding:4px 11px;
+    }
+    .toc a:hover { background:#eadcc1; }
+    .zone-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; margin:10px 0 12px; }
+    .zone-card { border-radius:11px; padding:11px 13px; border:1px solid rgba(0,0,0,.14); font-size:.85rem; line-height:1.45; }
+    .zone-card strong { display:block; font-size:.9rem; margin-bottom:3px; }
+    .zone-logs { background:#1c1914; color:#ede6d8; border-color:#3a3228; }
+    .zone-flow { background:#e3f0f3; color:#18333b; border-color:#9dc3cc; }
+    .zone-clock { background:#1d2633; color:#e6eef8; border-color:#3c4d66; }
+    .zone-filters { background:#fcf4e1; color:#4b3f2f; border-color:#dfc99b; }
+    .status-pill { display:inline-block; border-radius:999px; padding:1px 9px; font-weight:700; font-size:.76rem; font-family:"Cascadia Mono",Consolas,monospace; }
+    .st-ok { background:#dff5e4; color:#1c662e; border:1px solid #96d1a4; }
+    .st-warn { background:#fcf0d1; color:#7a5400; border:1px solid #e0be6e; }
+    .st-err { background:#fbe2df; color:#8f241c; border:1px solid #e09b95; }
+    .st-open { background:#1e5c34; color:#b8f5cc; }
+    .st-ext { background:#664912; color:#ffe3a3; }
+    .st-hol { background:#4b2b66; color:#ebd4ff; }
+    .st-closed { background:#354052; color:#c8d3e3; }
+    .flow-diagram {
+      display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0 12px;
+      background:#e3f0f3; border:1px solid #9dc3cc; border-radius:12px; padding:12px;
+    }
+    .fd-box {
+      flex:1 1 160px; background:#ffffff; border:1px solid #b8d3da; border-radius:9px;
+      padding:8px 10px; font-size:.81rem; color:#18333b;
+    }
+    .fd-box b { display:block; font-size:.73rem; letter-spacing:.03em; color:#2b5d69; text-transform:uppercase; margin-bottom:2px; }
+    .fd-arr { color:#2b5d69; font-weight:800; font-size:1.1rem; }
   </style>
 </head>
 <body>
@@ -46,7 +77,19 @@
 <main class="smt-page">
   <div class="hero-row">
     <h1 data-i18n="guide_title">User Guide & How Everything Works</h1>
-    <div class="sub" data-i18n="guide_sub">Complete explanation of the live telemetry bar, Cycle #N, session candle counts, Session Calendar, and the 4 quantitative modules (A–D).</div>
+    <div class="sub" data-i18n="guide_sub">Pełne wyjaśnienie paska na żywo, panelu Flow, diagnostyki, Stock Clock z kalendarzem giełd, kamer giełdowych, menu oraz modułów ilościowych (A–D).</div>
+    <nav class="toc" aria-label="Spis treści poradnika">
+      <a href="#cycle">🟢 Cycle #N</a>
+      <a href="#flow">⇄ Panel Flow i kolory</a>
+      <a href="#diagnostics">🩺 Diagnostyka i testy</a>
+      <a href="#stock-clock">🕒 Stock Clock i kalendarz</a>
+      <a href="#cams">📷 Kamery giełd</a>
+      <a href="#menu">🧭 Menu i /sources</a>
+      <a href="#sessions">📅 Godziny sesji</a>
+      <a href="#calendar">🗓 Calendar i candle_uid</a>
+      <a href="#strategies">🧠 Moduły A–D</a>
+      <a href="#stock-scanner">📱 Stock Scanner</a>
+    </nav>
   </div>
 
   <!-- CYCLE #N & LIVE TOP BAR -->
@@ -67,13 +110,152 @@
         <p data-i18n="g_cycle_p"><strong>Cykl #N</strong> is the background collector's poll iteration counter since the server started. <code>Cycle #1</code> is the very first fetch after launch (including historical backfill); <code>Cycle #2</code> means the collector completed its second full minute cycle and updated your candles in MariaDB. It proves the app is actively alive without needing a black console window!</p>
       </div>
       <div class="card">
-        <h3>LED, Countdown & Logs Drawer</h3>
+        <h3>LED, Countdown, Logs & Flow</h3>
         <ul>
           <li><strong style="color:#2f7d42">Green LED:</strong> Collector idle & healthy, waiting for next cycle.</li>
           <li><strong style="color:#b8860b">Amber LED + sweep bar:</strong> Actively fetching API quotes right now.</li>
           <li><strong style="color:#a63d35">Red LED:</strong> Last cycle hit an error — click <strong>Logs</strong> to inspect immediately.</li>
           <li><strong>42s chip:</strong> Seconds until the next automatic background refresh.</li>
+          <li><strong><code>Logs</code> & <code>⇄ Flow</code>:</strong> Dwa niezależne, zwijane panele u góry strony. Oba można mieć otwarte jednocześnie (<strong>Flow</strong> wysuwa się zawsze pod panelem <strong>Logs</strong>).</li>
         </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- PANEL FLOW & 4 COLOR ZONES -->
+  <section class="panel" id="flow">
+    <h2>⇄ <span>Panel „Flow” i 4 strefy kolorystyczne interfejsu</span></h2>
+    <p>Aby od razu było widać, co steruje <strong>systemem</strong>, a co służy wyłącznie do <strong>filtrowania spółek i giełd</strong>, interfejs używa czterech wyraźnie rozróżnionych tonacji kolorystycznych:</p>
+    <div class="zone-grid">
+      <div class="zone-card zone-logs">
+        <strong>Logi (ciemny grafit)</strong>
+        Zwijany terminal z paska górnego (<code>Logs</code>). Pokazuje surowe komunikaty kolektora, błędy API, zdarzenia z telefonu i skanerów wzorców.
+      </div>
+      <div class="zone-card zone-flow">
+        <strong>⇄ Flow (chłodny morsko-niebieski)</strong>
+        Zwijany panel systemowy (<code>⇄ Flow</code>) wysuwany <strong>pod Logami</strong> — można otworzyć oba naraz. Zawiera przełączniki źródeł, status DB, Synology i diagnostykę.
+      </div>
+      <div class="zone-card zone-clock">
+        <strong>Stock Clock (ciemny granat)</strong>
+        Osobny pasek na <code>/home</code> <strong>nad filtrami</strong>. Pokazuje lokalny czas każdej śledzonej giełdy zsynchronizowany z Google oraz jej aktualny status sesji/święta.
+      </div>
+      <div class="zone-card zone-filters">
+        <strong>Filtry giełdowe (ciepły krem/bursztyn)</strong>
+        Panel <code>Filtry giełdowe i widok</code> — wyłącznie przyciski rynków (USA, GPW, Niemcy, Krypto…), grupy spółek (Twoje / Obserwowane / Wszystkie) i opcje kafelków.
+      </div>
+    </div>
+
+    <h3 style="margin:10px 0 4px;font-size:.98rem">Jak działa schemat blokowy w panelu <code>⇄ Flow</code>?</h3>
+    <div class="flow-diagram">
+      <div class="fd-box"><b>1 · Źródło zbierania</b>Klikalne przełączniki: <strong>Orange Pi</strong> (24/7), <strong>Komputer</strong> (laptop), <strong>Telefon</strong> (Stock Clock One + bateria i temperatura).</div>
+      <span class="fd-arr">➜</span>
+      <div class="fd-box"><b>2 · MariaDB · Live</b>Baza robocza z licznikiem świec (Tel vs API), liczbą logów i zajętym / wolnym miejscem na dysku.</div>
+      <span class="fd-arr">➜</span>
+      <div class="fd-box"><b>3 · Synology DS213j</b>Godzinna kopia zapasowa SMB (co 1 h) — godzina ostatniej synchronizacji, rozmiar i status.</div>
+      <span class="fd-arr">➜</span>
+      <div class="fd-box"><b>4 · Diagnostyka</b>Ostatni wynik testu systemu (<code>OK / WARN / ERROR</code>) i klikalny podgląd pełnego raportu z historią.</div>
+    </div>
+    <ul>
+      <li><strong>Przełączanie jednym kliknięciem:</strong> w bloku <em>1 · Źródło zbierania</em> kliknięcie kafelka (<strong>Orange Pi / Komputer / Telefon</strong>) natychmiast przekazuje zbieranie danych do wybranego urządzenia — nie trzeba szukać ustawień głęboko w menu.</li>
+      <li><strong>Stopka panelu:</strong> <code>📷 Połącz telefon (QR)</code> otwiera kod parowania aplikacji Android, <code>⏻ Zakończ pracę</code> uruchamia bezpieczną procedurę przekazania zbierania przed wyłączeniem komputera (np. gdy zostawiasz działający telefon lub Orange Pi), <code>⚙ Auto-switch</code> przenosi do reguł automatycznego przełączania, a <code>Hub DB →</code> otwiera stronę <code>/synology</code>.</li>
+      <li><strong>Działa globalnie:</strong> przycisk <code>⇄ Flow</code> jest dostępny w górnym pasku na każdej podstronie aplikacji.</li>
+    </ul>
+  </section>
+
+  <!-- DIAGNOSTICS & TEST LOGIC -->
+  <section class="panel" id="diagnostics">
+    <h2>🩺 <span>Logika testów i diagnostyki systemu (<code>diagnostic_runs</code>)</span></h2>
+    <p>Moduł diagnostyczny (<code>diagnostics.py</code>) zapisuje każdą kontrolę jako trwały rekord w tabeli <code>diagnostic_runs</code> w MariaDB, dzięki czemu możesz porównać stan „teraz” z poprzednim uruchomieniem i szybko wyłapać regresje.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>Kiedy uruchamiają się testy?</h3>
+        <ul>
+          <li><strong>Automatycznie raz dziennie:</strong> w ciągu ok. 3 minut po uruchomieniu serwera aplikacji (sprawdza, czy dzisiaj nie zapisano już raportu).</li>
+          <li><strong>Ręcznie z przeglądarki:</strong> przycisk <strong><code>🩺 Sprawdź stan</code></strong> w panelu <code>⇄ Flow</code> (wynik od razu pojawia się w kafelku <em>4 · Diagnostyka</em> i w oknie raportu).</li>
+          <li><strong>Ze skryptu na komputerze:</strong> uruchom <code>DIAGNOSTYKA_SYSTEMU.bat</code> lub <code>python scripts/run_health_check.py</code>. Skrypt łączy się z bazą, wykonuje pełną kontrolę i zapisuje wpis w <code>diagnostic_runs</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Co dokładnie jest sprawdzane?</h3>
+        <ul>
+          <li><strong>Baza MariaDB:</strong> liczba instrumentów (aktywne / ukryte), świec, logów, rozmiar bazy (MB) i wolne miejsce na dysku.</li>
+          <li><strong>Kanał kontrolny BTC-USD 1m:</strong> działa 24/7 (również w weekendy i święta), więc brak nowych świec natychmiast wykrywa przerwę w zbieraniu.</li>
+          <li><strong>Synology DS213j:</strong> obecność, wiek i rozmiar ostatniej kopii zapasowej SMB.</li>
+          <li><strong>Orange Pi:</strong> temperatura CPU, zużycie pamięci RAM i uptime.</li>
+          <li><strong>Telefon (Stock Clock One):</strong> poziom baterii, temperatura, stan ładowania oraz czas od ostatniego pakietu <code>/api/ingest</code>.</li>
+          <li><strong>Incydenty 24h (<code>Err24h</code>):</strong> liczba błędów zarejestrowanych w logach kolektora w ostatnich 24 godzinach.</li>
+        </ul>
+      </div>
+    </div>
+    <table style="margin-top:12px">
+      <thead><tr><th>Status</th><th>Co oznacza?</th><th>Przykładowe sytuacje</th></tr></thead>
+      <tbody>
+        <tr><td><span class="status-pill st-ok">OK</span></td><td>Wszystkie kluczowe komponenty są zdrowe</td><td>Świece BTC-USD napływają, backup Synology jest świeży, niska liczba błędów, bezpieczna temperatura Orange Pi i telefonu.</td></tr>
+        <tr><td><span class="status-pill st-warn">WARN</span></td><td>Aplikacja działa, ale coś wymaga uwagi</td><td>Podwyższona temperatura lub niska bateria telefonu, starszy backup Synology, wzrost <code>Err24h</code> lub opóźnienie świec.</td></tr>
+        <tr><td><span class="status-pill st-err">ERROR</span></td><td>Wykryto poważny problem wymagający interwencji</td><td>Brak połączenia z bazą, długi przestój zbierania danych 24/7 lub brak/uszkodzenie kopii zapasowej.</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      <strong>Jak działa różnica (diff) od ostatniego testu?</strong> Przy każdym teście system porównuje nową migawkę z poprzednim wpisem w <code>diagnostic_runs</code> i wypisuje zmiany: przyrost świec, zmianę liczby błędów <code>Err24h</code>, dodane/usunięte instrumenty oraz zmiany stanu kopii Synology, baterii/temperatury telefonu i temperatury Orange Pi.<br>
+      <strong>Wskazówka CLI vs serwer:</strong> uruchamiając <code>DIAGNOSTYKA_SYSTEMU.bat</code> w trybie samodzielnym (bez odpytywania aktywnego procesu HTTP), skrypt sprawdza bezpośrednio bazę, logi i pliki; najpełniejszą telemetrię RAM i bieżącej pętli kolektora daje przycisk <strong><code>🩺 Sprawdź stan</code></strong> uruchomiony w działającym serwerze.
+    </div>
+  </section>
+
+  <!-- STOCK CLOCK & EXCHANGE CALENDAR -->
+  <section class="panel" id="stock-clock">
+    <h2>🕒 <span>Stock Clock i inteligentny kalendarz giełd (<code>market_calendar.py</code>)</span></h2>
+    <p>Nad panelem filtrów giełdowych na stronie <code>/home</code> znajduje się ciemnogranatowy pasek <strong>Stock Clock</strong>. Wyświetla on aktualny czas lokalny każdej giełdy, z której śledzisz spółki na liście poniżej — z możliwością zwinięcia i odnośnikiem do podstrony <code>/cams</code>.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>Synchronizacja z czasem Google</h3>
+        <p>Aplikacja pobiera przesunięcie czasu UTC względem serwerów <strong>Google</strong> (<code>time_reference.py</code>) i przekazuje je do endpointu <code>/api/market-clock</code>. Zegary na stronie odświeżają się co 1 sekundę z użyciem poprawnej strefy czasowej (<code>Intl.DateTimeFormat</code>) oraz uwzględniają zmianę czasu letni/zimowy (DST).</p>
+      </div>
+      <div class="card">
+        <h3>Oszczędne odpytywanie (święta i weekendy)</h3>
+        <p>Kolektor w tle (<code>collector.py</code>) przed każdym pobraniem sprawdza stan danej giełdy w <code>market_calendar.py</code>. Jeśli rynek jest zamknięty w weekend albo ma święto (np. <strong>31 grudnia — Sylwester</strong> na GPW, XETRA, TSE i KRX), zapytania do Yahoo są <strong>pomijane</strong> (licznik <code>skipped_closed</code>), natomiast rynki otwarte (np. <strong>Crypto 24/7</strong>, surowce i otwarta sesja USA) są zbierane normalnie.</p>
+      </div>
+    </div>
+    <p style="margin-top:9px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:.82rem">
+      <strong>Znaczenie etykiet:</strong>
+      <span class="status-pill st-open">OPEN</span> sesja główna &nbsp;
+      <span class="status-pill st-ext">PRE / POST</span> handel rozszerzony &nbsp;
+      <span class="status-pill st-ext">BREAK</span> przerwa obiadowa (np. Azja) &nbsp;
+      <span class="status-pill st-hol">HOLIDAY</span> święto giełdowe &nbsp;
+      <span class="status-pill st-closed">CLOSED</span> po godzinach / weekend
+    </p>
+  </section>
+
+  <!-- LIVE EXCHANGE CAMS -->
+  <section class="panel" id="cams">
+    <h2>📷 <span>Kamery giełd (<code>/cams</code>)</span></h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>Börse Frankfurt DAX-Tafel Live Cam</h3>
+        <p>Tradycyjna kamera na tablicę notowań indeksu DAX na giełdzie we Frankfurcie. Obraz jest pobierany przez lokalne proxy serwera (<code>/api/cams/dax</code>, nagłówek <code>Cache-Control: no-store</code>), dzięki czemu działa płynnie w sieci LAN bez blokad CORS i ostrzeżeń mixed-content. Dostępne jest ręczne odświeżanie, przełącznik auto-odświeżania co 30 s oraz zegar Berlina.</p>
+      </div>
+      <div class="card">
+        <h3>Pozostałe giełdy świata</h3>
+        <p>Współczesne parkiety (<strong>NYSE, Nasdaq MarketSite, GPW, TSE/JPX, HKEX, KRX</strong>) są w większości elektroniczne i nie udostępniają surowego publicznego pliku JPEG z kamery. Podstrona <code>/cams</code> uczciwie prezentuje dla nich <strong>żywy zegar lokalny zsynchronizowany z Google</strong>, status sesji/święta oraz bezpośrednie linki do oficjalnych transmisji i portali.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SIMPLIFIED MENU & 1-CLICK SOURCES -->
+  <section class="panel" id="menu">
+    <h2>🧭 <span>Uproszczone menu i 1-klik przełączniki w <code>/sources</code></span></h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>Nowa nawigacja górna</h3>
+        <p>Zamiast kilkunastu zakładek łamiących się w dwa rzędy, pasek górny zawiera teraz <strong>4 główne pozycje</strong> oraz <strong>2 logiczne grupy rozwijane</strong>:</p>
+        <ul>
+          <li>Bezpośrednie: <strong>Home</strong>, <strong>Charts</strong>, <strong>Kamery</strong>, <strong>Investor</strong></li>
+          <li><strong>Analiza ▾:</strong> Lab, Patterns, Hourly, Statistics, Compare, Calendar</li>
+          <li><strong>System ▾:</strong> Sources, Synology, Guide, Dokumentacja ↗</li>
+        </ul>
+      </div>
+      <div class="card" id="sources-toggles">
+        <h3>1-klik w <code>/sources</code> (bez wyszarzenia)</h3>
+        <p>Indywidualne przełączniki <strong><code>Show</code></strong> (widoczność na <code>/home</code>) oraz <strong><code>Collect (BG)</code></strong> (zbieranie w tle) działają teraz <strong>jednym kliknięciem</strong> bezpośrednio w sieci LAN — bez wymagania logowania PIN-em Master. Operacje nieodwracalne lub zbiorcze (przycisk <strong><code>Purge</code></strong> oraz masowe usuwanie/przywracanie listy startowej) pozostają chronione uprawnieniem Master.</p>
       </div>
     </div>
   </section>

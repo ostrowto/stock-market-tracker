@@ -813,3 +813,52 @@ dialog.smt-diag-modal::backdrop { background: rgba(12, 30, 36, 0.56); }
 .sdm-badge.OK { background: #d6f1e1; color: #16522e; }
 .sdm-badge.WARN { background: #faecc8; color: #6e4b08; }
 .sdm-badge.ERROR { background: #f8dad7; color: #751b14; }
+
+/* Simplified Grouped Dropdown Menus in Top Navigation */
+.smt-dd {
+  position: relative;
+  display: inline-block;
+}
+.smt-dd > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.smt-dd > summary::-webkit-details-marker { display: none; }
+.smt-dd.is-active > summary.smt-tab,
+.smt-dd[open] > summary.smt-tab {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(155, 107, 67, 0.35);
+}
+.smt-dd-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 195px;
+  background: #fffaf0;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: 0 12px 32px rgba(32, 24, 14, 0.18);
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.smt-dd-menu a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.smt-dd-menu a:hover { background: #f0e4cb; }
+.smt-dd-menu a.active {
+  background: var(--accent);
+  color: #fff;
+}

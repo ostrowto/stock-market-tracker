@@ -666,6 +666,12 @@
       </div>`;
   }
 
+  document.addEventListener('click', (ev) => {
+    document.querySelectorAll('details.smt-dd[open]').forEach(dd => {
+      if (!dd.contains(ev.target)) dd.removeAttribute('open');
+    });
+  });
+
   document.addEventListener('DOMContentLoaded', () => {
     if (window.SMT_I18N) window.SMT_I18N.applyDom();
     renderFooter();

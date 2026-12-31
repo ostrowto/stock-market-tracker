@@ -23,8 +23,8 @@
     tr[draggable="true"] { transition:background .12s ease, opacity .15s ease; }
     tr.dragging { opacity:.45; background:#e7dac0; }
     tr.drag-over td { border-top:2.5px solid var(--accent); }
-    tr.is-hidden { opacity:.68; }
-    tr.is-paused { background:#f5efe3; }
+    tr.is-hidden { background:rgba(234,220,193,.22); }
+    tr.is-paused { background:rgba(234,220,193,.38); }
     .drag-handle { cursor:grab; user-select:none; color:var(--muted); font-size:1rem; padding:0 4px; font-weight:700; }
     .drag-handle:active { cursor:grabbing; }
     .order-btns { display:flex; align-items:center; gap:3px; white-space:nowrap; }
@@ -260,18 +260,18 @@
             <td>{{ inst.currency or '—' }}</td>
             <td><strong>{{ inst.candle_count }}</strong></td>
             <td>
-              <label class="sw-wrap {% if not is_authenticated %}disabled{% endif %}" title="{{ 'Show/hide on Home dashboard' if is_authenticated else 'Login in Investor Zone to toggle Show' }}">
+              <label class="sw-wrap" title="Pokaż / ukryj na panelu głównym (1 kliknięcie)">
                 <span class="sw">
-                  <input type="checkbox" class="flag-show" data-id="{{ inst.id }}" {% if inst.main_view %}checked{% endif %} {% if not is_authenticated %}disabled{% endif %} onchange="toggleFlag({{ inst.id }}, 'main_view', this)">
+                  <input type="checkbox" class="flag-show" data-id="{{ inst.id }}" {% if inst.main_view %}checked{% endif %} onchange="toggleFlag({{ inst.id }}, 'main_view', this)">
                   <span class="sw-slider"></span>
                 </span>
                 <span class="sw-lbl">{{ 'ON' if inst.main_view else 'OFF' }}</span>
               </label>
             </td>
             <td>
-              <label class="sw-wrap {% if not is_master %}disabled{% endif %}" title="{{ 'Master: start/stop background collection' if is_master else 'Locked: Master (Slot #1) only' }}">
+              <label class="sw-wrap" title="Włącz / zatrzymaj zbieranie danych w tle w MariaDB (1 kliknięcie)">
                 <span class="sw collect">
-                  <input type="checkbox" class="flag-collect" data-id="{{ inst.id }}" {% if inst.active %}checked{% endif %} {% if not is_master %}disabled{% endif %} onchange="toggleFlag({{ inst.id }}, 'active', this)">
+                  <input type="checkbox" class="flag-collect" data-id="{{ inst.id }}" {% if inst.active %}checked{% endif %} onchange="toggleFlag({{ inst.id }}, 'active', this)">
                   <span class="sw-slider"></span>
                 </span>
                 <span class="sw-lbl">{{ 'ON' if inst.active else 'OFF' }}</span>

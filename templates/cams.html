@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Kamery giełd — Stock Market Tracker</title>
+  <link rel="stylesheet" href="/static/shell.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <style>
+    .cams-head {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px;
+      margin-bottom:14px;
+    }
+    .cams-head h1 { margin:0 0 4px; font-size:clamp(1.45rem,3vw,2rem); }
+    .cams-head .sub { color:var(--muted); font-size:.86rem; }
+    .cams-hero {
+      background:linear-gradient(135deg,#1d2633 0%,#263244 100%);
+      color:#edf3fa;
+      border:1.5px solid #455c78;
+      border-radius:16px;
+      overflow:hidden;
+      box-shadow:0 10px 28px rgba(18,28,42,.22);
+      margin-bottom:16px;
+    }
+    .cams-hero-top {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;
+      padding:10px 14px;
+      background:rgba(0,0,0,.22);
+      border-bottom:1px solid rgba(255,255,255,.12);
+    }
+    .cams-hero-top strong { font-size:.95rem; }
+    .cams-img-wrap {
+      position:relative;
+      background:#0e141c;
+      min-height:240px;
+      display:flex; align-items:center; justify-content:center;
+    }
+    .cams-img-wrap img {
+      width:100%;
+      max-height:540px;
+      object-fit:contain;
+      display:block;
+    }
+    .cams-clock-bar {
+      display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;
+      padding:9px 14px;
+      background:rgba(0,0,0,.28);
+      font-size:.82rem;
+    }
+    .cams-clock-mono {
+      font:800 .98rem/1.1 "Cascadia Mono", Consolas, ui-monospace, monospace;
+      color:#fff;
+    }
+    .cams-badge {
+      font-size:.69rem; font-weight:800; padding:2px 9px; border-radius:999px; text-transform:uppercase;
+      letter-spacing:.03em; border:1px solid transparent;
+    }
+    .cams-badge.OPEN { background:rgba(47,125,66,.28); border-color:#5bd177; color:#9df7b2; }
+    .cams-badge.PRE, .cams-badge.POST { background:rgba(34,92,130,.32); border-color:#6bc6f5; color:#b3e5ff; }
+    .cams-badge.HOLIDAY { background:rgba(166,61,53,.32); border-color:#f28278; color:#ffc2bc; }
+    .cams-badge.BREAK { background:rgba(181,123,27,.32); border-color:#f4c152; color:#ffe6a3; }
+    .cams-badge.CLOSED { background:rgba(110,120,136,.28); border-color:#8fa0b5; color:#d5e0ec; }
+
+    .cams-grid {
+      display:grid;
+      grid-template-columns:repeat(auto-fill, minmax(290px, 1fr));
+      gap:12px;
+    }
+    .cam-card {
+      background:var(--soft);
+      border:1px solid var(--line);
+      border-radius:14px;
+      padding:13px 14px;
+      display:flex; flex-direction:column; justify-content:space-between; gap:10px;
+      box-shadow:0 3px 12px rgba(63,53,40,.06);
+    }
+    .cam-card-top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+    .cam-card h3 { margin:0; font-size:.98rem; }
+    .cam-desc { font-size:.8rem; color:var(--muted); line-height:1.42; margin:0; }
+    .cam-clock-strip {
+      display:flex; justify-content:space-between; align-items:center; gap:6px;
+      background:#1d2633; color:#eaf2fb;
+      border-radius:9px; padding:6px 10px;
+      font-size:.78rem;
+    }
+    .cam-clock-strip .t { font:800 .9rem/1.1 "Cascadia Mono", Consolas, ui-monospace, monospace; color:#fff; }
+    .cam-links { display:flex; flex-wrap:wrap; gap:6px; }
+    .cam-note {
+      margin-top:16px; padding:12px 14px; border-radius:12px;
+      background:var(--card); border:1px dashed var(--line);
+      font-size:.8rem; color:var(--muted); line-height:1.5;
+    }
+    .cams-btn {
+      border:1px solid #6b88ab; background:rgba(255,255,255,.1); color:#edf3fa;
+      border-radius:7px; padding:4px 10px; font-size:.76rem; font-weight:700; cursor:pointer;
+    }
+    .cams-btn:hover { background:rgba(255,255,255,.2); }
+  </style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<main class="smt-page">
+  <div class="cams-head">
+    <div>
+      <h1>📷 Kamery giełd i zegary na żywo</h1>
+      <div class="sub">Podgląd sali notowań (Börse Frankfurt DAX Cam) oraz oficjalne transmisje pozostałych giełd zsynchronizowane z czasem Google</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span id="cams-sync-pill" class="btn" style="cursor:default;font-size:.78rem">Google sync…</span>
+      <a class="btn" href="/home">← Panel główny</a>
+    </div>
+  </div>
+
+  <!-- Featured Live Camera: Deutsche Boerse / Frankfurt DAX-Tafel -->
+  <section class="cams-hero">
+    <div class="cams-hero-top">
+      <div>
+        <strong>🇩🇪 Börse Frankfurt — DAX-Tafel Live (Handelsparkett)</strong>
+        <span style="font-size:.75rem;color:#adc0d6;margin-left:8px" id="dax-updated">Ładowanie…</span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="cams-btn" id="dax-auto-btn" onclick="toggleDaxAuto()">⏸ Auto 30s: ON</button>
+        <button type="button" class="cams-btn" onclick="refreshDaxCam()">↻ Odśwież teraz</button>
+      </div>
+    </div>
+    <div class="cams-img-wrap">
+      <img id="dax-cam-img" src="/api/cams/dax" alt="Börse Frankfurt DAX Cam Live" loading="eager">
+    </div>
+    <div class="cams-clock-bar">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span>🇩🇪 Frankfurt (Europe/Berlin): <strong class="cams-clock-mono" id="cam-time-DE">--:--:--</strong></span>
+        <span class="cams-badge CLOSED" id="cam-st-DE">—</span>
+      </div>
+      <span style="font-size:.75rem;color:#b8cbe0" id="cam-sub-DE">Źródło: Deutsche Börse DAX Cam Service</span>
+    </div>
+  </section>
+
+  <!-- Other Exchanges (Links to Official Streams/Cameras + Live Local Clock) -->
+  <section class="cams-grid">
+    <article class="cam-card">
+      <div class="cam-card-top">
+        <div>
+          <h3>🇺🇸 NYSE (Wall Street)</h3>
+          <p class="cam-desc">Parkiet w Nowym Jorku, oficjalne transmisje z dzwonu otwarcia/zamknięcia oraz relacje na żywo.</p>
+        </div>
+      </div>
+      <div class="cam-clock-strip">
+        <span class="t" id="cam-time-US">--:--:--</span>
+        <span class="cams-badge CLOSED" id="cam-st-US">—</span>
+      </div>
+      <div class="cam-links">
+        <a class="btn primary" href="https://www.nyse.com/nyse-live" target="_blank" rel="noopener">NYSE Live →</a>
+        <a class="btn" href="https://www.youtube.com/results?search_query=NYSE+trading+floor+live" target="_blank" rel="noopener">YouTube Live</a>
+      </div>
+    </article>
+
+    <article class="cam-card">
+      <div class="cam-card-top">
+        <div>
+          <h3>🇺🇸 Nasdaq (MarketSite)</h3>
+          <p class="cam-desc">Giełda w pełni elektroniczna — publiczne kamery pokazują słynną wieżę LED na Times Square oraz studio MarketSite.</p>
+        </div>
+      </div>
+      <div class="cam-clock-strip">
+        <span class="t" id="cam-time-US2">--:--:--</span>
+        <span class="cams-badge CLOSED" id="cam-st-US2">—</span>
+      </div>
+      <div class="cam-links">
+        <a class="btn primary" href="https://www.nasdaq.com/nasdaq-watch" target="_blank" rel="noopener">Nasdaq Watch →</a>
+        <a class="btn" href="https://www.earthcam.com/usa/newyork/timessquare/?cam=tsrobo1" target="_blank" rel="noopener">Kamera Times Sq</a>
+      </div>
+    </article>
+
+    <article class="cam-card">
+      <div class="cam-card-top">
+        <div>
+          <h3>🇵🇱 Warszawa (GPW)</h3>
+          <p class="cam-desc">Brak stałej kamery internetowej z sali notowań. Oficjalne debiuty, konferencje i podsumowania sesji na kanale GPW.</p>
+        </div>
+      </div>
+      <div class="cam-clock-strip">
+        <span class="t" id="cam-time-GPW">--:--:--</span>
+        <span class="cams-badge CLOSED" id="cam-st-GPW">—</span>
+      </div>
+      <div class="cam-links">
+        <a class="btn primary" href="https://www.gpw.pl/" target="_blank" rel="noopener">GPW.pl →</a>
+        <a class="btn" href="https://www.youtube.com/@GieldaPapierowWartosciowych" target="_blank" rel="noopener">GPW YouTube</a>
+      </div>
+    </article>
+
+    <article class="cam-card">
+      <div class="cam-card-top">
+        <div>
+          <h3>🇯🇵 Tokio (JPX / TSE)</h3>
+          <p class="cam-desc">Parkiet fizyczny zamknięto w 1999 r. — w dni sesyjne nadaje studio TSE Arrows (StockVoice) i portal JPX.</p>
+        </div>
+      </div>
+      <div class="cam-clock-strip">
+        <span class="t" id="cam-time-TSE">--:--:--</span>
+        <span class="cams-badge CLOSED" id="cam-st-TSE">—</span>
+      </div>
+      <div class="cam-links">
+        <a class="btn primary" href="https://www.jpx.co.jp/english/" target="_blank" rel="noopener">JPX.co.jp →</a>
+        <a class="btn" href="https://www.youtube.com/results?search_query=StockVoice+TSE+Arrows+live" target="_blank" rel="noopener">StockVoice</a>
+      </div>
+    </article>
+
+    <article class="cam-card">
+      <div class="cam-card-top">
+        <div>
+          <h3>🇭🇰 Hongkong (HKEX)</h3>
+          <p class="cam-desc">Nowoczesny obrót elektroniczny (HKEX Connect Hall) bez publicznej kamery 24/7 — zegar czasu HKT i oficjalna strona.</p>
+        </div>
+      </div>
+      <div class="cam-clock-strip">
+        <span class="t" id="cam-time-HKEX">--:--:--</span>
+        <span class="cams-badge CLOSED" id="cam-st-HKEX">—</span>
+      </div>
+      <div class="cam-links">
+        <a class="btn" href="https://www.hkex.com.hk/?sc_lang=en" target="_blank" rel="noopener">HKEX.com.hk →</a>
+      </div>
+    </article>
+
+    <article class="cam-card">
+      <div class="cam-card-top">
+        <div>
+          <h3>🇰🇷 Seul (KRX)</h3>
+          <p class="cam-desc">Obrót elektroniczny (KST). Podgląd aktualnego czasu giełdy i stanu sesji / świąt.</p>
+        </div>
+      </div>
+      <div class="cam-clock-strip">
+        <span class="t" id="cam-time-KRX">--:--:--</span>
+        <span class="cams-badge CLOSED" id="cam-st-KRX">—</span>
+      </div>
+      <div class="cam-links">
+        <a class="btn" href="https://global.krx.co.kr/" target="_blank" rel="noopener">KRX Global →</a>
+      </div>
+    </article>
+  </section>
+
+  <div class="cam-note">
+    <strong>Dlaczego większość giełd nie ma własnej kamery JPEG?</strong> Dziś niemal wszystkie giełdy (GPW, Xetra, Nasdaq, Tokio, Hongkong, Seul) działają w 100% elektronicznie. Börse Frankfurt jako jedna z nielicznych utrzymuje tradycyjny parkiet i publiczną kamerę <code>daxcam_big.jpg</code> — w aplikacji odświeża się przez lokalny endpoint <code>/api/cams/dax</code>, aby nie obciążać przeglądarki problemami CORS/cache.
+  </div>
+</main>
+
+<script>
+let _camAuto = true;
+let _camClocks = [];
+let _camOffsetSec = 0;
+
+function refreshDaxCam() {
+  const img = document.getElementById('dax-cam-img');
+  const lbl = document.getElementById('dax-updated');
+  if (img) img.src = `/api/cams/dax?ts=${Date.now()}`;
+  if (lbl) lbl.textContent = `Odświeżono: ${new Date().toLocaleTimeString('pl-PL', { hour12: false })}`;
+}
+
+function toggleDaxAuto() {
+  _camAuto = !_camAuto;
+  const b = document.getElementById('dax-auto-btn');
+  if (b) b.textContent = _camAuto ? '⏸ Auto 30s: ON' : '▶ Auto 30s: OFF';
+}
+
+function fmtTz(dt, tz) {
+  try {
+    return new Intl.DateTimeFormat('pl-PL', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(dt);
+  } catch (e) {
+    return dt.toISOString().slice(11, 19);
+  }
+}
+
+function tickCamClocks() {
+  const now = new Date(Date.now() - (_camOffsetSec * 1000));
+  _camClocks.forEach(ex => {
+    const tEl = document.getElementById(`cam-time-${ex.id}`);
+    if (tEl) tEl.textContent = fmtTz(now, ex.tz_name);
+    if (ex.id === 'US') {
+      const t2 = document.getElementById('cam-time-US2');
+      if (t2) t2.textContent = fmtTz(now, ex.tz_name);
+    }
+  });
+}
+
+async function loadCamClocks() {
+  try {
+    const d = await fetch('/api/market-clock?scope=all').then(r => r.json());
+    _camClocks = d.exchanges || [];
+    _camOffsetSec = Number(d.google_offset_seconds || 0);
+    const pill = document.getElementById('cams-sync-pill');
+    if (pill) {
+      pill.textContent = d.google_synced
+        ? `🕒 Google sync ✓ (${_camOffsetSec >= 0 ? '+' : ''}${_camOffsetSec.toFixed(2)}s)`
+        : '🕒 Czas lokalny';
+    }
+    _camClocks.forEach(ex => {
+      const bEl = document.getElementById(`cam-st-${ex.id}`);
+      if (bEl) { bEl.className = `cams-badge ${ex.state}`; bEl.textContent = ex.state_label + (ex.holiday_name ? ` · ${ex.holiday_name}` : ''); }
+      if (ex.id === 'US') {
+        const b2 = document.getElementById('cam-st-US2');
+        if (b2) { b2.className = `cams-badge ${ex.state}`; b2.textContent = ex.state_label + (ex.holiday_name ? ` · ${ex.holiday_name}` : ''); }
+      }
+      if (ex.id === 'DE') {
+        const sub = document.getElementById('cam-sub-DE');
+        if (sub) sub.textContent = `Sesja: ${ex.hours_label} · ${ex.next_event} · Deutsche Börse DAX Cam`;
+      }
+    });
+    tickCamClocks();
+  } catch (e) {}
+}
+
+refreshDaxCam();
+loadCamClocks();
+setInterval(() => { if (_camAuto) refreshDaxCam(); }, 30000);
+setInterval(loadCamClocks, 60000);
+setInterval(tickCamClocks, 1000);
+</script>
+</body>
+</html>
