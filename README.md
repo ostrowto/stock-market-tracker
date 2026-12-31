@@ -87,13 +87,13 @@ All conceptually inspired open-source modules (**MIT**) default to **OFF** and c
 
 ---
 
-## Default Public Watchlist (`61` Instruments)
+## Default Public Watchlist (`60` Instruments)
 
 | Region / Group | Count | Examples / Tickers |
 | --- | ---: | --- |
 | **USA (NYSE / NASDAQ)** | 20 | `AAPL`, `MSFT`, `NVDA`, `AMZN`, `GOOGL`, `META`, `AVGO`, `TSLA`, `BRK-B`, `LLY`, `JPM`, `WMT`, `V`, `XOM`, `MA`, `ORCL`, `COST`, `HD`, `NFLX`, `JNJ` |
 | **Germany (DAX 40 / XETRA)** | 20 | `SAP.DE`, `SIE.DE`, `ALV.DE`, `DTE.DE`, `AIR.DE`, `MBG.DE`, `BMW.DE`, `VOW3.DE`, `MUV2.DE`, `DB1.DE`, `BAS.DE`, `BAYN.DE`, `IFX.DE`, `ADS.DE`, `DHL.DE`, `EOAN.DE`, `RWE.DE`, `RHM.DE`, `MRK.DE`, `BEI.DE` |
-| **Poland (GPW Warsaw)** | 10 | `PKO.WA`, `PKN.WA`, `PEO.WA`, `PZU.WA`, `SPL.WA`, `KGH.WA`, `LPP.WA`, `DNP.WA`, `ALE.WA`, `CDR.WA` |
+| **Poland (GPW Warsaw)** | 9 | `PKO.WA`, `PKN.WA`, `PEO.WA`, `PZU.WA`, `KGH.WA`, `LPP.WA`, `DNP.WA`, `ALE.WA`, `CDR.WA` |
 | **Crypto (24/7 UTC)** | 3 | `BTC-USD`, `ETH-USD`, `SOL-USD` |
 | **Commodities (Futures)** | 3 | `GC=F` (Gold), `CL=F` (WTI Oil), `BZ=F` (Brent Oil) |
 | **Asia / Middle East / ETF** | 5 | `7203.T`, `005930.KS`, `2222.SR`, `0700.HK`, `IBB` |

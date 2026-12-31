@@ -440,12 +440,11 @@ DEFAULT_INSTRUMENTS = [
     _yahoo_entry("Home Depot Inc.", "HD", "XNYS", "NYSE", "USD"),
     _yahoo_entry("Netflix Inc.", "NFLX", "XNAS", "NASDAQ", "USD"),
     _yahoo_entry("Johnson & Johnson", "JNJ", "XNYS", "NYSE", "USD"),
-    # 10 largest Warsaw Stock Exchange (GPW) stocks
+    # 9 largest Warsaw Stock Exchange (GPW) stocks
     _yahoo_entry("PKO Bank Polski", "PKO.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("ORLEN S.A.", "PKN.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("Bank Pekao S.A.", "PEO.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("PZU S.A.", "PZU.WA", "XWAR", "GPW", "PLN"),
-    _yahoo_entry("Santander Bank Polska", "SPL.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("KGHM Polska Miedź", "KGH.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("LPP S.A.", "LPP.WA", "XWAR", "GPW", "PLN"),
     _yahoo_entry("Dino Polska S.A.", "DNP.WA", "XWAR", "GPW", "PLN"),
