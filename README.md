@@ -63,7 +63,18 @@ All conceptually inspired open-source modules (**MIT**) default to **OFF** and c
 | **Windows (Dev Host)** | Windows · Python 3.13 · Waitress · MySQL 8 | Server, `smoke_test.py`, DB migrations, live Yahoo/DB XETR feeds, 5-min refresh & scanner persistence | ✅ Passed | `pythonw.exe` sole listener on `:5050` |
 | **Samsung Galaxy S20 FE** (`SM-G781B`) | Android 13 (API 33) | `stock-scanner` APK (`8321e66`) & Stock Clock One LAN ingest | ✅ Passed | Camera OCR, profile login, locked confirmation cards |
 | **Nothing Phone (2a)** (`A142`) | Android (USB ADB `00060141T001506`) | `stock-scanner` APK (`e0b4ffa`) + `:stockscanner:testDebugUnitTest` (14/14) | ✅ Passed | Name/email login, locked DB sync cards, manual decimal save (`,` & `.`) |
+| **Orange Pi Zero 3** (`1 GB RAM`, Allwinner H618) | Armbian Ubuntu 26.04 · Docker · MariaDB | 24/7 collector, Synology DS213j SMB backup, `/power-swap`, power-loss watchdog, InnoDB recovery & `CHECK TABLE` | ✅ Passed | Recovered 387 dirty pages after 2× hard power cuts; `CHECK TABLE` OK on all 5 core tables |
 | **GitHub Actions CI** | Ubuntu Latest · `mysql:8.0` service container | `ci.yml` (`init_database`, `smoke_test.py`, syntax checks) | ✅ Passed | Automated on every push/PR to `master` |
+
+### Real-World Resilience & Power-Loss Tests (2026-12-31)
+
+| Scenario Tested | Observed Outcome | Engineering Fix / Lesson Added |
+| --- | --- | --- |
+| **Consumer power-bank pass-through test** | Plugging the power bank into wall power momentarily cut USB output and dropped Orange Pi. | Added `/power-swap` DB history (`power_swap_runs`) and documented that consumer power banks are **not** zero-switchover UPS units (use a solid 5V/3A PSU or true 5V mini-UPS). |
+| **2× accidental USB-C cable unplugs (hard power cuts)** | Orange Pi booted cleanly; MariaDB InnoDB recovered **387 dirty pages** with zero EXT4 corruption; `CHECK TABLE` passed (`OK`) on `instruments`, `candles`, `logs`, `power_swap_runs`, `investor_profiles`. | Armbian `zram` volatile `journalctl` wiped prior boot history → added persistent `boot_id` watchdog (`logs/.power_state.json`) that logs unexpected cuts as `status='outage'` in `power_swap_runs` and `POWER_LOSS` in `logs`. |
+| **Post-outage offline phone flush race** | When `Stock Clock One` flushed buffered quotes during a collector cycle, MariaDB threw `Deadlock (1213)` → `PendingRollbackError` dropped the rest of the batch. | Switched `ingest_quotes_from_phone()` to per-item `db.commit()` with `db.rollback()` on exception so one retry never aborts the whole batch. |
+| **Tombstone resurrection guard** | Hard-deleting a ticker without a tombstone let a stale phone re-insert it as an empty tile on `/home`. | Enforced soft-delete tombstones (`deleted_at`) + paused/deleted guard in phone ingest. |
+| **Candle & inter-state consistency monitoring** | Power cuts leave silent gaps even when the server returns HTTP 200. | Added automated checks in `diagnostics.py` (`consistency` block, surfaced in **`🩺 Sprawdź stan`**): 24h **OHLC anomalies**, 24/7 **crypto 1m gaps**, `1m → 5m/15m/1h` **rollup lag**, **empty visible tiles** (`main_view=1`), **power outages (24h)** + heartbeat age, and **DB ↔ phone watchlist drift**. |
 
 ---
 

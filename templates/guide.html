@@ -176,7 +176,8 @@
     </table>
     <div class="callout">
       <strong>Wniosek z testu rzeczywistego (31.12.2026 — powerbank):</strong>
-      Zwykłe powerbanki konsumenckie często <strong>chwilowo odcinają wyjście USB w momencie wpięcia ładowarki do gniazdka</strong> (brak prawdziwego UPS / pass-through bez przerwy). Taki test pokazał nagły zanik zasilania Orange Pi mimo pozytywnego prostego testu na telefonie. Do pracy 24/7 używaj <strong>dobrego zasilacza 5V/3A</strong> albo dedykowanego <strong>mini-UPS 5V</strong>.
+      Zwykłe powerbanki konsumenckie często <strong>chwilowo odcinają wyjście USB w momencie wpięcia ładowarki do gniazdka</strong> (brak prawdziwego UPS / pass-through bez przerwy). Taki test pokazał nagły zanik zasilania Orange Pi mimo pozytywnego prostego testu na telefonie. Do pracy 24/7 używaj <strong>dobrego zasilacza 5V/3A</strong> albo dedykowanego <strong>mini-UPS 5V</strong>.<br>
+      <strong>Watchdog zaników zasilania:</strong> przy każdym starcie aplikacja porównuje Linux <code>boot_id</code> z utrwalonym plikiem <code>logs/.power_state.json</code>. Jeśli restart nie był planowanym <code>/power-swap</code> ani czystym <code>SIGTERM</code>, automatycznie dopisuje wpis <code>status='outage'</code> (<em>⚡ Awaria zasilania</em>) w <code>power_swap_runs</code> i zdarzenie <code>POWER_LOSS</code> w logach — a <code>🩺 Sprawdź stan</code> ostrzega o nim przez 24h.
     </div>
     <p style="font-size:.86rem;color:#4f5f66"><strong>API:</strong> <code>GET /api/system/power-swaps</code> (ostatnie 20 procedur z MariaDB), <code>POST /api/system/power-shutdown</code> (tylko Master), <code>POST /api/system/power-swaps/&lt;id&gt;/complete</code> (Master lub zgodny <code>nonce</code> sesji).</p>
   </section>
@@ -273,6 +274,7 @@
           <li><strong>Orange Pi:</strong> temperatura CPU, zużycie pamięci RAM i uptime.</li>
           <li><strong>Telefon (Stock Clock One):</strong> poziom baterii, temperatura, stan ładowania oraz czas od ostatniego pakietu <code>/api/ingest</code>.</li>
           <li><strong>Incydenty 24h (<code>Err24h</code>):</strong> liczba błędów zarejestrowanych w logach kolektora w ostatnich 24 godzinach.</li>
+          <li><strong>Spójność świec i stanów między węzłami:</strong> anomalie OHLC (<code>high &lt; open/close</code>, <code>low &gt; open/close</code>, <code>close &lt;= 0</code>, ujemny wolumen), luki w świecach 1m na krypto 24/7 (<code>BTC-USD</code>, <code>ETH-USD</code>, <code>SOL-USD</code>), opóźnienie rollupów <code>1m→5m/15m/1h</code>, puste kafelki na <code>/home</code>, nieplanowane zaniki zasilania z <code>power_swap_runs</code> + wiek heartbeat <code>.power_state.json</code> oraz rozjazd liczby spółek DB ↔ telefon.</li>
         </ul>
       </div>
     </div>

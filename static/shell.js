@@ -377,6 +377,7 @@
     const opi = snap.orange_pi || {};
     const phones = Array.isArray(snap.phones) ? snap.phones : [];
     const inc = snap.incidents || {};
+    const con = snap.consistency || null;
     const diff = run.diff || {};
     const st = String(run.overall_status || 'OK').toUpperCase();
     if (title) {
@@ -401,6 +402,33 @@
         inc.top_groups.map(g => `<tr><td><strong>${esc(g.source)}</strong></td><td>${esc(g.message)}</td><td style="text-align:right"><strong>${g.count}</strong></td></tr>`).join('') +
         `</tbody></table>`
       : `<div style="color:#16522e;font-weight:700">Brak błędów w logach z ostatnich 24h ✓</div>`;
+
+    let consistencyHtml = '';
+    if (con) {
+      const ohlcBad = (con.ohlc && con.ohlc.anomalies_24h) || 0;
+      const gInfo = con.gaps_1m_crypto || {};
+      const gCount = gInfo.count_24h || 0;
+      const gMax = gInfo.max_gap_min || 0;
+      const topGap = (Array.isArray(gInfo.top_gaps) && gInfo.top_gaps[0]) || null;
+      const roll = con.rollup || {};
+      const emptyTiles = Array.isArray(con.empty_visible_tiles) ? con.empty_visible_tiles : [];
+      const pwr = con.power || {};
+      const drifts = Array.isArray(con.phone_drifts) ? con.phone_drifts : [];
+      consistencyHtml = `
+      <div class="sdm-sec">
+        <h4>🧪 Spójność świec i stanów między węzłami</h4>
+        <table class="sdm-table">
+          <tbody>
+            <tr><td><strong>Anomalie OHLC (24h)</strong></td><td>${ohlcBad === 0 ? '<span style="color:#16522e;font-weight:700">0 ✓</span>' : `<span style="color:#a1261c;font-weight:700">${ohlcBad} błędów</span>`}</td></tr>
+            <tr><td><strong>Luki 1m (krypto 24/7, 24h)</strong></td><td>${gCount === 0 ? '<span style="color:#16522e;font-weight:700">0 ✓</span>' : `${gCount} luk (max <strong>${esc(gMax)} min</strong>${topGap ? `, ${esc(topGap.symbol)} ${esc(topGap.from_pl)}→${esc(topGap.to_pl)}` : ''})`}</td></tr>
+            <tr><td><strong>Rollup BTC 1m→5m/15m/1h</strong></td><td>${roll.ok !== false ? '<span style="color:#16522e;font-weight:700">Spójny ✓</span>' : `<span style="color:#8a5d07;font-weight:700">${esc((roll.stale || []).join(', '))}</span>`}</td></tr>
+            <tr><td><strong>Puste kafelki (/home)</strong></td><td>${emptyTiles.length === 0 ? '<span style="color:#16522e;font-weight:700">0 ✓</span>' : `<span style="color:#8a5d07;font-weight:700">${esc(emptyTiles.join(', '))}</span>`}</td></tr>
+            <tr><td><strong>Awarie zasilania (24h / razem)</strong></td><td>${(pwr.outages_24h || 0) === 0 ? `<span style="color:#16522e;font-weight:700">0 / ${pwr.outages_total || 0} ✓</span>` : `<span style="color:#8a5d07;font-weight:700">${pwr.outages_24h} / ${pwr.outages_total || pwr.outages_24h}</span>`}${pwr.heartbeat_age_sec != null ? ` · heartbeat ${pwr.heartbeat_age_sec}s` : ''}</td></tr>
+            <tr><td><strong>Zgodność listy DB ↔ Telefon</strong></td><td>${drifts.length === 0 ? '<span style="color:#16522e;font-weight:700">OK ✓</span>' : drifts.map(d => `<span style="color:#8a5d07;font-weight:700">${esc(d.device_name)}: ${d.phone_count} vs DB ${d.db_count}</span>`).join(', ')}</td></tr>
+          </tbody>
+        </table>
+      </div>`;
+    }
 
     const histHtml = Array.isArray(history) && history.length
       ? `<table class="sdm-table"><thead><tr><th>Data</th><th>Tryb</th><th>Status</th><th>Podsumowanie</th></tr></thead><tbody>` +
@@ -441,6 +469,8 @@
         <h4>📈 Zmiany od ostatniego testu${diff.previous_ran_at ? ' (' + esc(fmtDateTime(diff.previous_ran_at)) + ')' : ''}</h4>
         <ul class="sdm-list">${diffNotes}</ul>
       </div>
+
+      ${consistencyHtml}
 
       ${warnErrList ? `<div class="sdm-sec"><h4>⚠️ Wykryte uwagi / błędy</h4><ul class="sdm-list">${warnErrList}</ul></div>` : ''}
 

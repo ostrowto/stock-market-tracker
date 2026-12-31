@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
-from config import COLLECTOR_NODE, ORANGE_PI_URL, STORAGE_REPORT_PATH, to_iso_utc, to_warsaw, utc_now_naive
+from config import BASE_DIR, COLLECTOR_NODE, ORANGE_PI_URL, STORAGE_REPORT_PATH, to_iso_utc, to_warsaw, utc_now_naive
 from models import DiagnosticRun, SessionLocal
 
 
@@ -110,6 +110,16 @@ def _compute_diff(prev_snap, cur_snap):
         notes.append(f"Nowa kopia na Synology: {cur_syno.get('hourly_file')} ({cur_syno.get('size_mb')} MB).")
     if cur_err_cnt != prev_err_cnt:
         notes.append(f"Błędy (24h): {prev_err_cnt} → {cur_err_cnt} ({cur_err_cnt - prev_err_cnt:+d}).")
+    prev_con = prev_snap.get("consistency") or {}
+    cur_con = cur_snap.get("consistency") or {}
+    prev_out = int((prev_con.get("power") or {}).get("outages_24h") or 0)
+    cur_out = int((cur_con.get("power") or {}).get("outages_24h") or 0)
+    if cur_out != prev_out:
+        notes.append(f"Awarie zasilania (24h): {prev_out} → {cur_out}.")
+    prev_empty = len(prev_con.get("empty_visible_tiles") or [])
+    cur_empty = len(cur_con.get("empty_visible_tiles") or [])
+    if cur_empty != prev_empty:
+        notes.append(f"Puste kafelki na /home: {prev_empty} → {cur_empty}.")
 
     return {
         "has_previous": True,
@@ -142,6 +152,231 @@ def _serialize_run(row):
         "summary_text": row.summary_text or "",
         "snapshot": snap,
         "diff": diff,
+    }
+
+
+def _parse_iso_utc_naive(val):
+    if not val:
+        return None
+    try:
+        s = str(val).strip()
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt
+    except Exception:
+        return None
+
+
+def _check_consistency(db, now_utc, since_24h, total_inst_count, phones):
+    """Cross-state and candle integrity checks (OHLC, 24/7 1m gaps, rollups, empty tiles, power outages, phone drift)."""
+    # A. OHLC integrity (last 24h)
+    ohlc_anomalies = 0
+    ohlc_samples = []
+    try:
+        ohlc_cond = (
+            "bucket_start >= :s AND ("
+            "close IS NULL OR close <= 0 "
+            "OR (open IS NOT NULL AND open <= 0) "
+            "OR (high IS NOT NULL AND ((open IS NOT NULL AND high < open) OR (close IS NOT NULL AND high < close))) "
+            "OR (low IS NOT NULL AND ((open IS NOT NULL AND low > open) OR (close IS NOT NULL AND low > close))) "
+            "OR (high IS NOT NULL AND low IS NOT NULL AND high < low) "
+            "OR (volume IS NOT NULL AND volume < 0)"
+            ")"
+        )
+        ohlc_anomalies = int(
+            db.execute(text(f"SELECT COUNT(*) FROM candles WHERE {ohlc_cond}"), {"s": since_24h}).scalar() or 0
+        )
+        if ohlc_anomalies > 0:
+            rows = db.execute(
+                text(
+                    f"SELECT symbol, timeframe, bucket_start, open, high, low, close, volume "
+                    f"FROM candles WHERE {ohlc_cond} ORDER BY bucket_start DESC LIMIT 5"
+                ),
+                {"s": since_24h},
+            ).fetchall()
+            for r in rows:
+                ohlc_samples.append({
+                    "symbol": r[0],
+                    "timeframe": r[1],
+                    "bucket_start": to_iso_utc(r[2]) if r[2] else None,
+                    "open": r[3],
+                    "high": r[4],
+                    "low": r[5],
+                    "close": r[6],
+                    "volume": r[7],
+                })
+    except Exception as exc:
+        ohlc_samples = [{"error": str(exc)}]
+
+    # B. 1m candle gaps on active 24/7 crypto instruments (last 24h)
+    crypto_syms = ("BTC-USD", "ETH-USD", "SOL-USD")
+    gap_count = 0
+    max_gap_min = 0
+    gaps_list = []
+    checked_crypto = set()
+    try:
+        c_rows = db.execute(
+            text(
+                "SELECT symbol, bucket_start FROM candles "
+                "WHERE timeframe = '1m' AND symbol IN ('BTC-USD', 'ETH-USD', 'SOL-USD') "
+                "AND bucket_start >= :s ORDER BY symbol ASC, bucket_start ASC"
+            ),
+            {"s": since_24h},
+        ).fetchall()
+        prev_sym = None
+        prev_dt = None
+        for sym, bdt in c_rows:
+            checked_crypto.add(sym)
+            if sym == prev_sym and prev_dt is not None and bdt is not None:
+                delta_sec = (bdt - prev_dt).total_seconds()
+                if delta_sec > 120:
+                    gap_min = round(delta_sec / 60.0, 1)
+                    gap_count += 1
+                    if gap_min > max_gap_min:
+                        max_gap_min = gap_min
+                    gaps_list.append({
+                        "symbol": sym,
+                        "from_at": to_iso_utc(prev_dt),
+                        "to_at": to_iso_utc(bdt),
+                        "from_pl": to_warsaw(prev_dt).strftime("%H:%M"),
+                        "to_pl": to_warsaw(bdt).strftime("%H:%M"),
+                        "gap_min": gap_min,
+                    })
+            prev_sym = sym
+            prev_dt = bdt
+        gaps_list.sort(key=lambda g: g["gap_min"], reverse=True)
+    except Exception:
+        pass
+
+    # C. Rollup freshness (1m vs 5m / 15m / 1h for BTC-USD)
+    rollup_ok = True
+    rollup_lags_min = {}
+    rollup_stale = []
+    try:
+        tf_rows = db.execute(
+            text("SELECT timeframe, MAX(bucket_start) FROM candles WHERE symbol = 'BTC-USD' GROUP BY timeframe")
+        ).fetchall()
+        tf_latest = {r[0]: r[1] for r in tf_rows if r[1] is not None}
+        latest_1m = tf_latest.get("1m")
+        if latest_1m is not None:
+            for tf, max_lag_sec in (("5m", 600), ("15m", 1800), ("1h", 7200)):
+                t_dt = tf_latest.get(tf)
+                if t_dt is None:
+                    rollup_lags_min[tf] = None
+                    rollup_ok = False
+                    rollup_stale.append(f"{tf}: brak")
+                else:
+                    lag_sec = max(0, int((latest_1m - t_dt).total_seconds()))
+                    rollup_lags_min[tf] = round(lag_sec / 60.0, 1)
+                    if lag_sec > max_lag_sec:
+                        rollup_ok = False
+                        rollup_stale.append(f"{tf}: opóźnienie {round(lag_sec / 60.0, 1)} min")
+    except Exception:
+        pass
+
+    # D. Empty visible tiles (active + main_view=1 + zero candles)
+    empty_visible_tiles = []
+    try:
+        empty_rows = db.execute(
+            text(
+                "SELECT i.symbol FROM instruments i "
+                "WHERE i.deleted_at IS NULL AND i.active = 1 AND i.main_view = 1 "
+                "AND NOT EXISTS (SELECT 1 FROM candles c WHERE c.instrument_id = i.id LIMIT 1) "
+                "ORDER BY i.symbol"
+            )
+        ).fetchall()
+        empty_visible_tiles = [r[0] for r in empty_rows]
+    except Exception:
+        pass
+
+    # E. Power outages & heartbeat (.power_state.json)
+    outages_24h = 0
+    outages_total = 0
+    last_outage_at = None
+    last_outage_boot_seconds = None
+    try:
+        outages_24h = int(
+            db.execute(
+                text("SELECT COUNT(*) FROM power_swap_runs WHERE status = 'outage' AND started_at >= :s"),
+                {"s": since_24h},
+            ).scalar() or 0
+        )
+        outages_total = int(
+            db.execute(text("SELECT COUNT(*) FROM power_swap_runs WHERE status = 'outage'")).scalar() or 0
+        )
+        last_out = db.execute(
+            text(
+                "SELECT started_at, boot_seconds FROM power_swap_runs "
+                "WHERE status = 'outage' ORDER BY started_at DESC LIMIT 1"
+            )
+        ).fetchone()
+        if last_out:
+            last_outage_at = to_iso_utc(last_out[0]) if last_out[0] else None
+            last_outage_boot_seconds = int(last_out[1]) if last_out[1] is not None else None
+    except Exception:
+        pass
+
+    heartbeat_age_sec = None
+    heartbeat_ok = None
+    ps_path = BASE_DIR / "logs" / ".power_state.json"
+    if COLLECTOR_NODE == "orange_pi":
+        try:
+            if ps_path.exists():
+                ps_data = json.loads(ps_path.read_text(encoding="utf-8"))
+                hb_dt = _parse_iso_utc_naive(ps_data.get("last_alive_utc"))
+                if hb_dt is not None:
+                    heartbeat_age_sec = max(0, int((now_utc - hb_dt).total_seconds()))
+                    heartbeat_ok = heartbeat_age_sec <= 300
+                else:
+                    heartbeat_ok = False
+            else:
+                heartbeat_ok = False
+        except Exception:
+            heartbeat_ok = False
+
+    # F. Phone vs DB watchlist count drift
+    phone_drifts = []
+    for p in phones:
+        wl = p.get("watchlist_count")
+        if wl is not None and int(wl) > 0:
+            diff = int(wl) - int(total_inst_count)
+            if diff != 0:
+                phone_drifts.append({
+                    "device_name": p.get("device_name") or "Telefon",
+                    "phone_count": int(wl),
+                    "db_count": int(total_inst_count),
+                    "diff": diff,
+                })
+
+    return {
+        "ohlc": {
+            "anomalies_24h": ohlc_anomalies,
+            "samples": ohlc_samples,
+        },
+        "gaps_1m_crypto": {
+            "symbols_checked": sorted(checked_crypto) if checked_crypto else [],
+            "count_24h": gap_count,
+            "max_gap_min": max_gap_min,
+            "top_gaps": gaps_list[:6],
+        },
+        "rollup": {
+            "ok": rollup_ok,
+            "lags_min_vs_1m": rollup_lags_min,
+            "stale": rollup_stale,
+        },
+        "empty_visible_tiles": empty_visible_tiles,
+        "power": {
+            "outages_24h": outages_24h,
+            "outages_total": outages_total,
+            "last_outage_at": last_outage_at,
+            "last_outage_boot_seconds": last_outage_boot_seconds,
+            "heartbeat_age_sec": heartbeat_age_sec,
+            "heartbeat_ok": heartbeat_ok,
+        },
+        "phone_drifts": phone_drifts,
     }
 
 
@@ -293,6 +528,38 @@ def run_health_check(trigger_type="manual", collector_status_fn=None):
         if top_404:
             warnings.append(f"Wykryto błędy 404 na symbolach ({len(top_404)} wpisów, np. {top_404[0][1][:40]}).")
 
+        # Inter-state & candle consistency checks
+        consistency = _check_consistency(db, now_utc, since_24h, len(inst_rows), phones)
+        ohlc_bad = int(consistency["ohlc"]["anomalies_24h"] or 0)
+        if ohlc_bad > 0:
+            errors.append(f"Anomalie OHLC w świecach (ostatnie 24h): {ohlc_bad}.")
+        gaps_info = consistency["gaps_1m_crypto"]
+        if gaps_info["max_gap_min"] >= 5:
+            top_g = gaps_info["top_gaps"][0]
+            warnings.append(
+                f"Luki 1m (krypto 24/7, 24h): {gaps_info['count_24h']} "
+                f"(największa {gaps_info['max_gap_min']} min, {top_g['symbol']} {top_g['from_pl']}→{top_g['to_pl']})."
+            )
+        if not consistency["rollup"]["ok"] and consistency["rollup"]["stale"]:
+            warnings.append("Opóźniona agregacja BTC-USD: " + ", ".join(consistency["rollup"]["stale"]) + ".")
+        if consistency["empty_visible_tiles"]:
+            warnings.append(
+                f"Puste kafelki na /home (main_view=1, brak świec): {', '.join(consistency['empty_visible_tiles'][:8])}."
+            )
+        pwr = consistency["power"]
+        if pwr["outages_24h"] > 0:
+            last_pl = to_warsaw(_parse_iso_utc_naive(pwr["last_outage_at"])).strftime("%d.%m %H:%M") if pwr["last_outage_at"] else "—"
+            warnings.append(
+                f"Awarie zasilania w ostatnich 24h: {pwr['outages_24h']} (ostatnia: {last_pl} PL)."
+            )
+        if pwr["heartbeat_ok"] is False:
+            age_txt = f"{pwr['heartbeat_age_sec']} s" if pwr["heartbeat_age_sec"] is not None else "brak pliku"
+            warnings.append(f"Nieaktualny heartbeat zasilania (.power_state.json: {age_txt}).")
+        for dr in consistency["phone_drifts"]:
+            warnings.append(
+                f"Rozjazd liczby spółek DB vs {dr['device_name']}: DB={dr['db_count']}, tel={dr['phone_count']} ({dr['diff']:+d})."
+            )
+
         overall = "ERROR" if errors else ("WARN" if warnings else "OK")
         sync_info = col.get("last_sync_info") or (remote_opi.get("last_sync_info") if remote_opi else None)
 
@@ -377,6 +644,7 @@ def run_health_check(trigger_type="manual", collector_status_fn=None):
                 "warnings": warnings,
                 "errors": errors,
             },
+            "consistency": consistency,
         }
 
         prev = db.query(DiagnosticRun).order_by(DiagnosticRun.id.desc()).first()
