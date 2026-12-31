@@ -11,7 +11,7 @@
   <script src="/static/i18n.js"></script>
   <script src="/static/shell.js" defer></script>
   <style>
-    .ps-wrap { max-width: 820px; margin: 0 auto; }
+    .ps-wrap { max-width: 920px; margin: 0 auto; }
     .ps-hero { margin-bottom: 14px; }
     .ps-hero h1 { margin: 0; font-size: clamp(1.4rem, 3vw, 1.95rem); color: #163740; }
     .ps-sub { color: var(--muted); font-size: .9rem; margin-top: 4px; line-height: 1.5; }
@@ -68,6 +68,7 @@
       border-radius: 10px; padding: 11px 18px; font-size: .92rem; font-weight: 800;
       cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 7px;
     }
+    .ps-btn.sm { padding: 5px 10px; font-size: .76rem; border-radius: 8px; }
     .ps-btn.primary { background: #1b6c75; border-color: #124d54; color: #fff; }
     .ps-btn.primary:hover { background: #14545b; }
     .ps-btn.danger { background: #9b2c23; border-color: #711b15; color: #fff; }
@@ -79,11 +80,76 @@
     }
     .ps-note.ok { background: #d8f3e3; border-color: #1f8a4c; color: #124d2b; }
     .ps-note.err { background: #fbe1df; border-color: #b83227; color: #6e1812; }
-    .ps-log {
-      font: 12px/1.5 "Cascadia Mono", Consolas, monospace;
-      background: #1b2226; color: #d8e6ea; border-radius: 10px;
-      padding: 10px 12px; max-height: 170px; overflow-y: auto; margin-top: 12px;
+    .ps-note-form {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px;
     }
+    .ps-note-form input[type="text"] {
+      flex: 1 1 260px; padding: 9px 11px; border-radius: 9px; border: 1.5px solid #b5c6cc;
+      font-size: .86rem; background: #fff; color: #1b282d;
+    }
+
+    /* Line-by-line non-wrapping console log */
+    .ps-log-box {
+      border-radius: 12px; overflow: hidden; border: 1px solid #2b383f;
+      background: #141a1e; margin-top: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+    }
+    .ps-log-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 7px 12px; background: #1e282e; border-bottom: 1px solid #2f3e47;
+      font-size: .76rem; font-weight: 700; color: #a8c0c9;
+    }
+    .ps-log-head .cnt { color: #6ea3b0; font-family: "Cascadia Mono", Consolas, monospace; }
+    .ps-log {
+      font: 12px/1.65 "Cascadia Mono", Consolas, monospace;
+      color: #dce8ec; max-height: 230px; overflow-y: auto; overflow-x: auto;
+      padding: 4px 0;
+    }
+    .ps-log-line {
+      display: block; white-space: pre; padding: 2px 12px;
+      border-bottom: 1px solid rgba(255,255,255,.05);
+    }
+    .ps-log-line:last-child { border-bottom: none; }
+    .ps-log-line:hover { background: rgba(255,255,255,.04); }
+    .ps-log-line .ts { color: #799aa6; margin-right: 8px; }
+    .ps-log-line .lv {
+      display: inline-block; min-width: 44px; margin-right: 8px; font-weight: 800;
+      font-size: 10.5px; letter-spacing: .04em;
+    }
+    .ps-log-line .lv.info { color: #6cb8ec; }
+    .ps-log-line .lv.ok { color: #54d98d; }
+    .ps-log-line .lv.warn { color: #f4c14a; }
+    .ps-log-line .lv.err { color: #f2746b; }
+    .ps-log-line .msg { color: #e2edf0; }
+
+    /* DB history table */
+    .ps-hist-card {
+      background: var(--soft); border: 1.5px solid var(--line); border-radius: 14px;
+      padding: 16px 18px; margin-top: 14px;
+    }
+    .ps-hist-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .ps-hist-head h2 { margin: 0; font-size: 1rem; color: #163740; }
+    .ps-hist-wrap { overflow-x: auto; }
+    .ps-hist-tbl {
+      width: 100%; border-collapse: collapse; font-size: .82rem; min-width: 640px;
+    }
+    .ps-hist-tbl th, .ps-hist-tbl td {
+      padding: 7px 9px; border-bottom: 1px solid #d7cbb6; text-align: left; vertical-align: top;
+    }
+    .ps-hist-tbl th {
+      font-size: .72rem; text-transform: uppercase; letter-spacing: .03em;
+      color: #4f4434; background: #efe7d8;
+    }
+    .ps-pill {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: .72rem; font-weight: 800; white-space: nowrap;
+    }
+    .ps-pill.success { background: #d5f2e0; color: #135b30; }
+    .ps-pill.failed { background: #fbdcd9; color: #851e16; }
+    .ps-pill.started { background: #faecc6; color: #6c4d00; }
+    .ps-pill.note { background: #dfeaf3; color: #1f4d70; }
   </style>
 </head>
 <body>
@@ -92,13 +158,13 @@
   <div class="ps-hero">
     <h1>🔋 Zmiana źródła zasilania (Orange Pi)</h1>
     <div class="ps-sub">
-      Bezpieczna procedura przełączenia zasilania Orange Pi (np. na powerbank lub nowy zasilacz) bez ryzyka uszkodzenia karty SD i bazy MariaDB. Cały zegar działa lokalnie w tej karcie przeglądarki — <strong>nie zamykaj tej karty w trakcie operacji!</strong>
+      Bezpieczna procedura przełączenia zasilania Orange Pi (np. na nowy zasilacz 5V/3A lub UPS) bez ryzyka uszkodzenia karty SD i bazy MariaDB. Każde uruchomienie jest zapisywane w MariaDB (<code>power_swap_runs</code>). <strong>Nie zamykaj tej karty w trakcie operacji!</strong>
     </div>
   </div>
 
   <div class="ps-steps" id="ps-steps">
     <div class="ps-step-pill cur" data-step="0">1 · Instrukcja</div>
-    <div class="ps-step-pill" data-step="1">2 · Zamykanie bazy</div>
+    <div class="ps-step-pill" data-step="1">2 · Zamykanie systemu</div>
     <div class="ps-step-pill" data-step="2">3 · Odepnij zasilanie</div>
     <div class="ps-step-pill" data-step="3">4 · Start i test</div>
   </div>
@@ -107,7 +173,38 @@
     <!-- Rendered dynamically by JS -->
   </section>
 
-  <div class="ps-log" id="ps-log" aria-live="polite"></div>
+  <section class="ps-log-box" aria-label="Dziennik operacji na żywo">
+    <div class="ps-log-head">
+      <span>Dziennik operacji na żywo <span class="cnt" id="ps-log-cnt">(0 linii)</span></span>
+      <button type="button" class="ps-btn sm" id="ps-copy-log" style="background:#26343c;border-color:#445a66;color:#d8e6ea">Kopiuj logi</button>
+    </div>
+    <div class="ps-log" id="ps-log" aria-live="polite"></div>
+  </section>
+
+  <section class="ps-hist-card">
+    <div class="ps-hist-head">
+      <h2>🗄 Historia procedur (MariaDB: <code>power_swap_runs</code>)</h2>
+      <button type="button" class="ps-btn sm" id="ps-hist-refresh">↻ Odśwież</button>
+    </div>
+    <div class="ps-hist-wrap">
+      <table class="ps-hist-tbl">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Start (PL)</th>
+            <th>Status</th>
+            <th>CPU przed → po</th>
+            <th>Start systemu</th>
+            <th>Notatka / wynik</th>
+            <th>Wykonawca</th>
+          </tr>
+        </thead>
+        <tbody id="ps-hist-body">
+          <tr><td colspan="7" style="color:#6c604e">Ładuję historię z bazy danych…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -115,6 +212,9 @@
   const UNPLUG_SECONDS = 120;
   const BOOT_SECONDS = 60;
   const SHUTDOWN_TIMEOUT_SEC = 75;
+  const SS_RUN_ID = 'smt_ps_run_id';
+  const SS_NONCE = 'smt_ps_nonce';
+  const SS_BOOT_START = 'smt_ps_boot_start';
 
   let phase = 'ready'; // ready | shutting_down | unplug | booting | success | failed
   let timerId = null;
@@ -124,17 +224,63 @@
   let failStreak = 0;
   let pollAttempts = 0;
   let preStatus = null;
-  const logLines = [];
+  let activeRunId = Number(sessionStorage.getItem(SS_RUN_ID) || '0') || null;
+  let activeNonce = sessionStorage.getItem(SS_NONCE) || '';
+  const logEntries = [];
 
-  function log(msg) {
+  function saveActiveRun(runId, nonce) {
+    activeRunId = runId || null;
+    activeNonce = nonce || '';
+    if (activeRunId) sessionStorage.setItem(SS_RUN_ID, String(activeRunId));
+    else sessionStorage.removeItem(SS_RUN_ID);
+    if (activeNonce) sessionStorage.setItem(SS_NONCE, activeNonce);
+    else sessionStorage.removeItem(SS_NONCE);
+  }
+
+  function clearActiveRun() {
+    saveActiveRun(null, '');
+    sessionStorage.removeItem(SS_BOOT_START);
+  }
+
+  function detectLevel(msg, explicit) {
+    if (explicit) return explicit;
+    if (msg.startsWith('✅')) return 'ok';
+    if (msg.startsWith('❌') || msg.startsWith('BŁĄD')) return 'err';
+    if (msg.startsWith('⚠️') || msg.startsWith('Uwaga')) return 'warn';
+    return 'info';
+  }
+
+  function log(msg, level) {
     const t = new Date().toLocaleTimeString('pl-PL');
-    logLines.push(`[${t}] ${msg}`);
-    if (logLines.length > 40) logLines.shift();
+    const lv = detectLevel(msg, level);
+    const clean = String(msg).replace(/\r?\n/g, ' ');
+    logEntries.push({ t, lv, msg: clean });
+    if (logEntries.length > 150) logEntries.shift();
+
     const el = document.getElementById('ps-log');
     if (el) {
-      el.textContent = logLines.join('\n');
+      const row = document.createElement('div');
+      row.className = 'ps-log-line';
+
+      const tsSpan = document.createElement('span');
+      tsSpan.className = 'ts';
+      tsSpan.textContent = `[${t}]`;
+
+      const lvSpan = document.createElement('span');
+      lvSpan.className = `lv ${lv}`;
+      lvSpan.textContent = lv.toUpperCase();
+
+      const msgSpan = document.createElement('span');
+      msgSpan.className = 'msg';
+      msgSpan.textContent = clean;
+
+      row.append(tsSpan, lvSpan, msgSpan);
+      el.appendChild(row);
+      while (el.children.length > 150) el.removeChild(el.firstChild);
       el.scrollTop = el.scrollHeight;
     }
+    const cnt = document.getElementById('ps-log-cnt');
+    if (cnt) cnt.textContent = `(${logEntries.length} ${logEntries.length === 1 ? 'linia' : 'linii'})`;
   }
 
   function clearTimers() {
@@ -161,6 +307,98 @@
     } catch (e) {
       clearTimeout(to);
       return { ok: false, err: e.name === 'AbortError' ? 'timeout' : 'offline' };
+    }
+  }
+
+  async function completeRun(payload, overrideRunId = null, overrideNonce = null) {
+    const rid = overrideRunId || activeRunId;
+    const nnc = overrideNonce != null ? overrideNonce : activeNonce;
+    if (!rid) return false;
+    try {
+      const r = await fetch(`/api/system/power-swaps/${rid}/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, nonce: nnc }),
+      });
+      if (r.ok) {
+        await loadHistory();
+        return true;
+      }
+      const d = await r.json().catch(() => ({}));
+      log(`Nie zapisano wyniku procedury #${rid} (${r.status}): ${d.error || 'błąd'}`, 'warn');
+      return false;
+    } catch (e) {
+      log(`Błąd zapisu wyniku do bazy: ${e.message}`, 'warn');
+      return false;
+    }
+  }
+
+  function fmtPlTime(isoUtc) {
+    if (!isoUtc) return '—';
+    try {
+      const dt = new Date(isoUtc);
+      return dt.toLocaleString('pl-PL', {
+        timeZone: 'Europe/Warsaw',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+      });
+    } catch {
+      return isoUtc;
+    }
+  }
+
+  function statusLabel(st) {
+    if (st === 'success') return '✅ Sukces';
+    if (st === 'failed') return '⚠️ Błąd / powrót';
+    if (st === 'started') return '⏳ W toku';
+    return 'ℹ Notatka';
+  }
+
+  async function loadHistory() {
+    const tbody = document.getElementById('ps-hist-body');
+    if (!tbody) return;
+    try {
+      const r = await fetch(`/api/system/power-swaps?_ts=${Date.now()}`, { cache: 'no-store' });
+      if (!r.ok) {
+        tbody.innerHTML = '<tr><td colspan="7" style="color:#8a2c24">Nie udało się pobrać historii z bazy.</td></tr>';
+        return;
+      }
+      const d = await r.json();
+      const runs = Array.isArray(d.runs) ? d.runs : [];
+      if (!runs.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="color:#6c604e">Brak zapisanych procedur w tabeli power_swap_runs.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = '';
+      for (const row of runs) {
+        const tr = document.createElement('tr');
+        const td = (txt, cls) => {
+          const cell = document.createElement('td');
+          if (cls) cell.className = cls;
+          cell.textContent = txt;
+          return cell;
+        };
+        tr.appendChild(td(`#${row.id}`));
+        tr.appendChild(td(fmtPlTime(row.started_at)));
+
+        const stTd = document.createElement('td');
+        const pill = document.createElement('span');
+        const stVal = ['success', 'failed', 'started', 'note'].includes(row.status) ? row.status : 'note';
+        pill.className = `ps-pill ${stVal}`;
+        pill.textContent = statusLabel(stVal);
+        stTd.appendChild(pill);
+        tr.appendChild(stTd);
+
+        const tb = row.cpu_temp_before_c != null ? `${Number(row.cpu_temp_before_c).toFixed(1)}°C` : '—';
+        const ta = row.cpu_temp_after_c != null ? `${Number(row.cpu_temp_after_c).toFixed(1)}°C` : '—';
+        tr.appendChild(td(`${tb} → ${ta}`));
+        tr.appendChild(td(row.boot_seconds != null ? `${row.boot_seconds} s` : '—'));
+        tr.appendChild(td(row.notes || '—'));
+        tr.appendChild(td(row.actor || '—'));
+        tbody.appendChild(tr);
+      }
+    } catch (e) {
+      tbody.innerHTML = `<tr><td colspan="7" style="color:#8a2c24">Błąd połączenia: ${e.message}</td></tr>`;
     }
   }
 
@@ -205,10 +443,10 @@
         <div class="ps-kpi"><div class="k">Synology DS213j</div><div class="v">${syno && syno.ok ? '✅ OK' : '🟠 Sprawdź'}</div><div class="s">${synoTxt}</div></div>
       </div>
       <ol class="ps-list">
-        <li>Przygotuj <strong>nowe źródło zasilania</strong> (np. ładowarka 5V/2A–3A → powerbank) oraz krótki, solidny kabel USB.</li>
+        <li>Przygotuj <strong>nowe źródło zasilania</strong> (zasilacz 5V/3A lub dedykowany mini-UPS 5V; zwykłe powerbanki często <strong>odcinają wyjście</strong> przy wpięciu ładowarki!).</li>
         <li><strong>Nie zamykaj tej karty przeglądarki</strong> — zegar i wykrywanie odpięcia/startu działają lokalnie na Twoim komputerze.</li>
         <li>Telefon <code>Stock Clock One</code> podczas przerwy automatycznie <strong>buforuje notowania lokalnie</strong> (<code>OfflineIngestQueue</code>) i dosypie je po powrocie Orange Pi.</li>
-        <li>Po kliknięciu przycisku poniżej system <strong>bezpiecznie zatrzyma aplikację i MariaDB</strong>, wyłączy Orange Pi, potwierdzi wyłączenie i uruchomi zegar <strong>${UNPLUG_SECONDS} s</strong> na przepięcie kabla.</li>
+        <li>Po kliknięciu przycisku poniżej system zapisze wpis w MariaDB (<code>power_swap_runs</code>), wykona bezpieczny <code>sync</code> + <code>shutdown -h now</code>, potwierdzi wyłączenie i uruchomi zegar <strong>${UNPLUG_SECONDS} s</strong>. Kontenery <code>unless-stopped</code> uruchomią się same po włączeniu prądu.</li>
       </ol>
       ${isMaster ? '' : `<div class="ps-note">🔒 Aby uruchomić procedurę wyłączenia Orange Pi, wymagane jest logowanie <strong>Master (#1)</strong>.</div>`}
       <div class="ps-btn-row">
@@ -237,11 +475,11 @@
     panel.className = 'ps-card shutdown';
     panel.innerHTML = `
       <h2 style="margin:0 0 6px;font-size:1.15rem">⏳ Bezpieczne zamykanie aplikacji, MariaDB i Orange Pi…</h2>
-      <p style="margin:0;font-size:.9rem;color:#574520">Wysyłam polecenie czystego zamknięcia. Zaczekaj, aż system przestanie odpowiadać (potwierdzenie wyłączenia pojawi się automatycznie).</p>
+      <p style="margin:0;font-size:.9rem;color:#574520">Wysyłam polecenie czystego zamknięcia (<code>sync</code> + <code>shutdown -h now</code>). Zaczekaj, aż system przestanie odpowiadać.</p>
       ${renderClock('Czekam na wyłączenie Orange Pi i MariaDB…', 'warn')}
       <div class="ps-note">Nic jeszcze nie odpinaj! Poczekaj na zielony komunikat <strong>„Teraz bezpiecznie odepnij zasilanie”</strong>.</div>`;
 
-    log('Wysyłam żądanie POST /api/system/power-shutdown…');
+    log('Wysyłam żądanie POST /api/system/power-shutdown…', 'info');
     try {
       const r = await fetch('/api/system/power-shutdown', {
         method: 'POST',
@@ -250,30 +488,32 @@
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
-        log(`BŁĄD (${r.status}): ${d.error || 'nie udało się wysłać żądania'}`);
+        log(`BŁĄD (${r.status}): ${d.error || 'nie udało się wysłać żądania'}`, 'err');
         if (r.status === 401 && d.login_required && window.SMT_SHELL?.openLoginModal) {
           window.SMT_SHELL.openLoginModal('Zaloguj się jako Master (#1), aby wyłączyć Orange Pi.');
         }
         renderReady();
         return;
       }
+      saveActiveRun(d.run_id, d.nonce);
+      log(`Zapisano procedurę #${d.run_id} w MariaDB (power_swap_runs).`, 'ok');
       if (!d.host_watcher_installed) {
-        log('Uwaga: brak hostowego watchera — przechodzę w tryb ręcznego potwierdzenia.');
+        log('Uwaga: brak hostowego watchera — przechodzę w tryb ręcznego potwierdzenia.', 'warn');
         panel.insertAdjacentHTML('beforeend', `<div class="ps-note err">⚠️ Watcher hosta nie jest zainstalowany — wyłącz Orange Pi ręcznie (<code>sudo shutdown -h now</code>), a następnie kliknij poniżej.</div><div class="ps-btn-row"><button type="button" class="ps-btn ok" id="ps-manual-off">Potwierdzam, wyłączyłem →</button></div>`);
         const mb = document.getElementById('ps-manual-off');
         if (mb) mb.onclick = () => enterUnplugPhase();
       } else {
-        log('Żądanie przyjęte — host zatrzymuje stock-market-tracker, MariaDB i wykonuje shutdown -h now.');
+        log('Żądanie przyjęte — host wykonuje sync i shutdown -h now (kontenery unless-stopped wrócą same).', 'ok');
       }
     } catch (e) {
-      log(`Brak odpowiedzi na żądanie (${e.message}) — sprawdzam, czy serwer już się wyłącza…`);
+      log(`Brak odpowiedzi na żądanie (${e.message}) — sprawdzam, czy serwer już się wyłącza…`, 'warn');
     }
 
     timerId = setInterval(() => {
       secLeft -= 1;
       updateClockDom('Czekam na bezpieczne wyłączenie Orange Pi…');
       if (secLeft <= 0) {
-        log('Upłynął czas oczekiwania na zanik odpowiedzi — przechodzę do kroku odpięcia.');
+        log('Upłynął czas oczekiwania na zanik odpowiedzi — przechodzę do kroku odpięcia.', 'warn');
         enterUnplugPhase();
       }
     }, 1000);
@@ -282,9 +522,9 @@
       const res = await probeStatus(1800);
       if (!res.ok) {
         failStreak += 1;
-        log(`Brak odpowiedzi Orange Pi (${failStreak}/2)…`);
+        log(`Brak odpowiedzi Orange Pi (${failStreak}/2)…`, 'info');
         if (failStreak >= 2) {
-          log('✅ Potwierdzono: Orange Pi wyłączone (brak odpowiedzi HTTP).');
+          log('✅ Potwierdzono: Orange Pi wyłączone (brak odpowiedzi HTTP).', 'ok');
           enterUnplugPhase();
         }
       } else {
@@ -308,7 +548,7 @@
       <p style="margin:0;font-size:.92rem;color:#1c4730">
         Orange Pi i baza MariaDB zostały zamknięte (brak odpowiedzi serwera).<br>
         <strong>1.</strong> Odepnij stare zasilanie i odczekaj ok. <strong>10 sekund</strong>, aż zgasną diody.<br>
-        <strong>2.</strong> Podepnij nowe zasilanie (ładowarka → powerbank → Orange Pi) i kliknij przycisk poniżej.
+        <strong>2.</strong> Podepnij nowe zasilanie i kliknij przycisk poniżej.
       </p>
       ${renderClock('Czas na bezpieczne odpięcie i przepięcie zasilania')}
       <div class="ps-btn-row">
@@ -321,19 +561,18 @@
       secLeft -= 1;
       updateClockDom('Teraz bezpiecznie odepnij stare zasilanie i podepnij nowe…');
       if (secLeft <= 0) {
-        log('Koniec 120 s odliczania na przepięcie — przechodzę do sprawdzania startu Orange Pi.');
+        log('Koniec 120 s odliczania na przepięcie — przechodzę do sprawdzania startu Orange Pi.', 'info');
         enterBootPhase(BOOT_SECONDS);
       }
     }, 1000);
 
-    // If user already replugged quickly and Orange Pi booted up, celebrate immediately!
     pollId = setInterval(async () => {
       if (sawReplugEarly || secTotal - secLeft < 12) return;
       const res = await probeStatus(1800);
       if (res.ok) {
         sawReplugEarly = true;
-        log('✅ Wykryto, że Orange Pi już wstało!');
-        enterSuccessPhase(res.data);
+        log('✅ Wykryto, że Orange Pi już wstało!', 'ok');
+        enterSuccessPhase(res.data, null);
       }
     }, 3000);
   }
@@ -345,13 +584,15 @@
     secTotal = durationSec;
     secLeft = durationSec;
     pollAttempts = 0;
+    const bootStartedAt = Date.now();
+    sessionStorage.setItem(SS_BOOT_START, String(bootStartedAt));
 
     const panel = document.getElementById('ps-panel');
     panel.className = 'ps-card boot';
     panel.innerHTML = `
       <h2 style="margin:0 0 6px;font-size:1.18rem;color:#143f66">🔌 Podepnij zasilanie — czekam na start Orange Pi…</h2>
       <p style="margin:0;font-size:.9rem;color:#244869">
-        Uruchamiam odliczanie <strong>${durationSec} s</strong>. Jak tylko Orange Pi, MariaDB i serwer WWW wstaną, automatycznie potwierdzę sukces.
+        Uruchamiam odliczanie <strong>${durationSec} s</strong>. Jak tylko Orange Pi, MariaDB i serwer WWW wstaną, automatycznie potwierdzę sukces i zapiszę wynik w bazie.
       </p>
       ${renderClock('Nasłuchuję http://…:5050/api/status (próba #0)', 'blue')}
       <div class="ps-btn-row">
@@ -361,7 +602,7 @@
     document.getElementById('ps-extend-btn').onclick = () => {
       secLeft += 30;
       secTotal += 30;
-      log('Dodano +30 s oczekiwania na start Orange Pi.');
+      log('Dodano +30 s oczekiwania na start Orange Pi.', 'info');
       updateClockDom(`Nasłuchuję /api/status (próba #${pollAttempts})`);
     };
 
@@ -369,7 +610,7 @@
       secLeft -= 1;
       updateClockDom(`Nasłuchuję /api/status (próba #${pollAttempts})`);
       if (secLeft <= 0) {
-        log('❌ Orange Pi nie odpowiedziało w wyznaczonym czasie.');
+        log('❌ Orange Pi nie odpowiedziało w wyznaczonym czasie.', 'err');
         enterFailedPhase();
       }
     }, 1000);
@@ -378,20 +619,25 @@
       pollAttempts += 1;
       const res = await probeStatus(2200);
       if (res.ok) {
-        log(`✅ Próba #${pollAttempts}: Orange Pi odpowiada (200 OK)!`);
-        enterSuccessPhase(res.data);
+        const elapsed = Math.max(1, Math.round((Date.now() - bootStartedAt) / 1000));
+        log(`✅ Próba #${pollAttempts}: Orange Pi odpowiada (200 OK, start ~${elapsed} s)!`, 'ok');
+        enterSuccessPhase(res.data, elapsed);
       } else if (pollAttempts % 3 === 1) {
-        log(`Próba #${pollAttempts}: czekam na start (${res.err || res.code})…`);
+        log(`Próba #${pollAttempts}: czekam na start (${res.err || res.code})…`, 'info');
       }
     }, 2000);
   }
 
-  function enterSuccessPhase(data) {
+  async function enterSuccessPhase(data, bootSec) {
     phase = 'success';
     clearTimers();
     setStepPills(4);
     const p0 = Array.isArray(data.connected_phones) && data.connected_phones[0];
-    const temp = data.cpu_temp_c != null ? `${Number(data.cpu_temp_c).toFixed(1)} °C` : '—';
+    const tempVal = data.cpu_temp_c != null ? Number(data.cpu_temp_c) : null;
+    const temp = tempVal != null ? `${tempVal.toFixed(1)} °C` : '—';
+    const savedRunId = activeRunId;
+    const savedNonce = activeNonce;
+
     const panel = document.getElementById('ps-panel');
     panel.className = 'ps-card success';
     panel.innerHTML = `
@@ -401,51 +647,135 @@
       </p>
       <div class="ps-pregrid">
         <div class="ps-kpi"><div class="k">Orange Pi</div><div class="v">🟢 Online</div><div class="s">${data.opi_role_label || data.active_source || '—'}</div></div>
-        <div class="ps-kpi"><div class="k">Temperatura CPU</div><div class="v">${temp}</div><div class="s">Cykl #${data.cycle_count ?? 0}</div></div>
+        <div class="ps-kpi"><div class="k">Temperatura CPU</div><div class="v">${temp}</div><div class="s">${bootSec ? `Start: ${bootSec} s` : `Cykl #${data.cycle_count ?? 0}`}</div></div>
         <div class="ps-kpi"><div class="k">Telefon</div><div class="v">${p0 ? '🟢 Połączony' : '⏳ Łączy…'}</div><div class="s">${p0 ? `${p0.device_name || ''} · ${p0.battery_pct ?? '?'}%${p0.is_charging ? '⚡' : ''}` : 'Wznowi się w ciągu ~30 s'}</div></div>
       </div>
       <div class="ps-note ok">
-        Obserwuj przez pierwszą godzinę temperaturę powerbanka (dotknij obudowy). Jeśli robi się wyraźnie gorący lub resetuje zasilanie — wróć do zwykłego zasilacza 5V/3A.
+        Obserwuj przez pierwszą godzinę stabilność zasilania i temperaturę obudowy. Jeśli cokolwiek się resetuje lub grzeje — wróć do pewnego zasilacza 5V/3A.
       </div>
+      ${savedRunId ? `
+      <div class="ps-note-form">
+        <input type="text" id="ps-result-note" maxlength="500" placeholder="Opcjonalna notatka do bazy (np. model zasilacza/powerbanka, wnioski z testu)…">
+        <button type="button" class="ps-btn sm primary" id="ps-save-note">Zapisz notatkę (#${savedRunId})</button>
+      </div>` : ''}
       <div class="ps-btn-row">
         <a class="ps-btn ok" href="/home">← Wróć do panelu głównego</a>
-        <button type="button" class="ps-btn" onclick="location.reload()">Nowa procedura</button>
+        <button type="button" class="ps-btn" id="ps-new-run">Nowa procedura</button>
       </div>`;
+
+    if (savedRunId) {
+      const ok = await completeRun({
+        status: 'success',
+        shutdown_confirmed: true,
+        boot_seconds: bootSec,
+        cpu_temp_after_c: tempVal,
+        notes: 'Orange Pi wstało po zmianie zasilania; MariaDB i WWW działają poprawnie.',
+      }, savedRunId, savedNonce);
+      if (ok) {
+        log(`Zapisano wynik SUKCES dla procedury #${savedRunId} w MariaDB.`, 'ok');
+        clearActiveRun();
+      }
+
+      const btn = document.getElementById('ps-save-note');
+      const inp = document.getElementById('ps-result-note');
+      if (btn && inp) {
+        btn.onclick = async () => {
+          const txt = inp.value.trim();
+          if (!txt) return;
+          const saved = await completeRun({ status: 'note', notes: txt }, savedRunId, savedNonce);
+          if (saved) {
+            log(`Zapisano notatkę do procedury #${savedRunId}.`, 'ok');
+            inp.value = '';
+            btn.textContent = '✓ Zapisano';
+            setTimeout(() => { btn.textContent = `Zapisz notatkę (#${savedRunId})`; }, 1800);
+          }
+        };
+      }
+    }
+
+    document.getElementById('ps-new-run').onclick = () => {
+      clearActiveRun();
+      location.reload();
+    };
   }
 
-  function enterFailedPhase() {
+  async function enterFailedPhase() {
     phase = 'failed';
     clearTimers();
+    const savedRunId = activeRunId;
     const panel = document.getElementById('ps-panel');
     panel.className = 'ps-card fail';
     panel.innerHTML = `
       <h2 style="margin:0 0 6px;font-size:1.22rem;color:#821c15">⚠️ Orange Pi nie wstało — wróć do poprzedniego źródła zasilania!</h2>
       <div class="ps-note err">
-        Brak odpowiedzi serwera po zakończeniu odliczania. Najczęstsze przyczyny: <strong>za słaby zasilacz/powerbank</strong>, zbyt cienki lub długi kabel USB, wyłączony port wyjściowy powerbanka albo brak zasilania w gniazdku.
+        Brak odpowiedzi serwera po zakończeniu odliczania. Najczęstsze przyczyny: <strong>za słaby zasilacz/powerbank</strong>, odcięcie wyjścia w powerbanku przy wpięciu ładowarki (brak prawdziwego UPS/pass-through), cienki kabel USB albo brak zasilania w gniazdku.
       </div>
       <ol class="ps-list">
         <li>Odepnij nowe zasilanie / powerbank.</li>
         <li><strong>Wróć do poprzedniego, sprawdzonego zasilacza</strong> (wepnij prosto do Orange Pi).</li>
         <li>Sprawdź, czy na Orange Pi świecą diody zasilania/sieci, a następnie kliknij poniżej.</li>
       </ol>
+      ${savedRunId ? `
+      <div class="ps-note-form">
+        <input type="text" id="ps-fail-note" maxlength="500" placeholder="Przyczyna (np. powerbank odciął wyjście przy wpięciu do prądu)…">
+        <button type="button" class="ps-btn sm danger" id="ps-save-fail-note">Zapisz powód (#${savedRunId})</button>
+      </div>` : ''}
       <div class="ps-btn-row">
         <button type="button" class="ps-btn primary" id="ps-retry-btn">↻ Sprawdź ponownie (+${BOOT_SECONDS}s)</button>
         <a class="ps-btn" href="/home">Wróć do /home</a>
       </div>`;
+
     document.getElementById('ps-retry-btn').onclick = () => {
-      log('Ponawiam sprawdzanie startu Orange Pi (+60 s)…');
+      log('Ponawiam sprawdzanie startu Orange Pi (+60 s)…', 'info');
       enterBootPhase(BOOT_SECONDS);
     };
+
+    if (savedRunId) {
+      const btn = document.getElementById('ps-save-fail-note');
+      const inp = document.getElementById('ps-fail-note');
+      if (btn && inp) {
+        btn.onclick = async () => {
+          const txt = inp.value.trim() || 'Brak odpowiedzi w czasie odliczania — powrót do poprzedniego zasilacza.';
+          const ok = await completeRun({ status: 'failed', shutdown_confirmed: true, notes: txt });
+          if (ok) log(`Zapisano wynik BŁĄD dla procedury #${savedRunId} (gdy Orange Pi wróci do sieci).`, 'warn');
+        };
+      }
+    }
   }
 
   document.addEventListener('DOMContentLoaded', async () => {
-    log('Procedura „Zmiana źródła zasilania” gotowa.');
-    const res = await probeStatus(3000);
+    const copyBtn = document.getElementById('ps-copy-log');
+    if (copyBtn) {
+      copyBtn.onclick = async () => {
+        const text = logEntries.map(e => `[${e.t}] ${e.lv.toUpperCase()} ${e.msg}`).join('\n');
+        try {
+          await navigator.clipboard.writeText(text);
+          copyBtn.textContent = '✓ Skopiowano';
+          setTimeout(() => { copyBtn.textContent = 'Kopiuj logi'; }, 1500);
+        } catch {
+          log('Nie udało się skopiować automatycznie (brak dostępu do schowka).', 'warn');
+        }
+      };
+    }
+
+    const histBtn = document.getElementById('ps-hist-refresh');
+    if (histBtn) histBtn.onclick = () => loadHistory();
+
+    log('Procedura „Zmiana źródła zasilania” gotowa.', 'info');
+    const [res] = await Promise.all([probeStatus(3000), loadHistory()]);
     if (res.ok) {
       preStatus = res.data;
-      log(`Połączono z Orange Pi (${res.data.active_source}, CPU ${res.data.cpu_temp_c ?? '?'}°C).`);
+      log(`Połączono z Orange Pi (${res.data.active_source}, CPU ${res.data.cpu_temp_c ?? '?'}°C).`, 'ok');
+      // If user reloaded right after Orange Pi recovered during an active run, offer clean close-out
+      if (activeRunId && activeNonce) {
+        const bs = Number(sessionStorage.getItem(SS_BOOT_START) || '0');
+        const elapsed = bs > 0 ? Math.min(3600, Math.max(1, Math.round((Date.now() - bs) / 1000))) : null;
+        log(`Wykryto otwartą procedurę #${activeRunId} — domykam po powrocie systemu.`, 'info');
+        await enterSuccessPhase(res.data, elapsed);
+        return;
+      }
     } else {
-      log('Nie udało się odczytać początkowego /api/status.');
+      log('Nie udało się odczytać początkowego /api/status.', 'warn');
     }
     renderReady();
   });

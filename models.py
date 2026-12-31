@@ -381,6 +381,41 @@ class DiagnosticRun(Base):
     diff_json = Column(Text, nullable=False, default="{}")
 
 
+class PowerSwapRun(Base):
+    """Persisted history of Orange Pi power-source swap procedures (/power-swap)."""
+    __tablename__ = "power_swap_runs"
+    __table_args__ = (
+        Index("ix_power_swap_started_at", "started_at"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    nonce = Column(String(32), nullable=False, unique=True)
+    actor = Column(String(80), nullable=False)
+    started_at = Column(DateTime, nullable=False)       # UTC naive
+    shutdown_at = Column(DateTime)                      # UTC naive
+    recovered_at = Column(DateTime)                     # UTC naive
+    status = Column(String(20), nullable=False, default="started")  # started | success | failed | note
+    cpu_temp_before_c = Column(Float)
+    cpu_temp_after_c = Column(Float)
+    boot_seconds = Column(Integer)
+    notes = Column(Text)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "nonce": self.nonce,
+            "actor": self.actor,
+            "started_at": self.started_at.isoformat(timespec="seconds") + "Z" if self.started_at else None,
+            "shutdown_at": self.shutdown_at.isoformat(timespec="seconds") + "Z" if self.shutdown_at else None,
+            "recovered_at": self.recovered_at.isoformat(timespec="seconds") + "Z" if self.recovered_at else None,
+            "status": self.status,
+            "cpu_temp_before_c": self.cpu_temp_before_c,
+            "cpu_temp_after_c": self.cpu_temp_after_c,
+            "boot_seconds": self.boot_seconds,
+            "notes": self.notes or "",
+        }
+
+
 DAX_ISINS = {
     "ADS.DE": "DE000A1EWWW0",   # adidas AG
     "AIR.DE": "NL0000235190",   # Airbus SE

@@ -80,6 +80,7 @@
     <div class="sub" data-i18n="guide_sub">Pełne wyjaśnienie paska na żywo, panelu Flow, diagnostyki, Stock Clock z kalendarzem giełd, kamer giełdowych, menu oraz modułów ilościowych (A–D).</div>
     <nav class="toc" aria-label="Spis treści poradnika">
       <a href="#safe-close">⏻ How to close safely</a>
+      <a href="#power-swap">🔋 Zmiana zasilania</a>
       <a href="#cycle">🟢 Cycle #N</a>
       <a href="#flow">⇄ Panel Flow i kolory</a>
       <a href="#diagnostics">🩺 Diagnostyka i testy</a>
@@ -136,6 +137,48 @@
         <li><strong>Zabezpieczenie przed przypadkowym kliknięciem:</strong> przełącznik w bloku <em>1 · Źródło zbierania</em> domyślnie startuje w stanie <strong><code>Inactive</code></strong> (zablokowany). Dopiero po włączeniu na <strong><code>Active</code></strong> (wymaga sesji <code>Master #1</code>) przyciski źródeł reagują na kliknięcie.</li>
       </ul>
     </div>
+  </section>
+
+  <!-- POWER SWAP WIZARD & DB HISTORY -->
+  <section class="panel" id="power-swap">
+    <h2>🔋 <span>Zmiana źródła zasilania (<code>/power-swap</code>) i historia w bazie</span></h2>
+    <p>Narzędzie dostępne z menu <strong>System ▾ → Zmiana źródła zasilania</strong> pozwala bezpiecznie przełączyć zasilanie Orange Pi (bez wyrywania wtyczki podczas zapisu do MariaDB).</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Krok</th>
+          <th>Co robi system</th>
+          <th>Zabezpieczenie danych</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1 · Instrukcja</strong></td>
+          <td>Wyświetla aktualny stan Orange Pi (temperatura CPU), telefonu i kopii Synology DS213j.</td>
+          <td>Start możliwy wyłącznie jako <code>Master #1</code> (PIN).</td>
+        </tr>
+        <tr>
+          <td><strong>2 · Zamykanie systemu</strong></td>
+          <td><code>POST /api/system/power-shutdown</code> zapisuje wpis w tabeli MariaDB <strong><code>power_swap_runs</code></strong> i tworzy znacznik <code>logs/.power_swap_shutdown_request</code>.</td>
+          <td>Zero-uprawnieniowy watcher hosta (<code>systemd</code> path unit: <code>smt-power-swap.path</code>) wykonuje <code>sync</code> i <code>shutdown -h now</code>. <strong>Bez</strong> <code>docker stop</code> — dzięki polityce <code>unless-stopped</code> kontenery wrócą same po włączeniu zasilania.</td>
+        </tr>
+        <tr>
+          <td><strong>3 · Odepnij zasilanie (120 s)</strong></td>
+          <td>Przeglądarka wykrywa zanik odpowiedzi HTTP (2× timeout) i uruchamia zegar <strong>120 s</strong> na bezpieczne przepięcie kabla.</td>
+          <td>Telefon <code>Stock Clock One</code> podczas przerwy buforuje notowania lokalnie w <code>OfflineIngestQueue</code> i automatycznie dosypuje je po powrocie sieci.</td>
+        </tr>
+        <tr>
+          <td><strong>4 · Start i test (60 s)</strong></td>
+          <td>Po wpięciu zasilania system nasłuchuje <code>/api/status</code>. Gdy Orange Pi wstanie, oznacza wpis w <code>power_swap_runs</code> jako <code>success</code> (z czasem startu i temperaturą CPU); jeśli nie — wyświetla instrukcję powrotu do poprzedniego zasilacza (<code>failed</code>).</td>
+          <td>Dziennik operacji na żywo wyświetla każdy wpis w osobnej linii (<code>white-space: pre</code>) bez zawijania słów.</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      <strong>Wniosek z testu rzeczywistego (31.12.2026 — powerbank):</strong>
+      Zwykłe powerbanki konsumenckie często <strong>chwilowo odcinają wyjście USB w momencie wpięcia ładowarki do gniazdka</strong> (brak prawdziwego UPS / pass-through bez przerwy). Taki test pokazał nagły zanik zasilania Orange Pi mimo pozytywnego prostego testu na telefonie. Do pracy 24/7 używaj <strong>dobrego zasilacza 5V/3A</strong> albo dedykowanego <strong>mini-UPS 5V</strong>.
+    </div>
+    <p style="font-size:.86rem;color:#4f5f66"><strong>API:</strong> <code>GET /api/system/power-swaps</code> (ostatnie 20 procedur z MariaDB), <code>POST /api/system/power-shutdown</code> (tylko Master), <code>POST /api/system/power-swaps/&lt;id&gt;/complete</code> (Master lub zgodny <code>nonce</code> sesji).</p>
   </section>
 
   <!-- CYCLE #N & LIVE TOP BAR -->

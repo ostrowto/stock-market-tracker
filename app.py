@@ -95,6 +95,7 @@ from models import (
     Log,
     PatternScanRun,
     PatternScanSignal,
+    PowerSwapRun,
     SessionLocal,
     SimOrder,
     hash_pin,
@@ -4866,9 +4867,10 @@ def page_power_swap():
 def api_system_power_shutdown():
     """Master-only safe shutdown trigger for the Orange Pi power-source swap wizard.
 
-    Writes a short-lived flag file into the bind-mounted /app/logs directory so a
-    zero-privilege systemd path unit on the Orange Pi host cleanly stops containers
-    and runs `shutdown -h now` without granting the container privileged access.
+    Records the procedure in MariaDB (`power_swap_runs`) and writes a short-lived flag
+    file into the bind-mounted /app/logs directory so a zero-privilege systemd path unit
+    on the Orange Pi host cleanly stops power (`shutdown -h now`) without granting the
+    container privileged access.
     """
     db = SessionLocal()
     try:
@@ -4876,6 +4878,25 @@ def api_system_power_shutdown():
         if err is not None:
             return err
         actor = f"#{auth_prof.slot_no} {auth_prof.display_name}"
+        cpu_temp_before = None
+        try:
+            st = get_collector_status()
+            if st.get("cpu_temp_c") is not None:
+                cpu_temp_before = round(float(st["cpu_temp_c"]), 1)
+        except Exception:
+            cpu_temp_before = None
+        nonce = secrets.token_hex(8)
+        run_row = PowerSwapRun(
+            nonce=nonce,
+            actor=actor,
+            started_at=utc_now_naive(),
+            status="started",
+            cpu_temp_before_c=cpu_temp_before,
+            notes="Uruchomiono procedurę bezpiecznego wyłączenia Orange Pi.",
+        )
+        db.add(run_row)
+        db.commit()
+        run_id = run_row.id
     finally:
         db.close()
 
@@ -4884,23 +4905,113 @@ def api_system_power_shutdown():
     payload = {
         "ts": int(py_time.time()),
         "actor": actor,
-        "nonce": secrets.token_hex(8),
+        "nonce": nonce,
+        "run_id": run_id,
     }
     try:
         flag_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = flag_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload), encoding="utf-8")
         tmp.replace(flag_path)
-        add_log("POWER_SWAP", f"[{actor}] Uruchomiono bezpieczne wyłączenie Orange Pi do zmiany zasilania", "OK", "ok")
+        add_log("POWER_SWAP", f"[{actor}] Run #{run_id}: uruchomiono bezpieczne wyłączenie Orange Pi", "OK", "ok")
         return jsonify(
             ok=True,
+            run_id=run_id,
+            nonce=nonce,
             host_watcher_installed=watcher_marker.exists(),
             unplug_seconds=120,
             boot_seconds=60,
         )
     except Exception as exc:
-        add_log("POWER_SWAP", f"Błąd zapisu żądania shutdown: {exc}", "ERROR", "err")
-        return jsonify(ok=False, error=str(exc)), 500
+        add_log("POWER_SWAP", f"Błąd zapisu żądania shutdown (run #{run_id}): {exc}", "ERROR", "err")
+        return jsonify(ok=False, error=str(exc), run_id=run_id), 500
+
+
+@app.route("/api/system/power-swaps")
+def api_system_power_swaps():
+    """Return latest persisted power-swap procedure runs from MariaDB."""
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(PowerSwapRun)
+            .order_by(PowerSwapRun.started_at.desc(), PowerSwapRun.id.desc())
+            .limit(20)
+            .all()
+        )
+        return jsonify(runs=[r.to_dict() for r in rows])
+    finally:
+        db.close()
+
+
+@app.route("/api/system/power-swaps/<int:run_id>/complete", methods=["POST"])
+def api_system_power_swap_complete(run_id):
+    """Update status/notes of a power_swap_runs row (Master session or matching run nonce)."""
+    body = request.get_json(silent=True) or {}
+    req_status = str(body.get("status") or "").strip().lower()
+    if req_status not in ("started", "success", "failed", "note"):
+        return jsonify(ok=False, error="Nieprawidłowy status (dozwolone: success, failed, note)."), 400
+    provided_nonce = str(body.get("nonce") or "").strip()
+    notes_in = str(body.get("notes") or "").strip()[:1000]
+    shutdown_confirmed = bool(body.get("shutdown_confirmed"))
+    boot_seconds_raw = body.get("boot_seconds")
+    cpu_after_raw = body.get("cpu_temp_after_c")
+
+    db = SessionLocal()
+    try:
+        row = db.query(PowerSwapRun).filter(PowerSwapRun.id == run_id).first()
+        if not row:
+            return jsonify(ok=False, error="Nie znaleziono procedury o tym ID."), 404
+        auth_prof, _ = _get_auth_profiles(db)
+        is_master = bool(auth_prof and auth_prof.is_master)
+        nonce_ok = bool(provided_nonce) and secrets.compare_digest(row.nonce or "", provided_nonce)
+        if not (is_master or nonce_ok):
+            return jsonify(
+                ok=False,
+                error="Wymagane logowanie Master (#1) lub zgodny token uruchomionej procedury.",
+                login_required=not bool(auth_prof),
+            ), 401
+
+        now = utc_now_naive()
+        if shutdown_confirmed and row.shutdown_at is None:
+            row.shutdown_at = now
+        if req_status == "success":
+            row.status = "success"
+            if row.recovered_at is None:
+                row.recovered_at = now
+            if cpu_after_raw is not None:
+                try:
+                    row.cpu_temp_after_c = round(float(cpu_after_raw), 1)
+                except Exception:
+                    pass
+            elif row.cpu_temp_after_c is None:
+                try:
+                    st = get_collector_status()
+                    if st.get("cpu_temp_c") is not None:
+                        row.cpu_temp_after_c = round(float(st["cpu_temp_c"]), 1)
+                except Exception:
+                    pass
+        elif req_status == "failed":
+            row.status = "failed"
+        elif req_status == "note":
+            if not row.status:
+                row.status = "note"
+        if boot_seconds_raw is not None:
+            try:
+                bs = int(boot_seconds_raw)
+                if 0 <= bs <= 36000:
+                    row.boot_seconds = bs
+            except Exception:
+                pass
+        if notes_in:
+            row.notes = notes_in
+        db.commit()
+        db.refresh(row)
+        actor = f"#{auth_prof.slot_no} {auth_prof.display_name}" if auth_prof else "browser-nonce"
+        tone = "ok" if row.status == "success" else ("err" if row.status == "failed" else "neutral")
+        add_log("POWER_SWAP", f"[{actor}] Run #{row.id} → {row.status}" + (f": {notes_in[:120]}" if notes_in else ""), "OK" if tone != "err" else "WARN", tone)
+        return jsonify(ok=True, run=row.to_dict())
+    finally:
+        db.close()
 
 
 if __name__ == "__main__":
